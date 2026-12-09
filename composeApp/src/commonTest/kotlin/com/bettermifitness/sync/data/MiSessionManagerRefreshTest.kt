@@ -81,6 +81,24 @@ class MiSessionManagerRefreshTest {
     }
 
     @Test
+    fun refresh_sessionTouchedDuringPassportCall_rejectsPublication() = runTest {
+        val port = FakeCredentialsPort(creds("111", "pass-1"))
+        lateinit var session: MiSessionManager
+        session = MiSessionManager(port) { current ->
+            // Logout + sign-in of the same account lands mid-refresh: the
+            // generation moved, so the stale refresh must not publish.
+            session.clear()
+            session.activate(creds("111", "pass-1"))
+            current.copy(serviceToken = "token-new", passToken = "pass-2")
+        }
+        session.activate(creds("111", "pass-1"))
+
+        val result = session.refreshSessionDetailed()
+
+        assertTrue(result is SessionRefreshResult.NeedsReLogin)
+    }
+
+    @Test
     fun refresh_noInterference_savesAndActivates() = runTest {
         val port = FakeCredentialsPort(creds("111", "pass-1"))
         val session = MiSessionManager(port) { current ->

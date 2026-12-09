@@ -32,6 +32,9 @@ class MiSessionManager(
      */
     private var sessionGeneration = 0L
 
+    /** Serializes activate/clear/refresh-publication (see [SessionLock]). */
+    private val sessionLock = SessionLock()
+
     /** The active API client. Throws if not logged in. */
     val api: MiDirectApi
         get() = directApi ?: throw IllegalStateException("Not logged in — call activate() first")
@@ -40,6 +43,10 @@ class MiSessionManager(
 
     /** Activates the session with fresh credentials (called after login). */
     fun activate(credentials: MiCredentials) {
+        sessionLock.withLock { activateLocked(credentials) }
+    }
+
+    private fun activateLocked(credentials: MiCredentials) {
         sessionGeneration++
         dataClient?.close()
         dataClient = MiDataClient(credentials)
@@ -48,10 +55,12 @@ class MiSessionManager(
 
     /** Clears the session (called on logout). */
     fun clear() {
-        sessionGeneration++
-        dataClient?.close()
-        dataClient = null
-        directApi = null
+        sessionLock.withLock {
+            sessionGeneration++
+            dataClient?.close()
+            dataClient = null
+            directApi = null
+        }
     }
 
     /**
@@ -109,16 +118,23 @@ class MiSessionManager(
                 )
             }
             val stored = credentialsStore.loadCredentials()
-            if (sessionGeneration != generationAtStart &&
-                stored?.userId != refreshed.userId
-            ) {
-                // Session was replaced (logout / other account) after the
-                // save; do not re-activate this account's client.
+            // Generation check + activation are atomic with clear() and
+            // login activate(): if logout or a new sign-in landed at any
+            // point during the refresh, this result is rejected instead of
+            // reactivating the signed-out account's client.
+            val published = sessionLock.withLock {
+                if (sessionGeneration != generationAtStart) {
+                    false
+                } else {
+                    activateLocked(stored ?: refreshed)
+                    true
+                }
+            }
+            if (!published) {
                 return@withLock SessionRefreshResult.NeedsReLogin(
                     "Signed out while refreshing — sign in again",
                 )
             }
-            activate(stored ?: refreshed)
             SessionRefreshResult.Success
         } catch (e: MiAuthException) {
             when (e.kind) {
