@@ -203,6 +203,70 @@ class MiFitnessParsersTest {
         assertNear(12.5, samples[0].kilocalories)
     }
 
+    // Issue #62: CN HyperOS mirrors wearable minutes under a phone sid
+    // (`hlth.gen_*`); summing every sid inflated steps/distance ~2x.
+    @Test
+    fun parseHourlySteps_phoneMirrorSidDoesNotDoubleCount() {
+        val t1 = 1_700_000_100L
+        val t2 = 1_700_000_160L
+        val t3 = 1_700_000_220L
+        val entries = listOf(
+            // Wearable minutes.
+            RawFitnessEntry(sid = "913980351", value = """{"time":$t1,"steps":10,"distance":7.0}"""),
+            RawFitnessEntry(sid = "913980351", value = """{"time":$t2,"steps":5,"distance":3.5}"""),
+            // Phone mirror of the same minutes (slightly different values).
+            RawFitnessEntry(sid = "hlth.gen_abc", value = """{"time":$t1,"steps":11,"distance":7.7}"""),
+            RawFitnessEntry(sid = "hlth.gen_abc", value = """{"time":$t2,"steps":6,"distance":4.2}"""),
+            // Phone-only minute fills the gap the wearable missed.
+            RawFitnessEntry(sid = "hlth.gen_abc", value = """{"time":$t3,"steps":4,"distance":2.8}"""),
+        )
+        val records = MiFitnessParsers.parseHourlySteps(entries)
+        assertEquals(1, records.size)
+        assertEquals(19, records[0].steps) // 10 + 5 wearable, + 4 phone-only; not 36
+
+        val distance = MiFitnessParsers.parseHourlyDistanceFromSteps(entries)
+        assertEquals(1, distance.size)
+        assertNear(13.3, distance[0].meters) // 7.0 + 3.5 + 2.8
+    }
+
+    @Test
+    fun parseHourlySteps_phoneOnlyStreamIsKept() {
+        val t = 1_700_000_100L
+        val records = MiFitnessParsers.parseHourlySteps(
+            listOf(
+                RawFitnessEntry(sid = "hlth.gen_abc", value = """{"time":$t,"steps":42}"""),
+            ),
+        )
+        assertEquals(1, records.size)
+        assertEquals(42, records[0].steps)
+    }
+
+    @Test
+    fun parseHourlySteps_twoWearablesSameMinuteTakeMaxNotSum() {
+        val t = 1_700_000_100L
+        val records = MiFitnessParsers.parseHourlySteps(
+            listOf(
+                RawFitnessEntry(sid = "913980351", value = """{"time":$t,"steps":10}"""),
+                RawFitnessEntry(sid = "913980352", value = """{"time":$t,"steps":12}"""),
+            ),
+        )
+        assertEquals(1, records.size)
+        assertEquals(12, records[0].steps)
+    }
+
+    @Test
+    fun parseHourlyActiveCalories_phoneMirrorSidDoesNotDoubleCount() {
+        val t = 1_700_000_100L
+        val samples = MiFitnessParsers.parseHourlyActiveCalories(
+            listOf(
+                RawFitnessEntry(sid = "913980351", value = """{"time":$t,"calories":12.5}"""),
+                RawFitnessEntry(sid = "hlth.gen_abc", value = """{"time":$t,"calories":13.0}"""),
+            ),
+        )
+        assertEquals(1, samples.size)
+        assertNear(12.5, samples[0].kilocalories)
+    }
+
     @Test
     fun parseWeightMeasurements_readsBodyFat() {
         val m = MiFitnessParsers.parseWeightMeasurements(
@@ -617,6 +681,114 @@ class MiFitnessParsersTest {
         )
         val sessions = MiFitnessParsers.parseSleepSessions(listOf(entry))
         assertEquals(1, sessions.size)
+    }
+
+    // Issue #62: phone-inferred sleep (`hlth.gen_*`, no stages/HR, longer
+    // screen-off span) must not shadow or duplicate wearable sleep.
+    @Test
+    fun parseSleepSessions_phoneInferredSleepDroppedWhenWearableOverlaps() {
+        val wearable = RawFitnessEntry(
+            key = "sleep",
+            sid = "913980351",
+            time = 1_700_029_160L,
+            value = """
+                {
+                  "bedtime": 1700000000,
+                  "wake_up_time": 1700029160,
+                  "duration": 486,
+                  "sleep_deep_duration": 153,
+                  "sleep_light_duration": 201,
+                  "sleep_rem_duration": 132,
+                  "avg_hr": 55,
+                  "items": [
+                    {"start_time": 1700000000, "end_time": 1700009180, "state": 2},
+                    {"start_time": 1700009180, "end_time": 1700029160, "state": 3}
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val phone = RawFitnessEntry(
+            key = "sleep",
+            sid = "hlth.gen_abc",
+            time = 1_700_032_700L,
+            value = """
+                {
+                  "bedtime": 1699998000,
+                  "wake_up_time": 1700032700,
+                  "duration": 545,
+                  "sleep_deep_duration": 0,
+                  "sleep_light_duration": 0,
+                  "sleep_rem_duration": 0,
+                  "items": []
+                }
+            """.trimIndent(),
+        )
+        // Same wearable row twice: latest + by-time merge duplicates it.
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(phone, wearable, wearable))
+        assertEquals(1, sessions.size)
+        assertEquals(1_700_000_000L, sessions[0].startTime)
+        assertEquals(1_700_029_160L, sessions[0].endTime)
+        assertEquals(2, sessions[0].stages.size)
+    }
+
+    @Test
+    fun parseSleepSessions_phoneOnlySleepIsKept() {
+        val phone = RawFitnessEntry(
+            key = "sleep",
+            sid = "hlth.gen_abc",
+            time = 1_700_032_700L,
+            value = """
+                {
+                  "bedtime": 1699998000,
+                  "wake_up_time": 1700032700,
+                  "duration": 545,
+                  "sleep_deep_duration": 0,
+                  "sleep_light_duration": 0,
+                  "items": []
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(phone))
+        assertEquals(1, sessions.size)
+        assertEquals(1_699_998_000L, sessions[0].startTime)
+    }
+
+    @Test
+    fun parseSleepSessions_stagelessSleepDroppedWhenStagedOverlaps() {
+        // No sid at all: stageless payload overlapping a staged session is
+        // still the phone-inferred duplicate.
+        val staged = RawFitnessEntry(
+            key = "sleep",
+            time = 1_700_036_000L,
+            value = """
+                {
+                  "bedtime": 1700000000,
+                  "wake_up_time": 1700036000,
+                  "sleep_deep_duration": 120,
+                  "sleep_light_duration": 240,
+                  "items": [
+                    {"start_time": 1700000000, "end_time": 1700036000, "state": 2}
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val stageless = RawFitnessEntry(
+            key = "sleep",
+            time = 1_700_039_600L,
+            value = """
+                {
+                  "bedtime": 1699996400,
+                  "wake_up_time": 1700039600,
+                  "duration": 660,
+                  "sleep_deep_duration": 0,
+                  "sleep_light_duration": 0,
+                  "items": []
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(stageless, staged))
+        assertEquals(1, sessions.size)
+        assertEquals(1_700_000_000L, sessions[0].startTime)
     }
 
     @Test
