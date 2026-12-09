@@ -156,6 +156,7 @@ object BackgroundSync {
                     }
                 }
                 joinOrStart(
+                    expectedUserId = expectedUserId,
                     taskId = taskId,
                     rangeDaysOverride = rangeDaysOverride,
                     requireAutoSync = requireAutoSync,
@@ -183,6 +184,7 @@ object BackgroundSync {
     }
 
     private suspend fun joinOrStart(
+        expectedUserId: String?,
         taskId: Int,
         rangeDaysOverride: Int,
         requireAutoSync: Boolean,
