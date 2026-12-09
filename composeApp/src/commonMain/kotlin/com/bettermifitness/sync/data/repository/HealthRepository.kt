@@ -83,7 +83,11 @@ class HealthRepository(
         field = MutableStateFlow(SyncProgress())
     private var boundApi: MiDirectApi? = null
     private var boundUserId: String? = null
-    private val api get() = boundApi ?: session.api
+    // Resolve per access so a same-account refresh (which replaces the
+    // client) is picked up by retries; on account mismatch keep the
+    // captured client rather than falling back to the successor account.
+    private val api
+        get() = boundUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
 
     private var sawAuthFailure = false
     private var lastRefreshUserMessage: String? = null
