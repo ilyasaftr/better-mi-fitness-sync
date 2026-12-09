@@ -22,7 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -47,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -59,7 +65,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -203,13 +208,21 @@ private fun CredentialsStep(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = password,
-            onValueChange = onPasswordChange,
+        val passwordState = rememberTextFieldState(password)
+        LaunchedEffect(passwordState) {
+            snapshotFlow { passwordState.text.toString() }.collect { text ->
+                if (text != password) onPasswordChange(text)
+            }
+        }
+        LaunchedEffect(password) {
+            if (passwordState.text.toString() != password) {
+                passwordState.setTextAndPlaceCursorAtEnd(password)
+            }
+        }
+        OutlinedSecureTextField(
+            state = passwordState,
             label = { Text(L10n.string(L10n.loginPassword)) },
-            visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = loginKeyboardOptions(KeyboardType.Password, ImeAction.Done),
-            singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(20.dp))
@@ -259,8 +272,17 @@ private fun OtpStep(
     onTrouble: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var code by remember { mutableStateOf("") }
+    val codeState = rememberTextFieldState()
+    val code = codeState.text.toString()
     val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(codeState) {
+        snapshotFlow { codeState.text.toString() }.collect { raw ->
+            val digits = raw.filter { it.isDigit() }.take(OTP_LENGTH)
+            if (digits != raw) codeState.setTextAndPlaceCursorAtEnd(digits)
+            if (digits.length == OTP_LENGTH && !isLoading) onVerify(digits)
+        }
+    }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -337,19 +359,12 @@ private fun OtpStep(
                     .clickable { focusRequester.requestFocus() },
             ) {
                 BasicTextField(
-                    value = code,
-                    onValueChange = { raw ->
-                        val digits = raw.filter { it.isDigit() }.take(OTP_LENGTH)
-                        code = digits
-                        if (digits.length == OTP_LENGTH && !isLoading) onVerify(digits)
-                    },
-                    singleLine = true,
+                    state = codeState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = loginKeyboardOptions(KeyboardType.Number, ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (code.length == OTP_LENGTH && !isLoading) onVerify(code)
-                        },
-                    ),
+                    onKeyboardAction = KeyboardActionHandler {
+                        if (code.length == OTP_LENGTH && !isLoading) onVerify(code)
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .alpha(0.02f)

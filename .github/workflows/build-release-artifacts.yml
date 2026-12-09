@@ -213,7 +213,7 @@ jobs:
         if: steps.cache-android-sdk.outputs.cache-hit != 'true'
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: Accept licenses (cache hit)
         if: steps.cache-android-sdk.outputs.cache-hit == 'true'

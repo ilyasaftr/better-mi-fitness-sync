@@ -108,7 +108,7 @@ object PassportAuthUtils {
             val eq = firstPair.indexOf('=')
             if (eq <= 0) continue
             if (!firstPair.substring(0, eq).trim().equals(name, ignoreCase = true)) continue
-            if (Regex("max-age\\s*=\\s*0(\\D|$)", RegexOption.IGNORE_CASE).containsMatchIn(header)) continue
+            if (Regex("""max-age\s*=\s*0(\D|$)""", RegexOption.IGNORE_CASE).containsMatchIn(header)) continue
             val value = firstPair.substring(eq + 1).trim().trim('"')
             if (value.lowercase() in DEAD_COOKIE_VALUES) continue
             return value
