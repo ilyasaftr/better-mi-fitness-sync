@@ -214,7 +214,7 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 ),
             )
         }
-        insertChunked(records)
+        insertIsolated(records)
     }
 
     actual override suspend fun writeSteps(records: List<StepsRecord>) {
@@ -592,6 +592,40 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         records.chunked(chunkSize).forEach { chunk ->
             client.insertRecords(chunk)
         }
+    }
+
+    /**
+     * Batch insert with per-record fallback (issue #52): Health Connect
+     * rejects a whole batch over one invalid record, so on failure retry
+     * records individually and only surface an error when every record
+     * failed. Used for sleep, where one malformed night previously
+     * failed the entire metric.
+     */
+    private suspend fun insertIsolated(
+        records: List<androidx.health.connect.client.records.Record>,
+    ) {
+        if (records.isEmpty()) return
+        try {
+            insertChunked(records)
+            return
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Fall through to per-record inserts.
+        }
+        var lastFailure: Exception? = null
+        var inserted = 0
+        for (record in records) {
+            try {
+                client.insertRecords(listOf(record))
+                inserted++
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastFailure = e
+            }
+        }
+        if (inserted == 0) lastFailure?.let { throw it }
     }
 
     companion object {

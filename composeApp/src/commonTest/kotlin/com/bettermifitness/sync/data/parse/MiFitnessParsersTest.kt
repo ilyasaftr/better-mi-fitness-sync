@@ -850,4 +850,156 @@ class MiFitnessParsersTest {
         assertEquals(76, samples[0].diastolicMmhg)
         assertEquals(68, samples[0].pulseBpm)
     }
+
+    @Test
+    fun parseSleepSessions_openHealthKeyWithSubDataStages() {
+        // HealthKit-open row (issue #52): summary fields as fieldName
+        // entries in milliseconds, stages in subData sleep_state points.
+        val entry = RawFitnessEntry(
+            key = "com.xiaomi.sleep.health",
+            sid = "2100177391",
+            time = 1_700_029_160L,
+            value = """
+                {
+                  "dataTypeName": "com.xiaomi.sleep.health",
+                  "startTime": 1700000000000,
+                  "endTime": 1700029160000,
+                  "value": [
+                    {"fieldName": "bedtime", "longValue": 1700000000000},
+                    {"fieldName": "wakeup_time", "longValue": 1700029160000},
+                    {"fieldName": "bed_timestamp", "longValue": 1699999800000},
+                    {"fieldName": "out_bed_timestamp", "longValue": 1700029200000},
+                    {"fieldName": "all_sleep_duration", "integerValue": 486},
+                    {"fieldName": "sleep_deep_duration", "integerValue": 153},
+                    {"fieldName": "sleep_light_duration", "integerValue": 201},
+                    {"fieldName": "sleep_rem_duration", "integerValue": 132}
+                  ],
+                  "subData": {
+                    "com.xiaomi.sleep_state.delta": {
+                      "dataPoints": [
+                        {
+                          "startTime": 1700000000000,
+                          "endTime": 1700009180000,
+                          "value": [
+                            {"fieldName": "sleep_state", "integerValue": 2}
+                          ]
+                        },
+                        {
+                          "startTime": 1700009180000,
+                          "endTime": 1700029160000,
+                          "value": [
+                            {"fieldName": "sleep_state", "integerValue": 3}
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(entry))
+        assertEquals(1, sessions.size)
+        assertEquals(1_700_000_000L, sessions[0].startTime)
+        assertEquals(1_700_029_160L, sessions[0].endTime)
+        assertEquals(1_699_999_800L, sessions[0].inBedStart)
+        assertEquals(2, sessions[0].stages.size)
+        assertEquals(2, sessions[0].stages[0].stage)
+        assertEquals(1_700_009_180L, sessions[0].stages[0].endTime)
+    }
+
+    @Test
+    fun parseSleepSessions_openHealthKeyWithoutStagesKeepsSession() {
+        val entry = RawFitnessEntry(
+            key = "com.xiaomi.sleep.health",
+            time = 1_700_029_160L,
+            value = """
+                {
+                  "value": [
+                    {"fieldName": "bedtime", "longValue": 1700000000000},
+                    {"fieldName": "wakeup_time", "longValue": 1700029160000},
+                    {"fieldName": "sleep_deep_duration", "integerValue": 100}
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(entry))
+        assertEquals(1, sessions.size)
+        assertEquals(1, sessions[0].stages.size)
+        assertEquals(0, sessions[0].stages[0].stage)
+        assertEquals(1_700_000_000L, sessions[0].stages[0].startTime)
+        assertEquals(1_700_029_160L, sessions[0].stages[0].endTime)
+    }
+
+    @Test
+    fun parseSleepSessions_itemStartEndAliasesAndMillisecondTimes() {
+        // SleepStateItem start/end alternates + ms anchors (issue #52).
+        val entry = RawFitnessEntry(
+            key = "watch_night_sleep",
+            time = 1_700_029_160L,
+            value = """
+                {
+                  "bedtime": 1700000000000,
+                  "wakeup_time": 1700029160000,
+                  "duration": 486,
+                  "sleep_deep_duration": 153,
+                  "items": [
+                    {"start": 1700000000000, "end": 1700009180000, "state": 2},
+                    {"start": 1700009180000, "end": 1700029160000, "state": 3}
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(entry))
+        assertEquals(1, sessions.size)
+        assertEquals(1_700_000_000L, sessions[0].startTime)
+        assertEquals(1_700_029_160L, sessions[0].endTime)
+        assertEquals(2, sessions[0].stages.size)
+        assertEquals(1_700_009_180L, sessions[0].stages[1].startTime)
+    }
+
+    @Test
+    fun parseSleepSessions_envelopeSegmentSidMarksPhoneSegment() {
+        // Envelope row sid is "default"; segment sid identifies the
+        // phone segment even when it carries stage items (issue #52).
+        val entry = RawFitnessEntry(
+            key = "sleep",
+            sid = "default",
+            time = 1_700_032_700L,
+            value = """
+                {
+                  "sidList": ["hlth.gen_127924928775997", "2100177391"],
+                  "total_duration": 486,
+                  "segment_details": [
+                    {
+                      "sid": "hlth.gen_127924928775997",
+                      "bedtime": 1699998000,
+                      "wake_up_time": 1700032700,
+                      "duration": 545,
+                      "sleep_deep_duration": 10,
+                      "items": [
+                        {"start_time": 1699998000, "end_time": 1700032700, "state": 3}
+                      ]
+                    },
+                    {
+                      "sid": "2100177391",
+                      "bedtime": 1700000000,
+                      "wake_up_time": 1700029160,
+                      "duration": 486,
+                      "sleep_deep_duration": 153,
+                      "sleep_light_duration": 201,
+                      "sleep_rem_duration": 132,
+                      "avg_hr": 55,
+                      "items": [
+                        {"start_time": 1700000000, "end_time": 1700029160, "state": 2}
+                      ]
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(entry))
+        assertEquals(1, sessions.size)
+        assertEquals(1_700_000_000L, sessions[0].startTime)
+        assertEquals(1_700_029_160L, sessions[0].endTime)
+    }
 }

@@ -315,12 +315,28 @@ class HealthRepository(
      * deduplicates the overlap and drops phone sleep that overlaps a
      * wearable session. Modern segments plus legacy watch reports
      * (APK FitnessPersistKey) still come from latest.
+     *
+     * The HealthKit-open key (`com.xiaomi.sleep.health`, issue #52) is
+     * fetched separately and guarded: Wear OS watches sync sleep only
+     * under that key, but accounts without open-platform data may reject
+     * or empty it, and that must not fail the whole sleep metric.
      */
     private suspend fun fetchSleepRows(from: String, to: String): List<RawFitnessEntry> {
         val latest = api.getLatest("sleep,watch_night_sleep,watch_daytime_sleep", limit = 30)
             .result?.dataList.orEmpty().map { it.toRaw() }
         val byTime = fetchAllByTime("sleep", from, to).map { it.toRaw() }
-        return latest + byTime
+        val open = try {
+            val openLatest = api.getLatest(MiFitnessParsers.OPEN_SLEEP_KEY, limit = 30)
+                .result?.dataList.orEmpty().map { it.toRaw() }
+            val openByTime = fetchAllByTime(MiFitnessParsers.OPEN_SLEEP_KEY, from, to)
+                .map { it.toRaw() }
+            openLatest + openByTime
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return latest + byTime + open
     }
 
     /**
