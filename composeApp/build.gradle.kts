@@ -13,11 +13,11 @@ kotlin {
     // Android target via the official Android-KMP library plugin.
     android {
         namespace = "com.bettermifitness.sync.shared"
-        // API 37 preview platform is android-37.0 (see androidApp note).
-        // Must stay at 37+: coil3 3.6.x AAR metadata requires compileSdk 37 or later.
+        // API 37.2 platform (see androidApp note).
+        // Must stay at 37.1+: coil3 3.7.x AAR metadata requires compileSdk 37.1 or later.
         compileSdk {
             version = release(37) {
-                minorApiLevel = 0
+                minorApiLevel = 2
             }
         }
         minSdk = 28
