@@ -36,8 +36,8 @@ final class LoginStore: ObservableObject {
 
     private func apply(_ state: LoginUiState) {
         step = state.step.name
-        email = state.email
-        password = state.password
+        // email/password are owned by Swift edits (forwarded to the VM);
+        // applying queued snapshots here could resurrect a stale password.
         isLoading = state.isLoading
         errorMessage = state.errorMessage
         otpMaskedTarget = state.otpMaskedTarget
