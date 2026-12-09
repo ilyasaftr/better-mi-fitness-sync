@@ -135,7 +135,7 @@ object BackgroundSync {
         userInitiated: Boolean,
         completion: (String) -> Unit,
     ): Int {
-        val taskId = ++nextTaskId
+        val taskId = registryLock.withLock { ++nextTaskId }
         // Assign before returning so an expiration cancel() racing this
         // enqueue always finds the job. Completion is claimed exactly once
         // so cancellation before the body starts still delivers a result.
