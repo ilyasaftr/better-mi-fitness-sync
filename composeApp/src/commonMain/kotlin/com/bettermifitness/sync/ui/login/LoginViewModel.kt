@@ -62,9 +62,9 @@ class LoginViewModel(
         uiState.update { it.copy(password = value) }
     }
 
-    fun signIn() {
+    fun signIn(password: String) {
         val email = uiState.value.email.trim()
-        val password = uiState.value.password
+        uiState.update { it.copy(password = password) }
         if (email.isBlank() || password.isBlank()) return
 
         viewModelScope.launch {

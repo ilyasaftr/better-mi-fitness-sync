@@ -25,7 +25,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -157,7 +157,7 @@ private fun CredentialsStep(
     onPasswordChange: (String) -> Unit,
     isLoading: Boolean,
     errorMessage: String?,
-    onSignIn: () -> Unit,
+    onSignIn: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -209,7 +209,7 @@ private fun CredentialsStep(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(10.dp))
-        val passwordState = rememberTextFieldState(password)
+        val passwordState = remember { TextFieldState(password) }
         val currentPassword by rememberUpdatedState(password)
         LaunchedEffect(passwordState) {
             snapshotFlow { passwordState.text.toString() }.collect { text ->
@@ -230,8 +230,8 @@ private fun CredentialsStep(
         Spacer(Modifier.height(20.dp))
 
         Button(
-            onClick = onSignIn,
-            enabled = !isLoading && email.isNotBlank() && password.isNotBlank(),
+            onClick = { onSignIn(passwordState.text.toString()) },
+            enabled = !isLoading && email.isNotBlank() && passwordState.text.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
             if (isLoading) {
@@ -274,7 +274,7 @@ private fun OtpStep(
     onTrouble: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val codeState = rememberTextFieldState()
+    val codeState = remember { TextFieldState() }
     val code = codeState.text.toString()
     val focusRequester = remember { FocusRequester() }
 
@@ -375,7 +375,8 @@ private fun OtpStep(
                     lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = loginKeyboardOptions(KeyboardType.Number, ImeAction.Done),
                     onKeyboardAction = KeyboardActionHandler {
-                        if (code.length == OTP_LENGTH && !isLoading) onVerify(code)
+                        val digits = code.filter { it.isDigit() }.take(OTP_LENGTH)
+                        if (digits.length == OTP_LENGTH && !isLoading) onVerify(digits)
                     },
                     modifier = Modifier
                         .fillMaxSize()
@@ -431,8 +432,12 @@ private fun OtpStep(
             Spacer(Modifier.height(20.dp))
 
             Button(
-                onClick = { onVerify(code) },
-                enabled = !isLoading && code.length == OTP_LENGTH,
+                onClick = {
+                    val digits = code.filter { it.isDigit() }.take(OTP_LENGTH)
+                    if (digits.length == OTP_LENGTH) onVerify(digits)
+                },
+                enabled = !isLoading &&
+                    code.filter { it.isDigit() }.take(OTP_LENGTH).length == OTP_LENGTH,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = BrandShapes.Button,
             ) {
