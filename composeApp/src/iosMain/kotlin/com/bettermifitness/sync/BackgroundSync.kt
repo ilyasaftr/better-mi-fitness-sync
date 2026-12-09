@@ -111,11 +111,13 @@ object BackgroundSync {
                 if (!session.ensureActive()) {
                     STATUS_NOT_LOGGED_IN
                 } else {
+                    // Bind the following data sync to the account at
+                    // keepalive start: Swift passes the id back and enqueue
+                    // rechecks it, so a successor sign-in during the
+                    // refresh cannot inherit this task's sync.
+                    val accountId = session.activeUserIdOrNull ?: STATUS_NOT_LOGGED_IN
                     session.refreshSessionIfStale()
-                    // Bind the following data sync to this account: Swift
-                    // passes the id back and enqueue rechecks it, so a
-                    // successor sign-in cannot inherit this task's sync.
-                    session.activeUserIdOrNull ?: STATUS_NOT_LOGGED_IN
+                    accountId
                 }
             } catch (_: CancellationException) {
                 STATUS_CANCELLED
