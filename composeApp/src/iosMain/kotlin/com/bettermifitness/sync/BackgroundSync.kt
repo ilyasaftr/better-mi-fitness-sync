@@ -1,6 +1,7 @@
 package com.bettermifitness.sync
 
 import com.bettermifitness.sync.data.MiSessionManager
+import com.bettermifitness.sync.data.SessionLock
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.sync.SyncOutcome
 import kotlinx.coroutines.CancellationException
@@ -35,6 +36,7 @@ object BackgroundSync {
     private var backgroundWaiterId: Int = 0
     private var producerJob: Job? = null
     private var producerOwnerId: Int = 0
+    private val registryLock = SessionLock()
     private var inFlight: CompletableDeferred<String>? = null
 
     /**
@@ -45,13 +47,21 @@ object BackgroundSync {
      */
     /** Cancels only the work owned by the expiring OS task [taskId]. */
     fun cancel(taskId: Int) {
-        if (backgroundWaiterId == taskId) backgroundWaiterJob?.cancel()
-        if (producerOwnerId == taskId) producerJob?.cancel()
+        val (waiter, producer) = registryLock.withLock {
+            (if (backgroundWaiterId == taskId) backgroundWaiterJob else null) to
+                (if (producerOwnerId == taskId) producerJob else null)
+        }
+        waiter?.cancel()
+        producer?.cancel()
     }
 
     /** Returns the task id Swift passes to [cancel] on expiration. */
-    fun runOpportunisticBackgroundSync(completion: (String) -> Unit): Int =
+    fun runOpportunisticBackgroundSync(
+        expectedUserId: String,
+        completion: (String) -> Unit,
+    ): Int =
         enqueue(
+            expectedUserId = expectedUserId,
             rangeDaysOverride = 1,
             requireAutoSync = true,
             requestHealthPermissions = false,
@@ -59,7 +69,6 @@ object BackgroundSync {
             userInitiated = false,
             completion = completion,
         )
-    }
 
     fun runUserInitiatedSync(completion: (String) -> Unit) {
         enqueue(
@@ -103,7 +112,10 @@ object BackgroundSync {
                     STATUS_NOT_LOGGED_IN
                 } else {
                     session.refreshSessionIfStale()
-                    STATUS_SUCCESS
+                    // Bind the following data sync to this account: Swift
+                    // passes the id back and enqueue rechecks it, so a
+                    // successor sign-in cannot inherit this task's sync.
+                    session.activeUserIdOrNull ?: STATUS_NOT_LOGGED_IN
                 }
             } catch (_: CancellationException) {
                 STATUS_CANCELLED
@@ -115,6 +127,7 @@ object BackgroundSync {
     }
 
     private fun enqueue(
+        expectedUserId: String? = null,
         rangeDaysOverride: Int,
         requireAutoSync: Boolean,
         requestHealthPermissions: Boolean,
@@ -132,6 +145,14 @@ object BackgroundSync {
         }
         val job = scope.launch {
             val status = try {
+                if (expectedUserId != null) {
+                    doInitKoin()
+                    val session = KoinPlatform.getKoin().get<MiSessionManager>()
+                    if (session.activeUserIdOrNull != expectedUserId) {
+                        deliver(STATUS_SKIPPED)
+                        return@launch
+                    }
+                }
                 joinOrStart(
                     taskId = taskId,
                     rangeDaysOverride = rangeDaysOverride,
@@ -148,8 +169,10 @@ object BackgroundSync {
             deliver(status)
         }
         if (recordAsBackground) {
-            backgroundWaiterJob = job
-            backgroundWaiterId = taskId
+            registryLock.withLock {
+                backgroundWaiterJob = job
+                backgroundWaiterId = taskId
+            }
         }
         job.invokeOnCompletion { cause ->
             if (cause is CancellationException) deliver(STATUS_CANCELLED)
@@ -172,8 +195,7 @@ object BackgroundSync {
             }
             val created = CompletableDeferred<String>()
             inFlight = created
-            producerOwnerId = if (recordAsBackground) taskId else 0
-            producerJob = scope.launch {
+            val producer = scope.launch {
                 val result = try {
                     doSyncWork(
                         rangeDaysOverride = rangeDaysOverride,
@@ -191,10 +213,16 @@ object BackgroundSync {
                 mutex.withLock {
                     if (inFlight === created) {
                         inFlight = null
-                        producerJob = null
-                        producerOwnerId = 0
+                        registryLock.withLock {
+                            producerJob = null
+                            producerOwnerId = 0
+                        }
                     }
                 }
+            }
+            registryLock.withLock {
+                producerJob = producer
+                producerOwnerId = if (recordAsBackground) taskId else 0
             }
             created
         }

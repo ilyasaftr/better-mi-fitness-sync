@@ -141,9 +141,13 @@ enum BackgroundSyncManager {
         let path = url.path.lowercased()
         guard host == "debug", path.contains("bg-refresh") else { return }
         print("[BGSync] debug URL trigger — running opportunistic 1-day sync")
-        BackgroundSync.shared.runOpportunisticBackgroundSync { status in
-            let code = (status as? String) ?? "?"
-            print("[BGSync] debug opportunistic finished status=\(code)")
+        BackgroundSync.shared.runSessionRefresh { userId in
+            _ = BackgroundSync.shared.runOpportunisticBackgroundSync(
+                expectedUserId: userId as? String ?? ""
+            ) { status in
+                let code = (status as? String) ?? "?"
+                print("[BGSync] debug opportunistic finished status=\(code)")
+            }
         }
     }
 
@@ -196,12 +200,14 @@ enum BackgroundSyncManager {
         }
 
         // Session first (cheap, keeps the login alive), then data when enabled.
-        BackgroundSync.shared.runSessionRefresh { _ in
+        BackgroundSync.shared.runSessionRefresh { userId in
             gate.lock()
             // Expired while keepalive ran: do not enqueue a new sync.
             guard !finished else { gate.unlock(); return }
             // Last 1 day only — see BackgroundSync.runOpportunisticBackgroundSync
-            syncTaskId = BackgroundSync.shared.runOpportunisticBackgroundSync { status in
+            syncTaskId = BackgroundSync.shared.runOpportunisticBackgroundSync(
+                expectedUserId: userId as? String ?? ""
+            ) { status in
                 let code = (status as? String) ?? BackgroundSync.shared.STATUS_FAILED
                 // success or quiet skip both count as a completed task for the OS
                 let ok = code == BackgroundSync.shared.STATUS_SUCCESS
@@ -243,11 +249,13 @@ enum BackgroundSyncManager {
 
         // Session first (cheap, keeps the login alive), then data when enabled.
         // Same 1-day path as BGAppRefresh; processing just gets minutes of budget.
-        BackgroundSync.shared.runSessionRefresh { _ in
+        BackgroundSync.shared.runSessionRefresh { userId in
             gate.lock()
             // Expired while keepalive ran: do not enqueue a new sync.
             guard !finished else { gate.unlock(); return }
-            syncTaskId = BackgroundSync.shared.runOpportunisticBackgroundSync { status in
+            syncTaskId = BackgroundSync.shared.runOpportunisticBackgroundSync(
+                expectedUserId: userId as? String ?? ""
+            ) { status in
                 let code = (status as? String) ?? BackgroundSync.shared.STATUS_FAILED
                 let ok = code == BackgroundSync.shared.STATUS_SUCCESS
                     || code == BackgroundSync.shared.STATUS_SKIPPED

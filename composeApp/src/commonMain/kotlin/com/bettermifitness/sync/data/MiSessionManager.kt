@@ -31,6 +31,7 @@ class MiSessionManager(
      * sign-in replaced the session meanwhile (issue #60).
      */
     private var sessionGeneration = 0L
+    private var activeUserId: String? = null
 
     /** Serializes activate/clear/refresh-publication (see [SessionLock]). */
     private val sessionLock = SessionLock()
@@ -41,13 +42,19 @@ class MiSessionManager(
 
     val isActive: Boolean get() = directApi != null
 
+    val activeUserIdOrNull: String? get() = sessionLock.withLock { activeUserId }
+
     /** Activates the session with fresh credentials (called after login). */
     fun activate(credentials: MiCredentials) {
         sessionLock.withLock { activateLocked(credentials) }
     }
 
     private fun activateLocked(credentials: MiCredentials) {
-        sessionGeneration++
+        // Same-account re-activation (restore/ensureActive) must not
+        // invalidate an in-flight refresh; only clear() or a different
+        // account signing in bumps the generation.
+        if (activeUserId != credentials.userId) sessionGeneration++
+        activeUserId = credentials.userId
         dataClient?.close()
         dataClient = MiDataClient(credentials)
         directApi = MiDirectApi(dataClient!!)
@@ -57,6 +64,7 @@ class MiSessionManager(
     fun clear() {
         sessionLock.withLock {
             sessionGeneration++
+            activeUserId = null
             dataClient?.close()
             dataClient = null
             directApi = null
