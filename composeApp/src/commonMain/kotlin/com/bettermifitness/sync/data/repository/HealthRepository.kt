@@ -325,16 +325,19 @@ class HealthRepository(
         val latest = api.getLatest("sleep,watch_night_sleep,watch_daytime_sleep", limit = 30)
             .result?.dataList.orEmpty().map { it.toRaw() }
         val byTime = fetchAllByTime("sleep", from, to).map { it.toRaw() }
-        val open = try {
-            val openLatest = api.getLatest(MiFitnessParsers.OPEN_SLEEP_KEY, limit = 30)
+        suspend fun guardedOpen(block: suspend () -> List<RawFitnessEntry>): List<RawFitnessEntry> =
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        val open = guardedOpen {
+            api.getLatest(MiFitnessParsers.OPEN_SLEEP_KEY, limit = 30)
                 .result?.dataList.orEmpty().map { it.toRaw() }
-            val openByTime = fetchAllByTime(MiFitnessParsers.OPEN_SLEEP_KEY, from, to)
-                .map { it.toRaw() }
-            openLatest + openByTime
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
+        } + guardedOpen {
+            fetchAllByTime(MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
         }
         return latest + byTime + open
     }

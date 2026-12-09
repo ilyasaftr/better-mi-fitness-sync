@@ -590,7 +590,7 @@ object MiFitnessParsers {
         )
         val kept = mutableListOf<ParsedSleep>()
         for (candidate in ranked) {
-            val duplicate = kept.any { existing ->
+            val duplicateOf = kept.firstOrNull { existing ->
                 val overlap = sleepOverlapFraction(existing.session, candidate.session)
                 overlap > 0.0 && (
                     (candidate.phone && !existing.phone) ||
@@ -598,7 +598,12 @@ object MiFitnessParsers {
                         overlap >= 0.5
                     )
             }
-            if (!duplicate) kept.add(candidate)
+            if (duplicateOf == null) {
+                kept.add(candidate)
+            } else {
+                // Preserve HRV from the discarded duplicate (legacy night).
+                kept[kept.indexOf(duplicateOf)] = OpenSleepParser.mergeHrv(duplicateOf, candidate)
+            }
         }
         return kept.map { it.session }.sortedBy { it.startTime }
     }

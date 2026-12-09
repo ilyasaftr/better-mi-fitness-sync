@@ -13,6 +13,25 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 internal object OpenSleepParser {
 
+    /** Kept session with HRV metadata filled from a discarded duplicate. */
+    fun mergeHrv(
+        kept: MiFitnessParsers.ParsedSleep,
+        duplicate: MiFitnessParsers.ParsedSleep,
+    ): MiFitnessParsers.ParsedSleep =
+        if (kept.session.avgHrvMs == null && duplicate.session.avgHrvMs != null) {
+            MiFitnessParsers.ParsedSleep(
+                session = kept.session.copy(
+                    avgHrvMs = duplicate.session.avgHrvMs,
+                    hrvAnalysisTimeSec = duplicate.session.hrvAnalysisTimeSec,
+                ),
+                phone = kept.phone,
+                rich = kept.rich,
+            )
+        } else {
+            kept
+        }
+
+
     /**
      * HealthKit-open sleep row (`com.xiaomi.sleep.health`, issue #52).
      * Mirrors `DailyDataItemExtKt.toSleepItem` in the official app: summary
@@ -53,8 +72,8 @@ internal object OpenSleepParser {
                 session = SleepSession(
                     startTime = bedtime,
                     endTime = wakeUp,
-                    inBedStart = epoch("bed_timestamp") ?: bedtime,
-                    inBedEnd = epoch("out_bed_timestamp") ?: wakeUp,
+                    inBedStart = epoch("bed_timestamp") ?: with(MiFitnessParsers) { root.epochField("bed_timestamp") } ?: bedtime,
+                    inBedEnd = epoch("out_bed_timestamp") ?: with(MiFitnessParsers) { root.epochField("out_bed_timestamp") } ?: wakeUp,
                     stages = stages,
                     tzIn15Min = with(MiFitnessParsers) { root.miTimezoneOrNull() },
                 ),

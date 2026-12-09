@@ -625,7 +625,14 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 lastFailure = e
             }
         }
-        if (inserted == 0) lastFailure?.let { throw it }
+        if (inserted < records.size) {
+            // Report partial writes instead of silently succeeding; the
+            // inserted records stay, callers surface the failure.
+            throw IllegalStateException(
+                "Sleep write partial: $inserted/${records.size} inserted" +
+                    (lastFailure?.message?.let { " ($it)" } ?: ""),
+            )
+        }
     }
 
     companion object {
