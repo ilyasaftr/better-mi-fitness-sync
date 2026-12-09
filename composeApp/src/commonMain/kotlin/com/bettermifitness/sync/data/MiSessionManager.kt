@@ -4,7 +4,6 @@ import com.bettermifitness.sync.data.api.MiDirectApi
 import com.bettermifitness.sync.data.preferences.CredentialsPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
 import com.mifitness.miclient.api.MiDataClient
-import com.mifitness.miclient.auth.MiAuth
 import com.mifitness.miclient.auth.MiAuthException
 import com.mifitness.miclient.auth.MiCredentials
 import kotlin.time.Clock
@@ -20,11 +19,18 @@ import kotlinx.coroutines.sync.withLock
  */
 class MiSessionManager(
     private val credentialsStore: CredentialsPort,
-    private val miAuth: MiAuth,
+    private val refreshWithPassToken: suspend (MiCredentials) -> MiCredentials,
 ) : SyncSessionPort {
     private var dataClient: MiDataClient? = null
     private var directApi: MiDirectApi? = null
     private val refreshMutex = Mutex()
+
+    /**
+     * Bumped on every activate/clear. A refresh captures it before the
+     * passport call and must not publish its result if logout or a new
+     * sign-in replaced the session meanwhile (issue #60).
+     */
+    private var sessionGeneration = 0L
 
     /** The active API client. Throws if not logged in. */
     val api: MiDirectApi
@@ -34,6 +40,7 @@ class MiSessionManager(
 
     /** Activates the session with fresh credentials (called after login). */
     fun activate(credentials: MiCredentials) {
+        sessionGeneration++
         dataClient?.close()
         dataClient = MiDataClient(credentials)
         directApi = MiDirectApi(dataClient!!)
@@ -41,6 +48,7 @@ class MiSessionManager(
 
     /** Clears the session (called on logout). */
     fun clear() {
+        sessionGeneration++
         dataClient?.close()
         dataClient = null
         directApi = null
@@ -88,11 +96,29 @@ class MiSessionManager(
             )
         }
 
+        val generationAtStart = sessionGeneration
         return@withLock try {
-            val refreshed = miAuth.refreshWithPassToken(current)
-            credentialsStore.saveCredentials(refreshed)
-            val effective = credentialsStore.loadCredentials() ?: refreshed
-            activate(effective)
+            val refreshed = refreshWithPassToken(current)
+            // Logout / account switch during the passport call wins: never
+            // resurrect the signed-out session (issue #60). The conditional
+            // save is atomic against the store clear, and the generation
+            // check stops re-activating the client after session.clear().
+            if (!credentialsStore.saveCredentialsIfCurrent(current, refreshed)) {
+                return@withLock SessionRefreshResult.NeedsReLogin(
+                    "Signed out while refreshing — sign in again",
+                )
+            }
+            val stored = credentialsStore.loadCredentials()
+            if (sessionGeneration != generationAtStart &&
+                stored?.userId != refreshed.userId
+            ) {
+                // Session was replaced (logout / other account) after the
+                // save; do not re-activate this account's client.
+                return@withLock SessionRefreshResult.NeedsReLogin(
+                    "Signed out while refreshing — sign in again",
+                )
+            }
+            activate(stored ?: refreshed)
             SessionRefreshResult.Success
         } catch (e: MiAuthException) {
             when (e.kind) {

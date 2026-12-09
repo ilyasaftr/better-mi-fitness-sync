@@ -37,35 +37,59 @@ class CredentialsStore(
         dataStore.data.map { it[REGION_LATEST_EPOCH_KEY] }
 
     override suspend fun saveCredentials(credentials: MiCredentials) {
-        dataStore.edit { preferences ->
-            // Every persist is either a fresh login or a completed passport refresh, i.e. the
-            // moment Xiaomi last rotated our passToken. Stamped so the sync policy can roll
-            // the session forward before the server retires the token we now hold.
-            preferences[SESSION_REFRESHED_AT_KEY] = Clock.System.now().epochSeconds.toString()
-            preferences[TOKEN_KEY] = credentials.serviceToken
-            preferences[MI_USER_ID_KEY] = credentials.userId
-            preferences[SSECURITY_KEY] = credentials.ssecurity
-            preferences[PASS_TOKEN_KEY] = credentials.passToken
-            // Device identity is stable across logins; never blank it from legacy creds.
-            if (credentials.deviceId.isNotBlank()) {
-                preferences[DEVICE_ID_KEY] = credentials.deviceId
-            }
-            if (credentials.cUserId.isNotBlank()) {
-                preferences[C_USER_ID_KEY] = credentials.cUserId
-            } else {
-                preferences.remove(C_USER_ID_KEY)
-            }
+        dataStore.edit { it.writeCredentials(credentials) }
+    }
 
-            val loginFromSts = MiRegion.normalizeCode(credentials.region)
-            preferences[LOGIN_REGION_KEY] = loginFromSts
-            // Provisional until discovery; keep existing discovered region if still signed-in refresh
-            // with same tokens would re-run discovery on login only.
-            if (preferences[REGION_KEY].isNullOrBlank()) {
-                preferences[REGION_KEY] = loginFromSts
+    /**
+     * Atomic compare-and-save for session refresh: the check and the write
+     * happen in one DataStore edit, so a logout or account switch that
+     * lands while the passport call is in flight cannot be overwritten by
+     * the refreshed credentials (issue #60).
+     */
+    override suspend fun saveCredentialsIfCurrent(
+        expected: MiCredentials,
+        refreshed: MiCredentials,
+    ): Boolean {
+        var saved = false
+        dataStore.edit { preferences ->
+            if (preferences[MI_USER_ID_KEY] == expected.userId &&
+                preferences[PASS_TOKEN_KEY] == expected.passToken
+            ) {
+                preferences.writeCredentials(refreshed)
+                saved = true
             }
-            // Drop legacy manual mode key if present
-            preferences.remove(REGION_MODE_KEY)
         }
+        return saved
+    }
+
+    private fun MutablePreferences.writeCredentials(credentials: MiCredentials) {
+        // Every persist is either a fresh login or a completed passport refresh, i.e. the
+        // moment Xiaomi last rotated our passToken. Stamped so the sync policy can roll
+        // the session forward before the server retires the token we now hold.
+        this[SESSION_REFRESHED_AT_KEY] = Clock.System.now().epochSeconds.toString()
+        this[TOKEN_KEY] = credentials.serviceToken
+        this[MI_USER_ID_KEY] = credentials.userId
+        this[SSECURITY_KEY] = credentials.ssecurity
+        this[PASS_TOKEN_KEY] = credentials.passToken
+        // Device identity is stable across logins; never blank it from legacy creds.
+        if (credentials.deviceId.isNotBlank()) {
+            this[DEVICE_ID_KEY] = credentials.deviceId
+        }
+        if (credentials.cUserId.isNotBlank()) {
+            this[C_USER_ID_KEY] = credentials.cUserId
+        } else {
+            remove(C_USER_ID_KEY)
+        }
+
+        val loginFromSts = MiRegion.normalizeCode(credentials.region)
+        this[LOGIN_REGION_KEY] = loginFromSts
+        // Provisional until discovery; keep existing discovered region if still signed-in refresh
+        // with same tokens would re-run discovery on login only.
+        if (this[REGION_KEY].isNullOrBlank()) {
+            this[REGION_KEY] = loginFromSts
+        }
+        // Drop legacy manual mode key if present
+        remove(REGION_MODE_KEY)
     }
 
     override suspend fun loadCredentials(): MiCredentials? {
