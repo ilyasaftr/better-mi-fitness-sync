@@ -75,17 +75,9 @@ object IosAppBridge : KoinComponent {
             return
         }
         scope.launch {
-            val credentials = tokenStore.loadCredentials()
-            if (credentials != null &&
-                credentials.serviceToken.isNotBlank() &&
-                credentials.userId.isNotBlank() &&
-                credentials.ssecurity.isNotBlank()
-            ) {
-                sessionManager.activate(credentials)
-                onResult("logged_in")
-            } else {
-                onResult("logged_out")
-            }
+            // Restoration, not a new sign-in: ensureActive is generation-
+            // guarded and does not invalidate an in-flight refresh.
+            onResult(if (sessionManager.ensureActive()) "logged_in" else "logged_out")
         }
     }
 

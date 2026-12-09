@@ -118,8 +118,13 @@ object BackgroundSync {
         completion: (String) -> Unit,
     ) {
         // Assign before returning so an expiration cancel() racing this
-        // enqueue always finds the job.
-        currentJob = scope.launch {
+        // enqueue always finds the job. Completion is claimed exactly once
+        // so cancellation before the body starts still delivers a result.
+        val delivered = CompletableDeferred<Unit>()
+        fun deliver(status: String) {
+            if (delivered.complete(Unit)) completion(status)
+        }
+        val job = scope.launch {
             val status = try {
                 joinOrStart(
                     rangeDaysOverride = rangeDaysOverride,
@@ -133,7 +138,11 @@ object BackgroundSync {
             } catch (_: Exception) {
                 STATUS_FAILED
             }
-            completion(status)
+            deliver(status)
+        }
+        currentJob = job
+        job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) deliver(STATUS_CANCELLED)
         }
     }
 
