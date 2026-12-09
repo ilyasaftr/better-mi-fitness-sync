@@ -174,6 +174,7 @@ enum BackgroundSyncManager {
         // and expiration's cancel() finds it.
         let gate = NSRecursiveLock()
         var finished = false
+        var syncTaskId: Int32 = 0
         func finish(success: Bool) {
             gate.lock()
             guard !finished else { gate.unlock(); return }
@@ -187,7 +188,9 @@ enum BackgroundSyncManager {
             gate.lock()
             let alreadyFinished = finished
             finished = true
-            if !alreadyFinished { BackgroundSync.shared.cancel() }
+            if !alreadyFinished && syncTaskId != 0 {
+                BackgroundSync.shared.cancel(taskId: syncTaskId)
+            }
             gate.unlock()
             if !alreadyFinished { task.setTaskCompleted(success: false) }
         }
@@ -198,7 +201,7 @@ enum BackgroundSyncManager {
             // Expired while keepalive ran: do not enqueue a new sync.
             guard !finished else { gate.unlock(); return }
             // Last 1 day only — see BackgroundSync.runOpportunisticBackgroundSync
-            BackgroundSync.shared.runOpportunisticBackgroundSync { status in
+            syncTaskId = BackgroundSync.shared.runOpportunisticBackgroundSync { status in
                 let code = (status as? String) ?? BackgroundSync.shared.STATUS_FAILED
                 // success or quiet skip both count as a completed task for the OS
                 let ok = code == BackgroundSync.shared.STATUS_SUCCESS
@@ -217,6 +220,7 @@ enum BackgroundSyncManager {
 
         let gate = NSRecursiveLock()
         var finished = false
+        var syncTaskId: Int32 = 0
         func finish(success: Bool) {
             gate.lock()
             guard !finished else { gate.unlock(); return }
@@ -230,7 +234,9 @@ enum BackgroundSyncManager {
             gate.lock()
             let alreadyFinished = finished
             finished = true
-            if !alreadyFinished { BackgroundSync.shared.cancel() }
+            if !alreadyFinished && syncTaskId != 0 {
+                BackgroundSync.shared.cancel(taskId: syncTaskId)
+            }
             gate.unlock()
             if !alreadyFinished { task.setTaskCompleted(success: false) }
         }
@@ -241,7 +247,7 @@ enum BackgroundSyncManager {
             gate.lock()
             // Expired while keepalive ran: do not enqueue a new sync.
             guard !finished else { gate.unlock(); return }
-            BackgroundSync.shared.runOpportunisticBackgroundSync { status in
+            syncTaskId = BackgroundSync.shared.runOpportunisticBackgroundSync { status in
                 let code = (status as? String) ?? BackgroundSync.shared.STATUS_FAILED
                 let ok = code == BackgroundSync.shared.STATUS_SUCCESS
                     || code == BackgroundSync.shared.STATUS_SKIPPED

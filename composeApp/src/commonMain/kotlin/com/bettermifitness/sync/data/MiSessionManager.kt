@@ -92,14 +92,14 @@ class MiSessionManager(
      * Rebuilds the in-memory client from persisted credentials (e.g. after region change).
      * @return false if not signed in
      */
-    suspend fun reloadFromStore(): Boolean {
+    suspend fun reloadFromStore(): Boolean = refreshMutex.withLock {
         var expectedUserId: String? = null
         repeat(3) {
             val generationAtStart = sessionLock.withLock { sessionGeneration }
-            val creds = credentialsStore.loadCredentials() ?: return false
+            val creds = credentialsStore.loadCredentials() ?: return@withLock false
             // Logout / account replacement during a retry must not activate
             // a different account's credentials through this reload.
-            if (expectedUserId != null && creds.userId != expectedUserId) return false
+            if (expectedUserId != null && creds.userId != expectedUserId) return@withLock false
             expectedUserId = creds.userId
             val activated = sessionLock.withLock {
                 if (sessionGeneration != generationAtStart) {
@@ -109,11 +109,11 @@ class MiSessionManager(
                     true
                 }
             }
-            if (activated) return true
+            if (activated) return@withLock true
             // Same-session refresh published during the load; re-read the
             // stored credentials (with the discovered region) and retry.
         }
-        return false
+        false
     }
 
     /**

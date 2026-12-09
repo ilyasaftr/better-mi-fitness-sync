@@ -30,9 +30,11 @@ object BackgroundSync {
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val mutex = Mutex()
+    private var nextTaskId: Int = 0
     private var backgroundWaiterJob: Job? = null
+    private var backgroundWaiterId: Int = 0
     private var producerJob: Job? = null
-    private var producerIsBackground: Boolean = false
+    private var producerOwnerId: Int = 0
     private var inFlight: CompletableDeferred<String>? = null
 
     /**
@@ -41,14 +43,14 @@ object BackgroundSync {
      * before the save would discard the replacement credential. The Swift
      * expiration gate prevents an expired task from enqueueing new sync work.
      */
-    fun cancel() {
-        // Only work owned by the expiring OS task: a Shortcuts/foreground
-        // waiter or producer must not be stopped by BGTask expiration.
-        backgroundWaiterJob?.cancel()
-        if (producerIsBackground) producerJob?.cancel()
+    /** Cancels only the work owned by the expiring OS task [taskId]. */
+    fun cancel(taskId: Int) {
+        if (backgroundWaiterId == taskId) backgroundWaiterJob?.cancel()
+        if (producerOwnerId == taskId) producerJob?.cancel()
     }
 
-    fun runOpportunisticBackgroundSync(completion: (String) -> Unit) {
+    /** Returns the task id Swift passes to [cancel] on expiration. */
+    fun runOpportunisticBackgroundSync(completion: (String) -> Unit): Int =
         enqueue(
             rangeDaysOverride = 1,
             requireAutoSync = true,
@@ -119,7 +121,8 @@ object BackgroundSync {
         recordAsBackground: Boolean,
         userInitiated: Boolean,
         completion: (String) -> Unit,
-    ) {
+    ): Int {
+        val taskId = ++nextTaskId
         // Assign before returning so an expiration cancel() racing this
         // enqueue always finds the job. Completion is claimed exactly once
         // so cancellation before the body starts still delivers a result.
@@ -130,6 +133,7 @@ object BackgroundSync {
         val job = scope.launch {
             val status = try {
                 joinOrStart(
+                    taskId = taskId,
                     rangeDaysOverride = rangeDaysOverride,
                     requireAutoSync = requireAutoSync,
                     requestHealthPermissions = requestHealthPermissions,
@@ -143,13 +147,18 @@ object BackgroundSync {
             }
             deliver(status)
         }
-        if (recordAsBackground) backgroundWaiterJob = job
+        if (recordAsBackground) {
+            backgroundWaiterJob = job
+            backgroundWaiterId = taskId
+        }
         job.invokeOnCompletion { cause ->
             if (cause is CancellationException) deliver(STATUS_CANCELLED)
         }
+        return taskId
     }
 
     private suspend fun joinOrStart(
+        taskId: Int,
         rangeDaysOverride: Int,
         requireAutoSync: Boolean,
         requestHealthPermissions: Boolean,
@@ -163,7 +172,7 @@ object BackgroundSync {
             }
             val created = CompletableDeferred<String>()
             inFlight = created
-            producerIsBackground = recordAsBackground
+            producerOwnerId = if (recordAsBackground) taskId else 0
             producerJob = scope.launch {
                 val result = try {
                     doSyncWork(
@@ -182,7 +191,8 @@ object BackgroundSync {
                 mutex.withLock {
                     if (inFlight === created) {
                         inFlight = null
-                        currentJob = null
+                        producerJob = null
+                        producerOwnerId = 0
                     }
                 }
             }
