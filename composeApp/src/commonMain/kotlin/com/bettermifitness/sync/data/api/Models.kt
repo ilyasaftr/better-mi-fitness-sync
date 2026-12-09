@@ -49,6 +49,8 @@ data class HeartRateEntry(
     val key: String? = null,
     val time: Long = 0,
     val value: String = "",
+    /** Mi source id (`sid`): wearable device id, or `hlth.gen_*` for the phone stream (issue #62). */
+    val sid: String? = null,
 )
 
 @Serializable
@@ -66,6 +68,8 @@ data class SleepEntry(
     val key: String? = null,
     val time: Long = 0,
     val value: String = "",
+    /** Mi source id (`sid`): wearable device id, or `hlth.gen_*` for phone-inferred sleep (issue #62). */
+    val sid: String? = null,
 )
 
 @Serializable
@@ -290,6 +294,8 @@ data class SportRecordEntry(
     val time: Long = 0,
     val value: String = "",
     val category: String? = null,
+    /** Mi source id (`sid`) of the recording device/app (issue #62). */
+    val sid: String? = null,
 )
 
 // --- P2: from Mi FitnessPersistKey + item models (decompiled APK) ---

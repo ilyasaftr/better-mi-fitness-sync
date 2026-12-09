@@ -37,10 +37,12 @@ data class RawFitnessEntry(
     val key: String? = null,
     val time: Long = 0,
     val value: String = "",
+    /** Mi source id (`sid`); `hlth.gen_*` is the phone-generated mirror stream (issue #62). */
+    val sid: String? = null,
 )
 
-fun HeartRateEntry.toRaw(): RawFitnessEntry = RawFitnessEntry(key, time, value)
-fun SleepEntry.toRaw(): RawFitnessEntry = RawFitnessEntry(key, time, value)
+fun HeartRateEntry.toRaw(): RawFitnessEntry = RawFitnessEntry(key, time, value, sid)
+fun SleepEntry.toRaw(): RawFitnessEntry = RawFitnessEntry(key, time, value, sid)
 
 /**
  * Pure Mi API JSON → domain sample converters.
@@ -115,23 +117,74 @@ object MiFitnessParsers {
         }
 
     /**
-     * Use absolute 15-minute intervals so every supported Mi offset aligns with local midnight.
+     * Phone-generated mirror stream (`SID_PHONE_PREFIX` in the official app's
+     * `FitnessDataConstants`). On CN HyperOS it duplicates the wearable's
+     * per-minute steps/distance and adds phone-inferred sleep, so summing
+     * every `sid` double-counts (issue #62).
+     */
+    private const val PHONE_SID_PREFIX = "hlth.gen_"
+
+    private fun RawFitnessEntry.isPhoneStream(): Boolean =
+        sid?.startsWith(PHONE_SID_PREFIX) == true
+
+    /** One parsed per-minute row, before sid-aware deduplication. */
+    private class MinuteRow(
+        val time: Long,
+        val phone: Boolean,
+        val obj: JsonObject,
+    )
+
+    /**
+     * Collapse parallel `sid` streams to one row per minute timestamp.
+     *
+     * Mi Cloud keys rows by (sid, key, time) and the by-time/latest endpoints
+     * have no sid filter, so a wearable and the phone mirror return the same
+     * minute twice. A non-phone row wins its minute; the phone row only
+     * fills minutes no wearable recorded, so phone-only users keep their
+     * data. [valueOf] extracts the metric being bucketed: rows without a
+     * usable value do not claim the minute, and among same-tier duplicates
+     * (e.g. two wearables) the largest value wins instead of summing.
+     */
+    private fun dedupeMinuteRows(
+        entries: List<RawFitnessEntry>,
+        fallbackToEntryTime: Boolean = false,
+        valueOf: (JsonObject) -> Double?,
+    ): List<Pair<MinuteRow, Double>> {
+        val byTime = HashMap<Long, MutableList<Pair<MinuteRow, Double>>>()
+        for (entry in entries) {
+            try {
+                val obj = json.parseToJsonElement(entry.value).jsonObject
+                val time = obj["time"]?.jsonPrimitive?.long
+                    ?: entry.time.takeIf { fallbackToEntryTime && it > 0 }
+                    ?: continue
+                val value = valueOf(obj) ?: continue
+                val row = MinuteRow(time, entry.isPhoneStream(), obj)
+                byTime.getOrPut(time) { mutableListOf() }.add(row to value)
+            } catch (_: Exception) {
+                /* skip bad entry */
+            }
+        }
+        return byTime.values.map { candidates ->
+            val wearable = candidates.filter { !it.first.phone }
+            (wearable.ifEmpty { candidates }).maxBy { it.second }
+        }
+    }
+
+    /**
+     * Mi records per-minute step deltas; bucket into 15-minute samples.
+     * Parallel phone-mirror rows are deduplicated per minute first (issue #62).
      */
     fun parseHourlySteps(entries: List<RawFitnessEntry>): List<StepsRecord> {
         val byHour = HashMap<Long, Int>()
         val tzByHour = HashMap<Long, Int>()
-        for (entry in activityEntries(entries)) {
-            try {
-                val o = json.parseToJsonElement(entry.value).jsonObject
-                val t = o["time"]?.jsonPrimitive?.long ?: continue
-                val steps = o["steps"]?.jsonPrimitive?.int ?: continue
-                val hourStart = t - t.mod(900L)
-                byHour[hourStart] = (byHour[hourStart] ?: 0) + steps
-                if (hourStart !in tzByHour) {
-                    o.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
-                }
-            } catch (_: Exception) {
-                /* skip bad entry */
+        val rows = dedupeMinuteRows(entries) { obj ->
+            obj["steps"]?.jsonPrimitive?.int?.toDouble()
+        }
+        for ((row, steps) in rows.sortedBy { it.first.time }) {
+            val hourStart = row.time - row.time.mod(900L)
+            byHour[hourStart] = (byHour[hourStart] ?: 0) + steps.toInt()
+            if (hourStart !in tzByHour) {
+                row.obj.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
             }
         }
         return byHour.entries
@@ -148,23 +201,20 @@ object MiFitnessParsers {
 
     /**
      * Distance often rides on the same per-minute `steps` stream (`distance` field, meters).
-     * Bucket into 15-minute intervals for Health writes.
+     * Bucket into 15-minute intervals for Health writes. Deduplicated per minute
+     * across `sid` streams like steps (issue #62).
      */
     fun parseHourlyDistanceFromSteps(entries: List<RawFitnessEntry>): List<DistanceSample> {
         val byHour = HashMap<Long, Double>()
         val tzByHour = HashMap<Long, Int>()
-        for (entry in activityEntries(entries)) {
-            try {
-                val o = json.parseToJsonElement(entry.value).jsonObject
-                val t = o["time"]?.jsonPrimitive?.long ?: continue
-                val meters = o.doubleField("distance") ?: continue
-                if (meters <= 0) continue
-                val hourStart = t - t.mod(900L)
-                byHour[hourStart] = (byHour[hourStart] ?: 0.0) + meters
-                if (hourStart !in tzByHour) {
-                    o.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
-                }
-            } catch (_: Exception) {
+        val rows = dedupeMinuteRows(entries) { obj ->
+            obj.doubleField("distance")?.takeIf { it > 0 }
+        }
+        for ((row, meters) in rows.sortedBy { it.first.time }) {
+            val hourStart = row.time - row.time.mod(900L)
+            byHour[hourStart] = (byHour[hourStart] ?: 0.0) + meters
+            if (hourStart !in tzByHour) {
+                row.obj.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
             }
         }
         return byHour.entries
@@ -179,33 +229,22 @@ object MiFitnessParsers {
             }
     }
 
-    private fun jsonTime(value: String): Long? = try {
-        json.parseToJsonElement(value).jsonObject.longField("time")
-    } catch (_: Exception) {
-        null
-    }
-
-    private fun activityEntries(entries: List<RawFitnessEntry>): List<RawFitnessEntry> =
-        entries.map { (jsonTime(it.value) ?: it.time) to it }
-            .sortedWith(compareBy({ it.first }, { it.second.value }))
-            .map { it.second }
-
-    /** Active energy from the dedicated `calories` key (kcal). */
+    /**
+     * Active energy from the dedicated `calories` key (kcal). Deduplicated
+     * per minute across `sid` streams like steps (issue #62): the phone
+     * mirror can carry the same minute's calories as the wearable.
+     */
     fun parseHourlyActiveCalories(entries: List<RawFitnessEntry>): List<ActiveCaloriesSample> {
         val byHour = HashMap<Long, Double>()
         val tzByHour = HashMap<Long, Int>()
-        for (entry in activityEntries(entries)) {
-            try {
-                val o = json.parseToJsonElement(entry.value).jsonObject
-                val t = o["time"]?.jsonPrimitive?.long ?: entry.time
-                val kcal = o.doubleField("calories") ?: continue
-                if (kcal <= 0) continue
-                val hourStart = t - t.mod(900L)
-                byHour[hourStart] = (byHour[hourStart] ?: 0.0) + kcal
-                if (hourStart !in tzByHour) {
-                    o.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
-                }
-            } catch (_: Exception) {
+        val rows = dedupeMinuteRows(entries, fallbackToEntryTime = true) { obj ->
+            obj.doubleField("calories")?.takeIf { it > 0 }
+        }
+        for ((row, kcal) in rows.sortedBy { it.first.time }) {
+            val hourStart = row.time - row.time.mod(900L)
+            byHour[hourStart] = (byHour[hourStart] ?: 0.0) + kcal
+            if (hourStart !in tzByHour) {
+                row.obj.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
             }
         }
         return byHour.entries
@@ -489,14 +528,67 @@ object MiFitnessParsers {
      * to one session per segment.
      */
     fun parseSleepSessions(entries: List<RawFitnessEntry>): List<SleepSession> =
-        entries
-            .filter { it.key in SLEEP_KEYS }
-            .flatMap { entry -> parseSegmentSessions(entry) }
+        dedupeSleepSessions(
+            entries
+                .filter { it.key in SLEEP_KEYS }
+                .flatMap { entry -> parseSegmentSessions(entry) },
+        )
 
     fun parseSleepSession(entry: RawFitnessEntry): SleepSession? =
-        parseSegmentSessions(entry).firstOrNull()
+        parseSegmentSessions(entry).firstOrNull()?.session
 
-    private fun parseSegmentSessions(entry: RawFitnessEntry): List<SleepSession> {
+    /** A parsed sleep session plus the signals used to resolve `sid` duplicates. */
+    private class ParsedSleep(
+        val session: SleepSession,
+        val phone: Boolean,
+        val rich: Boolean,
+    )
+
+    /**
+     * Resolve parallel sleep streams (issue #62). CN HyperOS stores
+     * phone-inferred sleep under `hlth.gen_*` (no stages, no HR, longer
+     * screen-off span) next to the wearable's staged session, and merging
+     * latest + by-time fetches returns the same row twice. A phone or
+     * stageless session that overlaps a wearable/staged one is dropped;
+     * same-tier sessions overlapping by at least half the shorter span are
+     * duplicates and only the richer one is kept. Phone-only or
+     * stageless-only sleep (no wearable) is preserved.
+     */
+    private fun dedupeSleepSessions(parsed: List<ParsedSleep>): List<SleepSession> {
+        val ranked = parsed.sortedWith(
+            compareBy<ParsedSleep> { it.phone }
+                .thenBy { !it.rich }
+                .thenByDescending { it.session.stages.size },
+        )
+        val kept = mutableListOf<ParsedSleep>()
+        for (candidate in ranked) {
+            val duplicate = kept.any { existing ->
+                val overlap = sleepOverlapFraction(existing.session, candidate.session)
+                overlap > 0.0 && (
+                    (candidate.phone && !existing.phone) ||
+                        (!candidate.rich && existing.rich) ||
+                        overlap >= 0.5
+                    )
+            }
+            if (!duplicate) kept.add(candidate)
+        }
+        return kept.map { it.session }.sortedBy { it.startTime }
+    }
+
+    /** Overlap of two sessions as a fraction of the shorter span (0.0–1.0). */
+    private fun sleepOverlapFraction(a: SleepSession, b: SleepSession): Double {
+        fun endOf(session: SleepSession): Long = maxOf(
+            session.endTime,
+            session.inBedEnd,
+            session.stages.maxOfOrNull { it.endTime } ?: 0L,
+        )
+        val overlap = minOf(endOf(a), endOf(b)) - maxOf(a.startTime, b.startTime)
+        if (overlap <= 0) return 0.0
+        val shorter = minOf(endOf(a) - a.startTime, endOf(b) - b.startTime)
+        return if (shorter > 0) overlap.toDouble() / shorter.toDouble() else 1.0
+    }
+
+    private fun parseSegmentSessions(entry: RawFitnessEntry): List<ParsedSleep> {
         return try {
             val root = json.parseToJsonElement(entry.value).jsonObject
             val fallbackDuration = root["total_duration"]?.jsonPrimitive?.longOrNull ?: 0L
@@ -525,7 +617,7 @@ object MiFitnessParsers {
         obj: JsonObject,
         entry: RawFitnessEntry,
         fallbackDuration: Long = 0L,
-    ): SleepSession? {
+    ): ParsedSleep? {
         return try {
             if (!isValidSleepPayload(obj, fallbackDuration)) return null
             val items = obj["items"]?.jsonArray
@@ -562,19 +654,34 @@ object MiFitnessParsers {
             val hrvAnalysis = obj.longField("hrv_analysis_timestamp")
                 ?: obj.longField("hrvAnalysisTimestamp")
 
-            SleepSession(
-                startTime = obj["bedtime"]?.jsonPrimitive?.long ?: entry.time,
-                endTime = endTime,
-                inBedStart = obj["bed_timestamp"]?.jsonPrimitive?.long
-                    ?: obj["bedtime"]?.jsonPrimitive?.long ?: entry.time,
-                inBedEnd = obj["out_bed_timestamp"]?.jsonPrimitive?.long
-                    ?: obj["wake_up_time"]?.jsonPrimitive?.long ?: entry.time,
-                stages = stages,
-                avgHrvMs = avgHrv,
-                minHrvMs = minHrv,
-                maxHrvMs = maxHrv,
-                hrvAnalysisTimeSec = hrvAnalysis,
-                tzIn15Min = obj.miTimezoneOrNull(),
+            // Phone-inferred sleep has zero deep/light/REM, no avg HR and no
+            // real stage items; wearable sessions carry at least one (issue #62).
+            val stageDuration = listOf(
+                "sleep_deep_duration",
+                "sleep_light_duration",
+                "sleep_rem_duration",
+            ).sumOf { obj.longField(it) ?: 0L }
+            val rich = stageDuration > 0 ||
+                obj.intField("avg_hr") != null ||
+                rawStages.any { it.stage in 2..4 }
+
+            ParsedSleep(
+                session = SleepSession(
+                    startTime = obj["bedtime"]?.jsonPrimitive?.long ?: entry.time,
+                    endTime = endTime,
+                    inBedStart = obj["bed_timestamp"]?.jsonPrimitive?.long
+                        ?: obj["bedtime"]?.jsonPrimitive?.long ?: entry.time,
+                    inBedEnd = obj["out_bed_timestamp"]?.jsonPrimitive?.long
+                        ?: obj["wake_up_time"]?.jsonPrimitive?.long ?: entry.time,
+                    stages = stages,
+                    avgHrvMs = avgHrv,
+                    minHrvMs = minHrv,
+                    maxHrvMs = maxHrv,
+                    hrvAnalysisTimeSec = hrvAnalysis,
+                    tzIn15Min = obj.miTimezoneOrNull(),
+                ),
+                phone = entry.isPhoneStream(),
+                rich = rich,
             )
         } catch (_: Exception) {
             null

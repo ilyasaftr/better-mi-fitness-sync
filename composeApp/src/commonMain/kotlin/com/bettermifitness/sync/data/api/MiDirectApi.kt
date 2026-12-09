@@ -141,6 +141,7 @@ class MiDirectApi(private val client: MiDataClient) {
                     time = obj["time"]?.jsonPrimitive?.long ?: 0,
                     value = valueStr,
                     category = obj["category"]?.jsonPrimitive?.content,
+                    sid = obj["sid"]?.jsonPrimitive?.content,
                 )
             }
             pages++
@@ -337,6 +338,7 @@ class MiDirectApi(private val client: MiDataClient) {
                 key = entry["key"]?.jsonPrimitive?.content,
                 time = entry["time"]?.jsonPrimitive?.long ?: 0,
                 value = entry["value"]?.jsonPrimitive?.content ?: "",
+                sid = entry["sid"]?.jsonPrimitive?.content,
             )
         } ?: emptyList()
         return FitnessResponse(
@@ -359,6 +361,7 @@ class MiDirectApi(private val client: MiDataClient) {
                 key = entry["key"]?.jsonPrimitive?.content,
                 time = entry["time"]?.jsonPrimitive?.long ?: 0,
                 value = entry["value"]?.jsonPrimitive?.content ?: "",
+                sid = entry["sid"]?.jsonPrimitive?.content,
             )
         } ?: emptyList()
         return FitnessResponse(
