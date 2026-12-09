@@ -203,6 +203,7 @@ private fun CredentialsStep(
         OutlinedTextField(
             value = email,
             onValueChange = onEmailChange,
+            enabled = !isLoading,
             label = { Text(L10n.string(L10n.loginEmailOrPhone)) },
             keyboardOptions = loginKeyboardOptions(KeyboardType.Email, ImeAction.Next),
             singleLine = true,
@@ -220,6 +221,7 @@ private fun CredentialsStep(
         // stale ViewModel echo can never overwrite a newer edit.
         OutlinedSecureTextField(
             state = passwordState,
+            enabled = !isLoading,
             label = { Text(L10n.string(L10n.loginPassword)) },
             keyboardOptions = loginKeyboardOptions(KeyboardType.Password, ImeAction.Done),
             modifier = Modifier.fillMaxWidth(),
