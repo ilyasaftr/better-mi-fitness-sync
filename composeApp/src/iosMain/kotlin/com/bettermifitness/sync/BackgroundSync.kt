@@ -200,6 +200,7 @@ object BackgroundSync {
             val producer = scope.launch {
                 val result = try {
                     doSyncWork(
+                        expectedUserId = expectedUserId,
                         rangeDaysOverride = rangeDaysOverride,
                         requireAutoSync = requireAutoSync,
                         requestHealthPermissions = requestHealthPermissions,
@@ -232,6 +233,7 @@ object BackgroundSync {
     }
 
     private suspend fun doSyncWork(
+        expectedUserId: String?,
         rangeDaysOverride: Int,
         requireAutoSync: Boolean,
         requestHealthPermissions: Boolean,
@@ -247,6 +249,7 @@ object BackgroundSync {
             recordAsBackground = recordAsBackground,
             resetProgress = false,
             userInitiated = userInitiated,
+            expectedUserId = expectedUserId,
         ).toStatusCode()
     }
 }

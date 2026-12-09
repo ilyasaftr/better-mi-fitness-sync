@@ -73,6 +73,8 @@ data class UserPrefsSnapshot(
 
 /** ISP: ensure Mi API session is usable. */
 interface SyncSessionPort {
+    val activeUserIdOrNull: String? get() = null
+
     suspend fun ensureActive(): Boolean
 
     /**

@@ -42,7 +42,13 @@ class MiSessionManager(
 
     val isActive: Boolean get() = directApi != null
 
-    val activeUserIdOrNull: String? get() = sessionLock.withLock { activeUserId }
+    override val activeUserIdOrNull: String?
+        get() = sessionLock.withLock { activeUserId }
+
+    /** API client bound to [userId], or null if that account is not active. */
+    fun apiFor(userId: String): MiDirectApi? = sessionLock.withLock {
+        if (activeUserId == userId) directApi else null
+    }
 
     /** Activates the session with fresh credentials (called after login). */
     fun activate(credentials: MiCredentials) {

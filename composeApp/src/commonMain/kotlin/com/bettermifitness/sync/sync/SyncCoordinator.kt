@@ -71,6 +71,7 @@ class SyncCoordinator(
         recordAsBackground: Boolean = false,
         resetProgress: Boolean = false,
         userInitiated: Boolean = true,
+        expectedUserId: String? = null,
     ): SyncOutcome {
         if (!runMutex.tryLock()) {
             return SyncOutcome.AlreadyRunning
@@ -84,6 +85,7 @@ class SyncCoordinator(
                 recordAsBackground = recordAsBackground,
                 resetProgress = resetProgress,
                 userInitiated = userInitiated,
+                expectedUserId = expectedUserId,
             )
             // Do not clobber last sync prefs when we never started work.
             if (outcome !is SyncOutcome.AlreadyRunning) {
@@ -104,6 +106,7 @@ class SyncCoordinator(
         recordAsBackground: Boolean,
         resetProgress: Boolean,
         userInitiated: Boolean,
+        expectedUserId: String?,
     ): SyncOutcome {
         val token = credentials.token.first()
         if (token.isNullOrEmpty()) {
@@ -112,6 +115,9 @@ class SyncCoordinator(
 
         if (!session.ensureActive()) {
             return notLoggedInOrSkipped(userInitiated, requireAutoSync)
+        }
+        if (expectedUserId != null && session.activeUserIdOrNull != expectedUserId) {
+            return SyncOutcome.Skipped
         }
 
         // Roll the passport session forward if it has gone stale, before the auto-sync
@@ -158,6 +164,7 @@ class SyncCoordinator(
                 from = now.minus(days.days).toString(),
                 to = now.toString(),
                 enabled = enabled,
+                expectedUserId = expectedUserId,
             )
             mapRunResult(result, now.toString(), recordAsBackground, userInitiated, requireAutoSync)
         } catch (e: Exception) {
