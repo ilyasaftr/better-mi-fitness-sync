@@ -172,7 +172,7 @@ enum BackgroundSyncManager {
         // Serializes expiration against starting the sync: either expiration
         // wins and no sync is enqueued, or the sync job is registered first
         // and expiration's cancel() finds it.
-        let gate = NSLock()
+        let gate = NSRecursiveLock()
         var finished = false
         func finish(success: Bool) {
             gate.lock()
@@ -215,7 +215,7 @@ enum BackgroundSyncManager {
         scheduleRefresh()
         AutoSyncSchedule.shared.rescheduleIfEnabled()
 
-        let gate = NSLock()
+        let gate = NSRecursiveLock()
         var finished = false
         func finish(success: Bool) {
             gate.lock()
