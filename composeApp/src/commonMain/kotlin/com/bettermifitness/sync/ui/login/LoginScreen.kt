@@ -374,7 +374,8 @@ private fun OtpStep(
                     lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = loginKeyboardOptions(KeyboardType.Number, ImeAction.Done),
                     onKeyboardAction = KeyboardActionHandler {
-                        val digits = code.filter { it.isDigit() }.take(OTP_LENGTH)
+                        val digits = codeState.text.toString()
+                            .filter { it.isDigit() }.take(OTP_LENGTH)
                         if (digits.length == OTP_LENGTH && !isLoading) onVerify(digits)
                     },
                     modifier = Modifier
@@ -432,7 +433,8 @@ private fun OtpStep(
 
             Button(
                 onClick = {
-                    val digits = code.filter { it.isDigit() }.take(OTP_LENGTH)
+                    val digits = codeState.text.toString()
+                        .filter { it.isDigit() }.take(OTP_LENGTH)
                     if (digits.length == OTP_LENGTH) onVerify(digits)
                 },
                 enabled = !isLoading &&
