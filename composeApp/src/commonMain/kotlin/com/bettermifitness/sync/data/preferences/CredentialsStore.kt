@@ -1,6 +1,7 @@
 package com.bettermifitness.sync.data.preferences
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -137,18 +138,28 @@ class CredentialsStore(
 
     /** Clears session credentials but keeps the stable device identity. */
     suspend fun clearCredentials() {
-        dataStore.edit { preferences ->
-            preferences.remove(TOKEN_KEY)
-            preferences.remove(MI_USER_ID_KEY)
-            preferences.remove(REGION_KEY)
-            preferences.remove(REGION_MODE_KEY)
-            preferences.remove(LOGIN_REGION_KEY)
-            preferences.remove(REGION_DISCOVERY_SOURCE_KEY)
-            preferences.remove(REGION_LATEST_EPOCH_KEY)
-            preferences.remove(SSECURITY_KEY)
-            preferences.remove(PASS_TOKEN_KEY)
-            preferences.remove(C_USER_ID_KEY)
-            preferences.remove(SESSION_REFRESHED_AT_KEY)
+        dataStore.edit { it.removeCredentials() }
+    }
+
+    /**
+     * Removes every credential key from [this] edit, keeping the stable
+     * device identity. Lets logout remove credentials and sync history in
+     * one DataStore transaction (issue #60).
+     */
+    internal fun MutablePreferences.removeCredentials() {
+        remove(TOKEN_KEY)
+        remove(MI_USER_ID_KEY)
+        remove(REGION_KEY)
+        remove(REGION_MODE_KEY)
+        remove(LOGIN_REGION_KEY)
+        remove(REGION_DISCOVERY_SOURCE_KEY)
+        remove(REGION_LATEST_EPOCH_KEY)
+        remove(SSECURITY_KEY)
+        remove(PASS_TOKEN_KEY)
+        remove(C_USER_ID_KEY)
+        remove(SESSION_REFRESHED_AT_KEY)
+        if (this[DEVICE_ID_KEY].isNullOrBlank()) {
+            this[DEVICE_ID_KEY] = PassportAuthUtils.generateDeviceId()
         }
     }
 

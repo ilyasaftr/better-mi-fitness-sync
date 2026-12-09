@@ -1,6 +1,7 @@
 package com.bettermifitness.sync.data.preferences
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -141,14 +142,21 @@ class SyncPreferences(
      * and outcomes are removed.
      */
     suspend fun clearSyncHistory() {
-        dataStore.edit { prefs ->
-            prefs.remove(LAST_SYNC_KEY)
-            prefs.remove(LAST_BACKGROUND_SYNC_KEY)
-            prefs.remove(LAST_SYNC_STATUS_KEY)
-            prefs.remove(LAST_SYNC_MESSAGE_KEY)
-            prefs.remove(LAST_BACKGROUND_SYNC_STATUS_KEY)
-            prefs.remove(LAST_BACKGROUND_SYNC_MESSAGE_KEY)
-        }
+        dataStore.edit { it.removeSyncHistory() }
+    }
+
+    /**
+     * Removes sync-history keys from [this] edit, leaving user settings
+     * untouched. Lets logout remove credentials and history in one
+     * DataStore transaction (issue #60).
+     */
+    internal fun MutablePreferences.removeSyncHistory() {
+        remove(LAST_SYNC_KEY)
+        remove(LAST_BACKGROUND_SYNC_KEY)
+        remove(LAST_SYNC_STATUS_KEY)
+        remove(LAST_SYNC_MESSAGE_KEY)
+        remove(LAST_BACKGROUND_SYNC_STATUS_KEY)
+        remove(LAST_BACKGROUND_SYNC_MESSAGE_KEY)
     }
 
     companion object {

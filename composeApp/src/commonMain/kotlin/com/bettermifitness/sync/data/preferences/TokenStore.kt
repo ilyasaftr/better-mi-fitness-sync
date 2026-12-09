@@ -2,6 +2,7 @@ package com.bettermifitness.sync.data.preferences
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.flow.Flow
 
@@ -10,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
  * (logout). Prefer injecting the focused stores when possible (ISP).
  */
 class TokenStore(
-    dataStore: DataStore<Preferences>,
+    private val dataStore: DataStore<Preferences>,
     val credentials: CredentialsStore = CredentialsStore(dataStore),
     val sync: SyncPreferences = SyncPreferences(dataStore),
 ) {
@@ -50,9 +51,12 @@ class TokenStore(
      * brand-new device (no repeat OTP).
      */
     suspend fun clear() {
-        credentials.clearCredentials()
-        sync.clearSyncHistory()
-        credentials.ensureDeviceId()
+        // One transaction: an interrupted logout can never leave the device
+        // signed out but still holding the previous account's sync history.
+        dataStore.edit { prefs ->
+            with(credentials) { prefs.removeCredentials() }
+            with(sync) { prefs.removeSyncHistory() }
+        }
     }
 
     companion object {
