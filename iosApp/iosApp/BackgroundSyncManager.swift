@@ -184,6 +184,8 @@ enum BackgroundSyncManager {
 
         // Session first (cheap, keeps the login alive), then data when enabled.
         BackgroundSync.shared.runSessionRefresh { _ in
+            // Expired while keepalive ran: do not enqueue a new sync.
+            guard !finished else { return }
             // Last 1 day only — see BackgroundSync.runOpportunisticBackgroundSync
             BackgroundSync.shared.runOpportunisticBackgroundSync { status in
                 let code = (status as? String) ?? BackgroundSync.shared.STATUS_FAILED
@@ -217,6 +219,8 @@ enum BackgroundSyncManager {
         // Session first (cheap, keeps the login alive), then data when enabled.
         // Same 1-day path as BGAppRefresh; processing just gets minutes of budget.
         BackgroundSync.shared.runSessionRefresh { _ in
+            // Expired while keepalive ran: do not enqueue a new sync.
+            guard !finished else { return }
             BackgroundSync.shared.runOpportunisticBackgroundSync { status in
                 let code = (status as? String) ?? BackgroundSync.shared.STATUS_FAILED
                 let ok = code == BackgroundSync.shared.STATUS_SUCCESS

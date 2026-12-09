@@ -31,10 +31,12 @@ object BackgroundSync {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val mutex = Mutex()
     private var currentJob: Job? = null
+    private var keepaliveJob: Job? = null
     private var inFlight: CompletableDeferred<String>? = null
 
     fun cancel() {
         currentJob?.cancel()
+        keepaliveJob?.cancel()
     }
 
     fun runOpportunisticBackgroundSync(completion: (String) -> Unit) {
@@ -82,7 +84,7 @@ object BackgroundSync {
      * the login survives weeks without a sync, even with auto-sync off.
      */
     fun runSessionRefresh(completion: (String) -> Unit) {
-        scope.launch {
+        keepaliveJob = scope.launch {
             val status = try {
                 doInitKoin()
                 val session = KoinPlatform.getKoin().get<MiSessionManager>()
