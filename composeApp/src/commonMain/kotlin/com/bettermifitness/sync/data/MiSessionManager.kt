@@ -77,11 +77,13 @@ class MiSessionManager(
         // Logout / new sign-in during the load must not be undone by
         // activating credentials read before it.
         return sessionLock.withLock {
-            if (sessionGeneration != generationAtStart) {
-                false
-            } else {
-                activateLocked(creds)
-                true
+            when {
+                isActive -> true
+                sessionGeneration != generationAtStart -> false
+                else -> {
+                    activateLocked(creds)
+                    true
+                }
             }
         }
     }

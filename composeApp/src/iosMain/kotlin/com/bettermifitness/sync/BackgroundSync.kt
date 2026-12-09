@@ -31,6 +31,7 @@ object BackgroundSync {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val mutex = Mutex()
     private var currentJob: Job? = null
+    private var producerJob: Job? = null
     private var inFlight: CompletableDeferred<String>? = null
 
     /**
@@ -41,6 +42,7 @@ object BackgroundSync {
      */
     fun cancel() {
         currentJob?.cancel()
+        producerJob?.cancel()
     }
 
     fun runOpportunisticBackgroundSync(completion: (String) -> Unit) {
@@ -149,7 +151,7 @@ object BackgroundSync {
             }
             val created = CompletableDeferred<String>()
             inFlight = created
-            scope.launch {
+            producerJob = scope.launch {
                 val result = try {
                     doSyncWork(
                         rangeDaysOverride = rangeDaysOverride,
