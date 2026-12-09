@@ -138,6 +138,9 @@ class LoginViewModel(
     }
 
     fun verifyOtp(code: String) {
+        // A queued auto-submit must not verify after the user left OTP
+        // (e.g. chose browser recovery, which retains the challenge).
+        if (uiState.value.step != LoginStep.Otp) return
         val challenge = otpChallenge ?: return
         viewModelScope.launch {
             uiState.update { it.copy(isLoading = true, errorMessage = null) }
