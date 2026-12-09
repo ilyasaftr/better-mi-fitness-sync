@@ -132,6 +132,25 @@ class SyncPreferences(
         dataStore.edit { it[SYNC_RANGE_DAYS_KEY] = days }
     }
 
+    /**
+     * Clears per-account sync history on logout / account change.
+     *
+     * User settings (enabled metrics, sync range, auto-sync) are linked to
+     * the phone, not the Mi account, so they survive logout and expired
+     * auth (issue #60); only the previous account's last-sync timestamps
+     * and outcomes are removed.
+     */
+    suspend fun clearSyncHistory() {
+        dataStore.edit { prefs ->
+            prefs.remove(LAST_SYNC_KEY)
+            prefs.remove(LAST_BACKGROUND_SYNC_KEY)
+            prefs.remove(LAST_SYNC_STATUS_KEY)
+            prefs.remove(LAST_SYNC_MESSAGE_KEY)
+            prefs.remove(LAST_BACKGROUND_SYNC_STATUS_KEY)
+            prefs.remove(LAST_BACKGROUND_SYNC_MESSAGE_KEY)
+        }
+    }
+
     companion object {
         val ALL_METRIC_KEYS = setOf(
             "heart_rate",
