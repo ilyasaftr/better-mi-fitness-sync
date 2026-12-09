@@ -216,11 +216,8 @@ private fun CredentialsStep(
                 if (text != currentPassword) onPasswordChange(text)
             }
         }
-        LaunchedEffect(password) {
-            if (passwordState.text.toString() != password) {
-                passwordState.setTextAndPlaceCursorAtEnd(password)
-            }
-        }
+        // No reverse sync: the field owns its text after creation, so a
+        // stale ViewModel echo can never overwrite a newer edit.
         OutlinedSecureTextField(
             state = passwordState,
             label = { Text(L10n.string(L10n.loginPassword)) },

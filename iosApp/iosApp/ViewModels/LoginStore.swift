@@ -57,7 +57,7 @@ final class LoginStore: ObservableObject {
         vm.onPasswordChange(value: value)
     }
 
-    func signIn() { vm.signIn() }
+    func signIn() { vm.signIn(password: password) }
     func verifyOtp(_ code: String) { vm.verifyOtp(code: code) }
     func resendOtp() { vm.resendOtp() }
     func submitCaptcha(_ code: String) { vm.submitCaptcha(code: code) }
