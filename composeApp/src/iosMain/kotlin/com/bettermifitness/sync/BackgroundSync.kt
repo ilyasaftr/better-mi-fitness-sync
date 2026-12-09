@@ -31,12 +31,16 @@ object BackgroundSync {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val mutex = Mutex()
     private var currentJob: Job? = null
-    private var keepaliveJob: Job? = null
     private var inFlight: CompletableDeferred<String>? = null
 
+    /**
+     * Cancels the data sync only. The session keepalive is deliberately not
+     * cancelled: interrupting it after Passport rotated the passToken but
+     * before the save would discard the replacement credential. The Swift
+     * expiration gate prevents an expired task from enqueueing new sync work.
+     */
     fun cancel() {
         currentJob?.cancel()
-        keepaliveJob?.cancel()
     }
 
     fun runOpportunisticBackgroundSync(completion: (String) -> Unit) {
@@ -84,7 +88,7 @@ object BackgroundSync {
      * the login survives weeks without a sync, even with auto-sync off.
      */
     fun runSessionRefresh(completion: (String) -> Unit) {
-        keepaliveJob = scope.launch {
+        scope.launch {
             val status = try {
                 doInitKoin()
                 val session = KoinPlatform.getKoin().get<MiSessionManager>()
@@ -111,7 +115,9 @@ object BackgroundSync {
         userInitiated: Boolean,
         completion: (String) -> Unit,
     ) {
-        scope.launch {
+        // Assign before returning so an expiration cancel() racing this
+        // enqueue always finds the job.
+        currentJob = scope.launch {
             val status = try {
                 joinOrStart(
                     rangeDaysOverride = rangeDaysOverride,
@@ -143,7 +149,7 @@ object BackgroundSync {
             }
             val created = CompletableDeferred<String>()
             inFlight = created
-            currentJob = scope.launch {
+            scope.launch {
                 val result = try {
                     doSyncWork(
                         rangeDaysOverride = rangeDaysOverride,

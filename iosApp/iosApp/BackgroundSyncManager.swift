@@ -169,23 +169,34 @@ enum BackgroundSyncManager {
         scheduleRefresh()
         AutoSyncSchedule.shared.rescheduleIfEnabled()
 
+        // Serializes expiration against starting the sync: either expiration
+        // wins and no sync is enqueued, or the sync job is registered first
+        // and expiration's cancel() finds it.
+        let gate = NSLock()
         var finished = false
         func finish(success: Bool) {
-            guard !finished else { return }
+            gate.lock()
+            guard !finished else { gate.unlock(); return }
             finished = true
+            gate.unlock()
             task.setTaskCompleted(success: success)
         }
 
         task.expirationHandler = {
             print("[BGSync] task expired — cancelling in-flight sync")
-            BackgroundSync.shared.cancel()
-            finish(success: false)
+            gate.lock()
+            let alreadyFinished = finished
+            finished = true
+            if !alreadyFinished { BackgroundSync.shared.cancel() }
+            gate.unlock()
+            if !alreadyFinished { task.setTaskCompleted(success: false) }
         }
 
         // Session first (cheap, keeps the login alive), then data when enabled.
         BackgroundSync.shared.runSessionRefresh { _ in
+            gate.lock()
             // Expired while keepalive ran: do not enqueue a new sync.
-            guard !finished else { return }
+            guard !finished else { gate.unlock(); return }
             // Last 1 day only — see BackgroundSync.runOpportunisticBackgroundSync
             BackgroundSync.shared.runOpportunisticBackgroundSync { status in
                 let code = (status as? String) ?? BackgroundSync.shared.STATUS_FAILED
@@ -195,6 +206,7 @@ enum BackgroundSyncManager {
                 print("[BGSync] opportunistic sync finished status=\(code)")
                 finish(success: ok)
             }
+            gate.unlock()
         }
     }
 
@@ -203,24 +215,32 @@ enum BackgroundSyncManager {
         scheduleRefresh()
         AutoSyncSchedule.shared.rescheduleIfEnabled()
 
+        let gate = NSLock()
         var finished = false
         func finish(success: Bool) {
-            guard !finished else { return }
+            gate.lock()
+            guard !finished else { gate.unlock(); return }
             finished = true
+            gate.unlock()
             task.setTaskCompleted(success: success)
         }
 
         task.expirationHandler = {
             print("[BGSync] processing task expired — cancelling in-flight sync")
-            BackgroundSync.shared.cancel()
-            finish(success: false)
+            gate.lock()
+            let alreadyFinished = finished
+            finished = true
+            if !alreadyFinished { BackgroundSync.shared.cancel() }
+            gate.unlock()
+            if !alreadyFinished { task.setTaskCompleted(success: false) }
         }
 
         // Session first (cheap, keeps the login alive), then data when enabled.
         // Same 1-day path as BGAppRefresh; processing just gets minutes of budget.
         BackgroundSync.shared.runSessionRefresh { _ in
+            gate.lock()
             // Expired while keepalive ran: do not enqueue a new sync.
-            guard !finished else { return }
+            guard !finished else { gate.unlock(); return }
             BackgroundSync.shared.runOpportunisticBackgroundSync { status in
                 let code = (status as? String) ?? BackgroundSync.shared.STATUS_FAILED
                 let ok = code == BackgroundSync.shared.STATUS_SUCCESS
@@ -228,6 +248,7 @@ enum BackgroundSyncManager {
                 print("[BGSync] processing sync finished status=\(code)")
                 finish(success: ok)
             }
+            gate.unlock()
         }
     }
 }

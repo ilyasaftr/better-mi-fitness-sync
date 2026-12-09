@@ -69,12 +69,21 @@ class MiSessionManager(
      */
     override suspend fun ensureActive(): Boolean {
         if (isActive) return true
+        val generationAtStart = sessionLock.withLock { sessionGeneration }
         val creds = credentialsStore.loadCredentials() ?: return false
         if (creds.serviceToken.isBlank() || creds.userId.isBlank() || creds.ssecurity.isBlank()) {
             return false
         }
-        activate(creds)
-        return true
+        // Logout / new sign-in during the load must not be undone by
+        // activating credentials read before it.
+        return sessionLock.withLock {
+            if (sessionGeneration != generationAtStart) {
+                false
+            } else {
+                activateLocked(creds)
+                true
+            }
+        }
     }
 
     /**
@@ -82,9 +91,16 @@ class MiSessionManager(
      * @return false if not signed in
      */
     suspend fun reloadFromStore(): Boolean {
+        val generationAtStart = sessionLock.withLock { sessionGeneration }
         val creds = credentialsStore.loadCredentials() ?: return false
-        activate(creds)
-        return true
+        return sessionLock.withLock {
+            if (sessionGeneration != generationAtStart) {
+                false
+            } else {
+                activateLocked(creds)
+                true
+            }
+        }
     }
 
     /**
