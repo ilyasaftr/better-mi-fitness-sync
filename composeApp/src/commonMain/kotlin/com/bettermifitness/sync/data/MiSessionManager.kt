@@ -93,16 +93,27 @@ class MiSessionManager(
      * @return false if not signed in
      */
     suspend fun reloadFromStore(): Boolean {
-        val generationAtStart = sessionLock.withLock { sessionGeneration }
-        val creds = credentialsStore.loadCredentials() ?: return false
-        return sessionLock.withLock {
-            if (sessionGeneration != generationAtStart) {
-                false
-            } else {
-                activateLocked(creds)
-                true
+        var expectedUserId: String? = null
+        repeat(3) {
+            val generationAtStart = sessionLock.withLock { sessionGeneration }
+            val creds = credentialsStore.loadCredentials() ?: return false
+            // Logout / account replacement during a retry must not activate
+            // a different account's credentials through this reload.
+            if (expectedUserId != null && creds.userId != expectedUserId) return false
+            expectedUserId = creds.userId
+            val activated = sessionLock.withLock {
+                if (sessionGeneration != generationAtStart) {
+                    false
+                } else {
+                    activateLocked(creds)
+                    true
+                }
             }
+            if (activated) return true
+            // Same-session refresh published during the load; re-read the
+            // stored credentials (with the discovered region) and retry.
         }
+        return false
     }
 
     /**

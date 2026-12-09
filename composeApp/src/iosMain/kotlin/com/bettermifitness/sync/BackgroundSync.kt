@@ -30,8 +30,9 @@ object BackgroundSync {
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val mutex = Mutex()
-    private var currentJob: Job? = null
+    private var backgroundWaiterJob: Job? = null
     private var producerJob: Job? = null
+    private var producerIsBackground: Boolean = false
     private var inFlight: CompletableDeferred<String>? = null
 
     /**
@@ -41,8 +42,10 @@ object BackgroundSync {
      * expiration gate prevents an expired task from enqueueing new sync work.
      */
     fun cancel() {
-        currentJob?.cancel()
-        producerJob?.cancel()
+        // Only work owned by the expiring OS task: a Shortcuts/foreground
+        // waiter or producer must not be stopped by BGTask expiration.
+        backgroundWaiterJob?.cancel()
+        if (producerIsBackground) producerJob?.cancel()
     }
 
     fun runOpportunisticBackgroundSync(completion: (String) -> Unit) {
@@ -140,7 +143,7 @@ object BackgroundSync {
             }
             deliver(status)
         }
-        currentJob = job
+        if (recordAsBackground) backgroundWaiterJob = job
         job.invokeOnCompletion { cause ->
             if (cause is CancellationException) deliver(STATUS_CANCELLED)
         }
@@ -160,6 +163,7 @@ object BackgroundSync {
             }
             val created = CompletableDeferred<String>()
             inFlight = created
+            producerIsBackground = recordAsBackground
             producerJob = scope.launch {
                 val result = try {
                     doSyncWork(
