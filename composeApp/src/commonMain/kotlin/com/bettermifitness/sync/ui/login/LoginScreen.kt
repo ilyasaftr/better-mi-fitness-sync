@@ -50,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -209,9 +210,10 @@ private fun CredentialsStep(
         )
         Spacer(Modifier.height(10.dp))
         val passwordState = rememberTextFieldState(password)
+        val currentPassword by rememberUpdatedState(password)
         LaunchedEffect(passwordState) {
             snapshotFlow { passwordState.text.toString() }.collect { text ->
-                if (text != password) onPasswordChange(text)
+                if (text != currentPassword) onPasswordChange(text)
             }
         }
         LaunchedEffect(password) {
@@ -276,11 +278,21 @@ private fun OtpStep(
     val code = codeState.text.toString()
     val focusRequester = remember { FocusRequester() }
 
+    val currentIsLoading by rememberUpdatedState(isLoading)
     LaunchedEffect(codeState) {
+        var submittedCode: String? = null
         snapshotFlow { codeState.text.toString() }.collect { raw ->
             val digits = raw.filter { it.isDigit() }.take(OTP_LENGTH)
-            if (digits != raw) codeState.setTextAndPlaceCursorAtEnd(digits)
-            if (digits.length == OTP_LENGTH && !isLoading) onVerify(digits)
+            if (digits != raw) {
+                // Only the normalized emission may verify.
+                codeState.setTextAndPlaceCursorAtEnd(digits)
+                return@collect
+            }
+            if (digits.length < OTP_LENGTH) submittedCode = null
+            if (digits.length == OTP_LENGTH && !currentIsLoading && submittedCode != digits) {
+                submittedCode = digits
+                onVerify(digits)
+            }
         }
     }
 
