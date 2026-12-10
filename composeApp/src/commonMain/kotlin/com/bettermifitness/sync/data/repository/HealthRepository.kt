@@ -325,11 +325,21 @@ class HealthRepository(
         val latest = api.getLatest("sleep,watch_night_sleep,watch_daytime_sleep", limit = 30)
             .result?.dataList.orEmpty().map { it.toRaw() }
         val byTime = fetchAllByTime("sleep", from, to).map { it.toRaw() }
+        // Unsupported-key rejections (non-retryable Server errors) stay
+        // suppressed, but transient/auth failures must not masquerade as
+        // empty data: if nothing usable was retrieved, propagate so the
+        // run reports failure/retry instead of Success(0).
+        var openFailure: MiApiException? = null
         suspend fun guardedOpen(block: suspend () -> List<RawFitnessEntry>): List<RawFitnessEntry> =
             try {
                 block()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: MiApiException) {
+                if (e is MiApiException.AuthExpired || e.isRetryable) {
+                    if (openFailure == null) openFailure = e
+                }
+                emptyList()
             } catch (_: Exception) {
                 emptyList()
             }
@@ -339,7 +349,9 @@ class HealthRepository(
         } + guardedOpen {
             fetchAllByTime(MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
         }
-        return latest + byTime + open
+        val rows = latest + byTime + open
+        if (rows.isEmpty()) openFailure?.let { throw it }
+        return rows
     }
 
     /**

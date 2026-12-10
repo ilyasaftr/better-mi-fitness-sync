@@ -931,6 +931,48 @@ class MiFitnessParsersTest {
     }
 
     @Test
+    fun parseHrvSamples_mergedDuplicateKeepsLegacyTimestampIdentity() {
+        // Open-key session wins dedupe; HRV comes from the legacy duplicate
+        // without an analysis timestamp. The sample must keep the legacy
+        // end time, not the kept session's, or it gets a second HC ID.
+        val legacy = RawFitnessEntry(
+            key = "sleep",
+            time = 1_700_036_000L,
+            value = """
+                {
+                  "segment_details": [
+                    {
+                      "bedtime": 1700000000,
+                      "wake_up_time": 1700036000,
+                      "avg_hrv": 42,
+                      "items": [
+                        {"start_time": 1700000000, "end_time": 1700036000, "state": 2}
+                      ]
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val open = RawFitnessEntry(
+            key = "com.xiaomi.sleep.health",
+            time = 1_700_029_160L,
+            value = """
+                {
+                  "value": [
+                    {"fieldName": "bedtime", "longValue": 1700000000000},
+                    {"fieldName": "wakeup_time", "longValue": 1700029160000},
+                    {"fieldName": "sleep_deep_duration", "integerValue": 100}
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val samples = MiFitnessParsers.parseHrvSamples(listOf(legacy, open))
+        assertEquals(1, samples.size)
+        assertEquals(42.0, samples[0].hrvMs)
+        assertEquals(1_700_036_000L, samples[0].timestamp)
+    }
+
+    @Test
     fun parseSleepSessions_itemStartEndAliasesAndMillisecondTimes() {
         // SleepStateItem start/end alternates + ms anchors (issue #52).
         val entry = RawFitnessEntry(

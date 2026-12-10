@@ -22,7 +22,13 @@ internal object OpenSleepParser {
             MiFitnessParsers.ParsedSleep(
                 session = kept.session.copy(
                     avgHrvMs = duplicate.session.avgHrvMs,
-                    hrvAnalysisTimeSec = duplicate.session.hrvAnalysisTimeSec,
+                    // Preserve the duplicate's HRV timestamp identity: without
+                    // an explicit analysis time, fall back to the duplicate's
+                    // end time (not the kept session's), so the sample keeps
+                    // the ID it would have had from the legacy report alone.
+                    hrvAnalysisTimeSec = duplicate.session.hrvAnalysisTimeSec
+                        ?.takeIf { it > 0 }
+                        ?: duplicate.session.endTime.takeIf { it > 0 },
                 ),
                 phone = kept.phone,
                 rich = kept.rich,
