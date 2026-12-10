@@ -56,12 +56,28 @@ object MiFitnessParsers {
     private const val HRV_MS_MIN = 5
     private const val HRV_MS_MAX = 300
 
+    /** 2100-01-01 UTC; larger epoch values are milliseconds, not seconds. */
+    internal const val MAX_EPOCH_SECONDS = 4_102_444_800L
+
     /**
-     * Mi sleep persist keys from the official app (`FitnessPersistKey`):
-     * modern segments (`sleep`) plus legacy watch reports
-     * (`watch_night_sleep`, `watch_daytime_sleep`).
+     * HealthKit-open sleep key (`FitnessOpenPersistKey.Sleep_Open` in the
+     * official app). Wear OS watches sync sleep through the open platform
+     * under this key instead of the legacy watch keys (issue #52).
      */
-    private val SLEEP_KEYS = setOf("sleep", "watch_night_sleep", "watch_daytime_sleep")
+    const val OPEN_SLEEP_KEY = "com.xiaomi.sleep.health"
+
+    /**
+     * Mi sleep persist keys from the official app: modern segments
+     * (`sleep`), legacy watch reports (`watch_night_sleep`,
+     * `watch_daytime_sleep`), plus the HealthKit-open key above. These are
+     * the four keys `SleepBiz.convertToSleepSegmentList` reads.
+     */
+    private val SLEEP_KEYS = setOf(
+        "sleep",
+        "watch_night_sleep",
+        "watch_daytime_sleep",
+        OPEN_SLEEP_KEY,
+    )
 
     fun parseHeartRateSamples(entries: List<RawFitnessEntry>): List<HeartRateSample> =
         entries.mapNotNull { entry ->
@@ -124,7 +140,7 @@ object MiFitnessParsers {
      */
     private const val PHONE_SID_PREFIX = "hlth.gen_"
 
-    private fun RawFitnessEntry.isPhoneStream(): Boolean =
+    internal fun RawFitnessEntry.isPhoneStream(): Boolean =
         sid?.startsWith(PHONE_SID_PREFIX) == true
 
     /** One parsed per-minute row, before sid-aware deduplication. */
@@ -445,7 +461,7 @@ object MiFitnessParsers {
         }
     }
 
-    private fun JsonObject.doubleField(name: String): Double? {
+    internal fun JsonObject.doubleField(name: String): Double? {
         val el = this[name] ?: return null
         return try {
             el.jsonPrimitive.doubleOrNull
@@ -455,7 +471,7 @@ object MiFitnessParsers {
         }
     }
 
-    private fun JsonObject.intField(name: String): Int? {
+    internal fun JsonObject.intField(name: String): Int? {
         val el = this[name] ?: return null
         return try {
             el.jsonPrimitive.intOrNull
@@ -466,7 +482,7 @@ object MiFitnessParsers {
         }
     }
 
-    private fun JsonObject.longField(name: String): Long? {
+    internal fun JsonObject.longField(name: String): Long? {
         val el = this[name] ?: return null
         return try {
             el.jsonPrimitive.longOrNull
@@ -478,16 +494,29 @@ object MiFitnessParsers {
     }
 
     /** Mi `timezone` field: offset in units of 15 minutes (28 → UTC+7). */
-    private fun JsonObject.miTimezoneOrNull(): Int? =
+    internal fun JsonObject.miTimezoneOrNull(): Int? =
         this["timezone"]?.jsonPrimitive?.intOrNull
 
     /**
      * Mirrors `DayNightSleepReport.isValidSleep`: bed/wake anchors plus a
      * positive `duration` are required when no stage items are present.
      */
+    /**
+     * Epoch seconds from a payload field that may carry milliseconds
+     * (HealthKit-open rows use ms) or a numeric string. Values past
+     * 2100-01-01 in seconds are treated as milliseconds.
+     */
+    internal fun JsonObject.epochField(vararg names: String): Long? {
+        for (name in names) {
+            val raw = longField(name) ?: continue
+            return if (raw > MAX_EPOCH_SECONDS) raw / 1000 else raw
+        }
+        return null
+    }
+
     private fun isValidSleepPayload(obj: JsonObject, fallbackDuration: Long = 0L): Boolean {
-        val bedtime = obj["bedtime"]?.jsonPrimitive?.longOrNull ?: 0L
-        val wakeUp = obj["wake_up_time"]?.jsonPrimitive?.longOrNull ?: 0L
+        val bedtime = obj.epochField("bedtime") ?: 0L
+        val wakeUp = obj.epochField("wake_up_time", "wakeup_time") ?: 0L
         if (bedtime > 0 && wakeUp > 0 && wakeUp > bedtime) return true
         val duration = obj["duration"]?.jsonPrimitive?.longOrNull ?: fallbackDuration
         if (bedtime > 0 && wakeUp > 0 && duration > 0) return true
@@ -537,7 +566,7 @@ object MiFitnessParsers {
         parseSegmentSessions(entry).firstOrNull()?.session
 
     /** A parsed sleep session plus the signals used to resolve `sid` duplicates. */
-    private class ParsedSleep(
+    internal class ParsedSleep(
         val session: SleepSession,
         val phone: Boolean,
         val rich: Boolean,
@@ -561,7 +590,7 @@ object MiFitnessParsers {
         )
         val kept = mutableListOf<ParsedSleep>()
         for (candidate in ranked) {
-            val duplicate = kept.any { existing ->
+            val duplicateOf = kept.firstOrNull { existing ->
                 val overlap = sleepOverlapFraction(existing.session, candidate.session)
                 overlap > 0.0 && (
                     (candidate.phone && !existing.phone) ||
@@ -569,7 +598,12 @@ object MiFitnessParsers {
                         overlap >= 0.5
                     )
             }
-            if (!duplicate) kept.add(candidate)
+            if (duplicateOf == null) {
+                kept.add(candidate)
+            } else {
+                // Preserve HRV from the discarded duplicate (legacy night).
+                kept[kept.indexOf(duplicateOf)] = OpenSleepParser.mergeHrv(duplicateOf, candidate)
+            }
         }
         return kept.map { it.session }.sortedBy { it.startTime }
     }
@@ -590,6 +624,9 @@ object MiFitnessParsers {
     private fun parseSegmentSessions(entry: RawFitnessEntry): List<ParsedSleep> {
         return try {
             val root = json.parseToJsonElement(entry.value).jsonObject
+            if (entry.key == OPEN_SLEEP_KEY) {
+                return listOfNotNull(OpenSleepParser.parse(root, entry))
+            }
             val fallbackDuration = root["total_duration"]?.jsonPrimitive?.longOrNull ?: 0L
             val segments = root["segment_details"]?.jsonArray
                 ?.mapNotNull {
@@ -620,30 +657,27 @@ object MiFitnessParsers {
         return try {
             if (!isValidSleepPayload(obj, fallbackDuration)) return null
             val items = obj["items"]?.jsonArray
+            // SleepStateItem accepts start/end alternates for
+            // start_time/end_time in the official app (issue #52).
             val rawStages = items?.map { item ->
                 val stageObj = item.jsonObject
                 SleepStage(
-                    startTime = stageObj["start_time"]?.jsonPrimitive?.long ?: 0L,
-                    endTime = stageObj["end_time"]?.jsonPrimitive?.long ?: 0L,
-                    stage = stageObj["state"]?.jsonPrimitive?.int ?: 0,
+                    startTime = stageObj.epochField("start_time", "start") ?: 0L,
+                    endTime = stageObj.epochField("end_time", "end") ?: 0L,
+                    stage = stageObj.intField("state")
+                        ?: stageObj.intField("sleep_state") ?: 0,
                 )
             }?.sortedBy { it.startTime } ?: emptyList()
 
             val stages = fillAwakeGaps(rawStages)
-            val awakeDuration = obj["sleep_awake_duration"]?.jsonPrimitive?.long ?: 0L
+            val awakeDuration = obj.longField("sleep_awake_duration") ?: 0L
             val hasAwake = stages.any { it.stage == 5 }
             if (!hasAwake && awakeDuration > 0 && stages.isNotEmpty()) {
-                val wakeUp = obj["wake_up_time"]?.jsonPrimitive?.long ?: entry.time
-                stages.add(
-                    SleepStage(
-                        startTime = wakeUp - (awakeDuration * 60),
-                        endTime = wakeUp,
-                        stage = 5,
-                    ),
-                )
+                val wakeUp = obj.epochField("wake_up_time", "wakeup_time") ?: entry.time
+                OpenSleepParser.appendInferredAwake(stages, wakeUp, awakeDuration)
             }
 
-            val endTime = obj["wake_up_time"]?.jsonPrimitive?.long ?: entry.time
+            val endTime = obj.epochField("wake_up_time", "wakeup_time") ?: entry.time
             val avgHrv = obj.intField("avg_hrv")
                 ?: obj.intField("avgHrv")
             val minHrv = obj.intField("min_hrv")
@@ -666,12 +700,12 @@ object MiFitnessParsers {
 
             ParsedSleep(
                 session = SleepSession(
-                    startTime = obj["bedtime"]?.jsonPrimitive?.long ?: entry.time,
+                    startTime = obj.epochField("bedtime") ?: entry.time,
                     endTime = endTime,
-                    inBedStart = obj["bed_timestamp"]?.jsonPrimitive?.long
-                        ?: obj["bedtime"]?.jsonPrimitive?.long ?: entry.time,
-                    inBedEnd = obj["out_bed_timestamp"]?.jsonPrimitive?.long
-                        ?: obj["wake_up_time"]?.jsonPrimitive?.long ?: entry.time,
+                    inBedStart = obj.epochField("bed_timestamp")
+                        ?: obj.epochField("bedtime") ?: entry.time,
+                    inBedEnd = obj.epochField("out_bed_timestamp")
+                        ?: obj.epochField("wake_up_time", "wakeup_time") ?: entry.time,
                     stages = stages,
                     avgHrvMs = avgHrv,
                     minHrvMs = minHrv,
@@ -679,7 +713,11 @@ object MiFitnessParsers {
                     hrvAnalysisTimeSec = hrvAnalysis,
                     tzIn15Min = obj.miTimezoneOrNull(),
                 ),
-                phone = entry.isPhoneStream(),
+                // Envelope rows carry sid=default; the segment itself
+                // names its source sid (issue #52 sample).
+                phone = entry.isPhoneStream() ||
+                    obj["sid"]?.jsonPrimitive?.content
+                        ?.startsWith(PHONE_SID_PREFIX) == true,
                 rich = rich,
             )
         } catch (_: Exception) {
