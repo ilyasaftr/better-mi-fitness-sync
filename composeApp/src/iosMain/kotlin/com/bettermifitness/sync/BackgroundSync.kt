@@ -1,6 +1,7 @@
 package com.bettermifitness.sync
 
 import com.bettermifitness.sync.data.MiSessionManager
+import com.bettermifitness.sync.data.SessionLock
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.sync.SyncOutcome
 import kotlinx.coroutines.CancellationException
@@ -30,15 +31,37 @@ object BackgroundSync {
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val mutex = Mutex()
-    private var currentJob: Job? = null
+    private var nextTaskId: Int = 0
+    private var backgroundWaiterJob: Job? = null
+    private var backgroundWaiterId: Int = 0
+    private var producerJob: Job? = null
+    private var producerOwnerId: Int = 0
+    private val registryLock = SessionLock()
     private var inFlight: CompletableDeferred<String>? = null
 
-    fun cancel() {
-        currentJob?.cancel()
+    /**
+     * Cancels the data sync only. The session keepalive is deliberately not
+     * cancelled: interrupting it after Passport rotated the passToken but
+     * before the save would discard the replacement credential. The Swift
+     * expiration gate prevents an expired task from enqueueing new sync work.
+     */
+    /** Cancels only the work owned by the expiring OS task [taskId]. */
+    fun cancel(taskId: Int) {
+        val (waiter, producer) = registryLock.withLock {
+            (if (backgroundWaiterId == taskId) backgroundWaiterJob else null) to
+                (if (producerOwnerId == taskId) producerJob else null)
+        }
+        waiter?.cancel()
+        producer?.cancel()
     }
 
-    fun runOpportunisticBackgroundSync(completion: (String) -> Unit) {
+    /** Returns the task id Swift passes to [cancel] on expiration. */
+    fun runOpportunisticBackgroundSync(
+        expectedUserId: String,
+        completion: (String) -> Unit,
+    ): Int =
         enqueue(
+            expectedUserId = expectedUserId,
             rangeDaysOverride = 1,
             requireAutoSync = true,
             requestHealthPermissions = false,
@@ -46,7 +69,6 @@ object BackgroundSync {
             userInitiated = false,
             completion = completion,
         )
-    }
 
     fun runUserInitiatedSync(completion: (String) -> Unit) {
         enqueue(
@@ -89,8 +111,13 @@ object BackgroundSync {
                 if (!session.ensureActive()) {
                     STATUS_NOT_LOGGED_IN
                 } else {
+                    // Bind the following data sync to the account at
+                    // keepalive start: Swift passes the id back and enqueue
+                    // rechecks it, so a successor sign-in during the
+                    // refresh cannot inherit this task's sync.
+                    val accountId = session.activeUserIdOrNull ?: STATUS_NOT_LOGGED_IN
                     session.refreshSessionIfStale()
-                    STATUS_SUCCESS
+                    accountId
                 }
             } catch (_: CancellationException) {
                 STATUS_CANCELLED
@@ -102,16 +129,35 @@ object BackgroundSync {
     }
 
     private fun enqueue(
+        expectedUserId: String? = null,
         rangeDaysOverride: Int,
         requireAutoSync: Boolean,
         requestHealthPermissions: Boolean,
         recordAsBackground: Boolean,
         userInitiated: Boolean,
         completion: (String) -> Unit,
-    ) {
-        scope.launch {
+    ): Int {
+        val taskId = registryLock.withLock { ++nextTaskId }
+        // Assign before returning so an expiration cancel() racing this
+        // enqueue always finds the job. Completion is claimed exactly once
+        // so cancellation before the body starts still delivers a result.
+        val delivered = CompletableDeferred<Unit>()
+        fun deliver(status: String) {
+            if (delivered.complete(Unit)) completion(status)
+        }
+        val job = scope.launch {
             val status = try {
+                if (expectedUserId != null) {
+                    doInitKoin()
+                    val session = KoinPlatform.getKoin().get<MiSessionManager>()
+                    if (session.activeUserIdOrNull != expectedUserId) {
+                        deliver(STATUS_SKIPPED)
+                        return@launch
+                    }
+                }
                 joinOrStart(
+                    expectedUserId = expectedUserId,
+                    taskId = taskId,
                     rangeDaysOverride = rangeDaysOverride,
                     requireAutoSync = requireAutoSync,
                     requestHealthPermissions = requestHealthPermissions,
@@ -123,11 +169,23 @@ object BackgroundSync {
             } catch (_: Exception) {
                 STATUS_FAILED
             }
-            completion(status)
+            deliver(status)
         }
+        if (recordAsBackground) {
+            registryLock.withLock {
+                backgroundWaiterJob = job
+                backgroundWaiterId = taskId
+            }
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) deliver(STATUS_CANCELLED)
+        }
+        return taskId
     }
 
     private suspend fun joinOrStart(
+        expectedUserId: String?,
+        taskId: Int,
         rangeDaysOverride: Int,
         requireAutoSync: Boolean,
         requestHealthPermissions: Boolean,
@@ -141,9 +199,10 @@ object BackgroundSync {
             }
             val created = CompletableDeferred<String>()
             inFlight = created
-            currentJob = scope.launch {
+            val producer = scope.launch {
                 val result = try {
                     doSyncWork(
+                        expectedUserId = expectedUserId,
                         rangeDaysOverride = rangeDaysOverride,
                         requireAutoSync = requireAutoSync,
                         requestHealthPermissions = requestHealthPermissions,
@@ -159,9 +218,16 @@ object BackgroundSync {
                 mutex.withLock {
                     if (inFlight === created) {
                         inFlight = null
-                        currentJob = null
+                        registryLock.withLock {
+                            producerJob = null
+                            producerOwnerId = 0
+                        }
                     }
                 }
+            }
+            registryLock.withLock {
+                producerJob = producer
+                producerOwnerId = if (recordAsBackground) taskId else 0
             }
             created
         }
@@ -169,6 +235,7 @@ object BackgroundSync {
     }
 
     private suspend fun doSyncWork(
+        expectedUserId: String?,
         rangeDaysOverride: Int,
         requireAutoSync: Boolean,
         requestHealthPermissions: Boolean,
@@ -184,6 +251,7 @@ object BackgroundSync {
             recordAsBackground = recordAsBackground,
             resetProgress = false,
             userInitiated = userInitiated,
+            expectedUserId = expectedUserId,
         ).toStatusCode()
     }
 }

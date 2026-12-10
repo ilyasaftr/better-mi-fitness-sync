@@ -56,8 +56,6 @@ style:
     active: false
   UnusedParameter:
     active: false
-  UseCheckOrError:
-    active: false
   LoopWithTooManyJumpStatements:
     active: false
 

@@ -3,6 +3,7 @@ package com.bettermifitness.sync.data.repository
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.SessionRefreshResult
 import com.bettermifitness.sync.data.api.HeartRateEntry
+import com.bettermifitness.sync.data.api.MiDirectApi
 import com.bettermifitness.sync.data.api.SleepEntry
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
@@ -81,18 +82,52 @@ class HealthRepository(
 ) : HealthSyncRunner {
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
-    private val api get() = session.api
+    private var boundApi: MiDirectApi? = null
+    private var boundUserId: String? = null
+    // Resolve per access so a same-account refresh (which replaces the
+    // client) is picked up by retries; on account mismatch keep the
+    // captured client rather than falling back to the successor account.
+    private val api
+        get() = boundUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
 
     private var sawAuthFailure = false
     private var lastRefreshUserMessage: String? = null
     private var lastRefreshRetryable: Boolean = false
     private val retryableFailures = mutableListOf<Boolean>()
     private val stateMutex = Mutex()
-    private val sharedRefresh = SharedAuthRefresh { session.refreshSessionDetailed() }
+    private val sharedRefresh = SharedAuthRefresh {
+        // Never refresh a successor account on behalf of a bound run.
+        if (boundUserId != null && session.activeUserIdOrNull != boundUserId) {
+            SessionRefreshResult.NeedsReLogin("Account changed during sync")
+        } else {
+            session.refreshSessionDetailed()
+        }
+    }
     // Bound concurrent Mi requests so parallel metrics cannot trigger rate limits.
     private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCHES)
 
     override suspend fun syncAll(
+        from: String,
+        to: String,
+        enabled: Set<String>,
+        expectedUserId: String?,
+    ): SyncRunResult {
+        // Bind every fetch in this run to the captured account's client;
+        // a successor sign-in cannot redirect the producer mid-run.
+        if (expectedUserId != null) {
+            boundApi = session.apiFor(expectedUserId)
+                ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
+            boundUserId = expectedUserId
+        }
+        try {
+            return syncAllBound(from, to, enabled)
+        } finally {
+            boundApi = null
+            boundUserId = null
+        }
+    }
+
+    private suspend fun syncAllBound(
         from: String,
         to: String,
         enabled: Set<String>,
@@ -109,10 +144,11 @@ class HealthRepository(
                 async { syncRestingHeartRate(from, to) }
             } else null
             // Sleep rows are fetched once and shared with HRV (derived from sleep payloads).
+            // SharedFetch caches success (and non-auth failure) but not AuthExpired, so
+            // executeWithAuthRetry's post-refresh retry performs a fresh fetch instead of
+            // re-awaiting a failed Deferred.
             val sleepRows = if ("sleep" in enabled || "hrv" in enabled) {
-                async {
-                    fetchSemaphore.withPermit { fetchSleepRows(from, to) }
-                }
+                SharedFetch { fetchSemaphore.withPermit { fetchSleepRows(from, to) } }
             } else null
             // Steps rows are fetched once and shared with distance (same minute stream).
             val stepsRows = if ("steps" in enabled || "distance" in enabled) {
@@ -223,9 +259,14 @@ class HealthRepository(
                 temperature,
                 vo2Max,
             ).forEach { it.await() }
-            // Shared fetches are consumed inside runMetric, which records their
-            // failures per metric. Re-awaiting them here would rethrow outside
-            // that handling and turn a partial success into a total failure.
+            // No producer awaits here: metric failures are already recorded by
+            // runMetric, and re-awaiting a failed producer would throw outside
+            // aggregation, masking partial success. supervisorScope still
+            // waits for child jobs before returning.
+            overlapWorkouts?.await()
+            hrRows?.await()
+            hrManualRows?.await()
+            hrManualLatest?.await()
         }
 
         return SyncRunResult.from(
@@ -294,10 +335,10 @@ class HealthRepository(
     }
 
     private suspend fun syncSleep(
-        sleepRows: kotlinx.coroutines.Deferred<List<RawFitnessEntry>>,
+        sleepRows: SharedFetch<List<RawFitnessEntry>>,
     ) {
         runMetric("sleep") {
-            val sessions = MiFitnessParsers.parseSleepSessions(sleepRows.await())
+            val sessions = MiFitnessParsers.parseSleepSessions(sleepRows.get())
             if (sessions.isNotEmpty()) healthWriter.writeSleep(sessions)
             sessions.size
         }
@@ -313,12 +354,55 @@ class HealthRepository(
      * deduplicates the overlap and drops phone sleep that overlaps a
      * wearable session. Modern segments plus legacy watch reports
      * (APK FitnessPersistKey) still come from latest.
+     *
+     * The HealthKit-open key (`com.xiaomi.sleep.health`, issue #52) is
+     * fetched separately and guarded: Wear OS watches sync sleep only
+     * under that key, but accounts without open-platform data may reject
+     * or empty it, and that must not fail the whole sleep metric.
      */
     private suspend fun fetchSleepRows(from: String, to: String): List<RawFitnessEntry> {
         val latest = api.getLatest("sleep,watch_night_sleep,watch_daytime_sleep", limit = 30)
             .result?.dataList.orEmpty().map { it.toRaw() }
         val byTime = fetchAllByTime("sleep", from, to).map { it.toRaw() }
-        return latest + byTime
+        // Unsupported-key rejections (non-retryable Server errors) stay
+        // suppressed, but transient/auth failures must not masquerade as
+        // empty data: if nothing usable was retrieved, propagate so the
+        // run reports failure/retry instead of Success(0).
+        var openFailure: MiApiException? = null
+        suspend fun guardedOpen(block: suspend () -> List<RawFitnessEntry>): List<RawFitnessEntry> =
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: MiApiException) {
+                if (e is MiApiException.AuthExpired || e.isRetryable) {
+                    // AuthExpired wins over an earlier transient error so
+                    // executeWithAuthRetry can refresh the session.
+                    if (openFailure == null || e is MiApiException.AuthExpired) {
+                        openFailure = e
+                    }
+                }
+                emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        val open = guardedOpen {
+            api.getLatest(MiFitnessParsers.OPEN_SLEEP_KEY, limit = 30)
+                .result?.dataList.orEmpty().map { it.toRaw() }
+        } + guardedOpen {
+            fetchAllByTime(MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
+        }
+        val rows = latest + byTime + open
+        if (openFailure != null) {
+            // Rows alone are not success: a stageless phone session is
+            // dropped in normalization, so only suppress the failure when
+            // the retrieved data can actually serve sleep or HRV.
+            val usable = MiFitnessParsers.parseSleepSessions(rows).any {
+                it.stages.isNotEmpty() || it.avgHrvMs != null
+            }
+            if (!usable) throw openFailure
+        }
+        return rows
     }
 
     /**
@@ -334,10 +418,10 @@ class HealthRepository(
     }
 
     private suspend fun syncHrv(
-        sleepRows: kotlinx.coroutines.Deferred<List<RawFitnessEntry>>,
+        sleepRows: SharedFetch<List<RawFitnessEntry>>,
     ) {
         runMetric("hrv") {
-            val samples = MiFitnessParsers.parseHrvSamples(sleepRows.await())
+            val samples = MiFitnessParsers.parseHrvSamples(sleepRows.get())
             if (samples.isNotEmpty()) healthWriter.writeHrv(samples)
             samples.size
         }
@@ -755,7 +839,9 @@ class HealthRepository(
         return try {
             block()
         } catch (e: MiApiException.AuthExpired) {
-            stateMutex.withLock { sawAuthFailure = true }
+            // Do not mark sawAuthFailure yet: if refresh succeeds and the
+            // retry fails for a retryable reason, the run must stay
+            // retryable. recordFailure marks terminal auth failures.
             when (val refresh = sharedRefresh.refreshOnce()) {
                 SessionRefreshResult.Success -> {
                     stateMutex.withLock {
@@ -828,5 +914,35 @@ class HealthRepository(
     companion object {
         /** Max concurrent Mi cloud requests during parallel sync (rate-limit safety). */
         const val MAX_CONCURRENT_FETCHES = 3
+    }
+}
+
+/**
+ * Fetch-once sharing between metrics (sleep/HRV) with auth-retry semantics.
+ *
+ * A successful result is cached and shared. A non-auth failure is cached too,
+ * so the second metric reports the same recorded failure without a duplicate
+ * request. [MiApiException.AuthExpired] is deliberately not cached: after
+ * `executeWithAuthRetry` refreshes the session, the retry must fetch again
+ * rather than observe the pre-refresh failure.
+ */
+private class SharedFetch<T>(private val fetch: suspend () -> T) {
+    private val mutex = Mutex()
+    private var cached: T? = null
+    private var failure: Exception? = null
+
+    suspend fun get(): T = mutex.withLock {
+        cached?.let { return it }
+        failure?.let { throw it }
+        try {
+            fetch().also { cached = it }
+        } catch (e: MiApiException.AuthExpired) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failure = e
+            throw e
+        }
     }
 }

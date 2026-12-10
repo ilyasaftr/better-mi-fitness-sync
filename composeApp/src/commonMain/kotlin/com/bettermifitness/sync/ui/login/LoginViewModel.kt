@@ -62,9 +62,9 @@ class LoginViewModel(
         uiState.update { it.copy(password = value) }
     }
 
-    fun signIn() {
+    fun signIn(password: String) {
         val email = uiState.value.email.trim()
-        val password = uiState.value.password
+        uiState.update { it.copy(password = password) }
         if (email.isBlank() || password.isBlank()) return
 
         viewModelScope.launch {
@@ -138,6 +138,9 @@ class LoginViewModel(
     }
 
     fun verifyOtp(code: String) {
+        // A queued auto-submit must not verify after the user left OTP
+        // (e.g. chose browser recovery, which retains the challenge).
+        if (uiState.value.step != LoginStep.Otp) return
         val challenge = otpChallenge ?: return
         viewModelScope.launch {
             uiState.update { it.copy(isLoading = true, errorMessage = null) }

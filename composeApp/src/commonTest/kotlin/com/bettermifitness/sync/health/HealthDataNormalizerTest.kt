@@ -243,4 +243,50 @@ class HealthDataNormalizerTest {
         assertEquals(start + 10, out[0].timeSec)
         assertEquals(start + 40, out[1].timeSec)
     }
+
+    @Test
+    fun normalizeSleep_clipsOverlappingStages() {
+        // Two reports of the same night segment at different boundaries,
+        // plus a synthetic awake stage overlapping the last stage.
+        // Health Connect rejects overlapping stages (issue #52).
+        val bed = 1_700_000_000L
+        val wake = 1_700_003_600L
+        val session = SleepSession(
+            startTime = bed,
+            endTime = wake,
+            stages = listOf(
+                SleepStage(bed, 1_700_002_000L, 2),
+                SleepStage(1_700_001_000L, wake, 3),
+                SleepStage(1_700_003_000L, wake, 5),
+            ),
+            tzIn15Min = 32,
+        )
+        val out = HealthDataNormalizer.normalizeSleep(listOf(session))
+        assertEquals(1, out.size)
+        assertEquals(2, out[0].stages.size)
+        assertEquals(bed, out[0].stages[0].startTime)
+        assertEquals(1_700_002_000L, out[0].stages[0].endTime)
+        assertEquals(1_700_002_000L, out[0].stages[1].startTime)
+        assertEquals(wake, out[0].stages[1].endTime)
+    }
+
+    @Test
+    fun normalizeSleep_clipsStageEscapingSessionBounds() {
+        val bed = 1_700_000_000L
+        val wake = 1_700_003_600L
+        val session = SleepSession(
+            startTime = bed,
+            endTime = wake,
+            stages = listOf(
+                SleepStage(bed - 600, 1_700_001_800L, 2),
+                SleepStage(1_700_001_800L, wake + 600, 3),
+            ),
+            tzIn15Min = 32,
+        )
+        val out = HealthDataNormalizer.normalizeSleep(listOf(session))
+        assertEquals(1, out.size)
+        assertEquals(2, out[0].stages.size)
+        assertEquals(bed, out[0].stages[0].startTime)
+        assertEquals(wake, out[0].stages[1].endTime)
+    }
 }

@@ -8,11 +8,12 @@ import com.mifitness.miclient.gps.SportGpsBinary
 import com.mifitness.miclient.gps.SportRecordBinary
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Direct-to-Mi implementation of the data API. Uses [MiDataClient] to make
@@ -130,23 +131,17 @@ class MiDirectApi(private val client: MiDataClient) {
             val list = resultObj["sport_records"]?.jsonArray.orEmpty()
             for (item in list) {
                 val obj = item.jsonObject
-                val valueEl = obj["value"]
-                val valueStr = when {
-                    valueEl == null -> ""
-                    valueEl.jsonPrimitive.isString -> valueEl.jsonPrimitive.content
-                    else -> valueEl.toString()
-                }
                 all += SportRecordEntry(
-                    key = obj["key"]?.jsonPrimitive?.content,
-                    time = obj["time"]?.jsonPrimitive?.long ?: 0,
-                    value = valueStr,
-                    category = obj["category"]?.jsonPrimitive?.content,
-                    sid = obj["sid"]?.jsonPrimitive?.content,
+                    key = obj["key"].asStringOrNull(),
+                    time = obj["time"].asLongOrNull() ?: 0,
+                    value = obj["value"].asValueString(),
+                    category = obj["category"].asStringOrNull(),
+                    sid = obj["sid"].asStringOrNull(),
                 )
             }
             pages++
-            val hasMore = resultObj["has_more"]?.jsonPrimitive?.boolean ?: false
-            val nextKey = resultObj["next_key"]?.jsonPrimitive?.content
+            val hasMore = resultObj["has_more"].asBooleanOrFalse()
+            val nextKey = resultObj["next_key"].asStringOrNull()
             if (!hasMore || nextKey.isNullOrEmpty()) break
             next = nextKey
         }
@@ -329,23 +324,61 @@ class MiDirectApi(private val client: MiDataClient) {
         )
     }
 
+    /**
+     * Type-tolerant row field readers (issue #52): Mi rows occasionally
+     * carry numeric strings, float timestamps, or an object `value`
+     * instead of a JSON string, and one such row must not throw away the
+     * whole metric fetch.
+     */
+    private fun JsonElement?.asStringOrNull(): String? = try {
+        this?.jsonPrimitive?.content
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun JsonElement?.asLongOrNull(): Long? = try {
+        val primitive = this?.jsonPrimitive ?: return null
+        primitive.longOrNull
+            ?: primitive.content.toLongOrNull()
+            ?: primitive.doubleOrNull?.toLong()
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun JsonElement?.asBooleanOrFalse(): Boolean = try {
+        val primitive = this?.jsonPrimitive ?: return false
+        primitive.booleanOrNull ?: primitive.content.toBooleanStrictOrNull() ?: false
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun JsonElement?.asValueString(): String = try {
+        when {
+            this == null -> ""
+            jsonPrimitive.isString -> jsonPrimitive.content
+            else -> toString()
+        }
+    } catch (_: Exception) {
+        toString()
+    }
+
     private fun parseDataListResponse(json: JsonElement): FitnessResponse<HeartRateEntry> {
         val obj = json.jsonObject
         val resultObj = obj["result"]?.jsonObject ?: return FitnessResponse()
         val dataList = resultObj["data_list"]?.jsonArray?.map { item ->
             val entry = item.jsonObject
             HeartRateEntry(
-                key = entry["key"]?.jsonPrimitive?.content,
-                time = entry["time"]?.jsonPrimitive?.long ?: 0,
-                value = entry["value"]?.jsonPrimitive?.content ?: "",
-                sid = entry["sid"]?.jsonPrimitive?.content,
+                key = entry["key"].asStringOrNull(),
+                time = entry["time"].asLongOrNull() ?: 0,
+                value = entry["value"].asValueString(),
+                sid = entry["sid"].asStringOrNull(),
             )
         } ?: emptyList()
         return FitnessResponse(
             result = FitnessResult(
                 dataList = dataList,
-                hasMore = resultObj["has_more"]?.jsonPrimitive?.boolean ?: false,
-                nextKey = resultObj["next_key"]?.jsonPrimitive?.content,
+                hasMore = resultObj["has_more"].asBooleanOrFalse(),
+                nextKey = resultObj["next_key"].asStringOrNull(),
             ),
             code = obj["code"]?.jsonPrimitive?.content?.toIntOrNull(),
             message = obj["message"]?.jsonPrimitive?.content,
@@ -358,10 +391,10 @@ class MiDirectApi(private val client: MiDataClient) {
         val dataList = resultObj["data_list"]?.jsonArray?.map { item ->
             val entry = item.jsonObject
             SleepEntry(
-                key = entry["key"]?.jsonPrimitive?.content,
-                time = entry["time"]?.jsonPrimitive?.long ?: 0,
-                value = entry["value"]?.jsonPrimitive?.content ?: "",
-                sid = entry["sid"]?.jsonPrimitive?.content,
+                key = entry["key"].asStringOrNull(),
+                time = entry["time"].asLongOrNull() ?: 0,
+                value = entry["value"].asValueString(),
+                sid = entry["sid"].asStringOrNull(),
             )
         } ?: emptyList()
         return FitnessResponse(

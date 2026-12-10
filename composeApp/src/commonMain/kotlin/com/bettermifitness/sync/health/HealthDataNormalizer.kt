@@ -268,18 +268,20 @@ object HealthDataNormalizer {
             ?: return null
         val (clampedStart, end) = clamped
         // Trim invalid stages (1.0.2 semantics); only drop the session when
-        // nothing valid remains.
-        val stageByStart = LinkedHashMap<Long, SleepStage>()
-        for (stage in session.stages) {
-            val s = toEpochSeconds(stage.startTime)
-            val e = toEpochSeconds(stage.endTime)
-            if (e <= s) continue
-            if (s < clampedStart || e > end) continue
-            if (!HealthTimePolicy.isNotFuture(e, nowEpochSeconds)) continue
-            stageByStart[s] = SleepStage(startTime = s, endTime = e, stage = stage.stage)
+        // nothing valid remains. Stages are clipped to the session bounds
+        // and to each other: Health Connect rejects a whole insert batch
+        // when stages overlap or escape the session (issue #52).
+        val bounded = session.stages.mapNotNull { stage ->
+            val s = maxOf(toEpochSeconds(stage.startTime), clampedStart)
+            val e = minOf(toEpochSeconds(stage.endTime), end)
+            if (e <= s) return@mapNotNull null
+            if (!HealthTimePolicy.isNotFuture(e, nowEpochSeconds)) {
+                return@mapNotNull null
+            }
+            SleepStage(startTime = s, endTime = e, stage = stage.stage)
         }
-        if (stageByStart.isEmpty()) return null
-        val stages = stageByStart.values.sortedBy { it.startTime }
+        val stages = clipOverlappingStages(bounded)
+        if (stages.isEmpty()) return null
         val inBedStart = toEpochSeconds(session.inBedStart)
             .takeIf { isPlausibleEpochSeconds(it) && it <= end } ?: clampedStart
         val inBedEnd = toEpochSeconds(session.inBedEnd)
@@ -303,15 +305,43 @@ object HealthDataNormalizer {
     }
 
     /**
+     * Sorts stages and clips each start to the previous stage's end,
+     * dropping stages fully covered by an earlier one. Earlier (longer)
+     * stages win ties at the same start.
+     */
+    internal fun clipOverlappingStages(stages: List<SleepStage>): List<SleepStage> {
+        val sorted = stages
+            .filter { it.endTime > it.startTime }
+            .sortedWith(
+                compareBy<SleepStage> { it.startTime }
+                    .thenByDescending { it.endTime },
+            )
+        val clipped = mutableListOf<SleepStage>()
+        var coveredUntil = Long.MIN_VALUE
+        for (stage in sorted) {
+            val start = maxOf(stage.startTime, coveredUntil)
+            if (stage.endTime <= start) continue
+            clipped.add(stage.copy(startTime = start))
+            coveredUntil = stage.endTime
+        }
+        return clipped
+    }
+
+    /**
      * Unions two sessions sharing the same start (e.g. full `sleep` row plus a
      * first-block-only legacy watch report): stages merged by start, end
      * extended to the latest wake, HRV kept from the first non-null source.
      */
     internal fun mergeSleepSessions(a: SleepSession, b: SleepSession): SleepSession {
-        val stages = (a.stages + b.stages)
-            .associateBy { it.startTime }
-            .values
-            .sortedBy { it.startTime }
+        // Union by start, then clip overlaps: two reports of the same
+        // night segment stages at different boundaries, and Health
+        // Connect rejects overlapping stages (issue #52).
+        val stages = clipOverlappingStages(
+            (a.stages + b.stages)
+                .associateBy { it.startTime }
+                .values
+                .toList(),
+        )
         val end = maxOf(a.endTime, b.endTime)
         val inBedStart = minOf(a.inBedStart, b.inBedStart)
         val inBedEnd = maxOf(a.inBedEnd, b.inBedEnd)

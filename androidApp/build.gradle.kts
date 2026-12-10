@@ -15,11 +15,11 @@ val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "1000006
 
 android {
     namespace = "com.bettermifitness.sync"
-    // API 37 is a preview platform published as android-37.0; minorApiLevel
-    // points AGP at platforms/android-37.0 instead of android-37.
+    // API 37 platforms are published with minor versions (android-37.2);
+    // minorApiLevel points AGP at platforms/android-37.2.
     compileSdk {
         version = release(37) {
-            minorApiLevel = 0
+            minorApiLevel = 2
         }
     }
 

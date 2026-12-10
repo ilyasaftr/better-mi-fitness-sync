@@ -10,6 +10,25 @@ interface CredentialsPort {
     suspend fun saveCredentials(credentials: MiCredentials)
 
     /**
+     * Persists [refreshed] only if the stored session is still [expected]
+     * (same account, same passToken). Returns false when logout or an
+     * account switch replaced the stored session while a refresh was in
+     * flight, so the refreshed credentials must be discarded instead of
+     * resurrecting the signed-out account (issue #60).
+     */
+    suspend fun saveCredentialsIfCurrent(
+        expected: MiCredentials,
+        refreshed: MiCredentials,
+    ): Boolean {
+        val current = loadCredentials() ?: return false
+        if (current.userId != expected.userId || current.passToken != expected.passToken) {
+            return false
+        }
+        saveCredentials(refreshed)
+        return true
+    }
+
+    /**
      * Epoch seconds of the last successful login or passport refresh, or null when unknown
      * (never signed in, or credentials stored by a build that predates this key).
      *
@@ -54,6 +73,8 @@ data class UserPrefsSnapshot(
 
 /** ISP: ensure Mi API session is usable. */
 interface SyncSessionPort {
+    val activeUserIdOrNull: String? get() = null
+
     suspend fun ensureActive(): Boolean
 
     /**

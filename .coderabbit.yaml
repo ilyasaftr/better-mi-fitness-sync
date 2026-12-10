@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+tone_instructions: >-
+  Be brief and direct. Comment only on bugs, logic errors, security issues,
+  data loss, and breaking API changes. Skip style, naming, and formatting;
+  detekt and CI cover those.
+reviews:
+  profile: "chill"
+  high_level_summary: true
+  poem: false
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!**/*.lock"
+    - "!gradle/wrapper/**"
+  path_instructions:
+    - path: "iosApp/**/*.swift"
+      instructions: |
+        Swift calls into the Kotlin ComposeApp framework. When a Kotlin
+        public API signature changes, verify every Swift caller is updated
+        in the same PR; the iOS build breaks otherwise.
+    - path: "composeApp/src/iosMain/**/*.kt"
+      instructions: |
+        iOS bridge code is not compiled by Android CI jobs locally; check
+        for unresolved references and signature mismatches with Swift
+        callers carefully.
+    - path: "composeApp/src/commonMain/**/data/**/*.kt"
+      instructions: |
+        Session/settings persistence: settings are intentionally linked to
+        the phone, not the Mi account, and survive logout (issue #60).
+        Credentials and sync history must not survive logout. Do not
+        re-raise preserved settings as a bug.
+chat:
+  auto_reply: true
