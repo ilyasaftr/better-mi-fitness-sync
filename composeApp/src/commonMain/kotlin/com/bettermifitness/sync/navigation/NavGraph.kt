@@ -25,6 +25,7 @@ import com.bettermifitness.sync.ui.home.HomeScreen
 import com.bettermifitness.sync.ui.login.LoginScreen
 import com.bettermifitness.sync.ui.settings.SettingsScreen
 import com.bettermifitness.sync.ui.sync.SyncScreen
+import kotlinx.coroutines.CancellationException
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.sharedKoinViewModel
 
@@ -130,8 +131,20 @@ private suspend fun restoreAuth(
     if (sessionManager.isActive) return AuthBootstrap.LoggedIn
 
     val credentials = tokenStore.loadCredentials()
-    return if (credentials != null &&
-        credentials.serviceToken.isNotBlank() &&
+    if (credentials == null) {
+        // Signed out with no saved account: any saved sign-in password is
+        // orphaned (an interrupted logout left it behind). Retry its removal
+        // before showing the login screen.
+        try {
+            tokenStore.clear()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Retried again on the next signed-out start.
+        }
+        return AuthBootstrap.LoggedOut
+    }
+    return if (credentials.serviceToken.isNotBlank() &&
         credentials.userId.isNotBlank() &&
         credentials.ssecurity.isNotBlank()
     ) {

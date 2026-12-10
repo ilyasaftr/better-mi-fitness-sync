@@ -16,6 +16,7 @@ import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.ui.SyncMetric
 import com.bettermifitness.sync.util.RelativeTime
 import com.mifitness.miclient.api.MiApiException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -235,9 +236,25 @@ class HomeViewModel(
 
     fun logout() {
         viewModelScope.launch {
-            tokenStore.clear()
-            session.clear()
-            loggedOutState.value = true
+            var committed = false
+            try {
+                committed = tokenStore.clear()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Treated as not committed below.
+            } finally {
+                // In-memory revocation never depends on store cleanup.
+                session.clear()
+            }
+            if (committed) {
+                loggedOutState.value = true
+            } else {
+                // Stored credentials are still restorable: stay signed in
+                // and let the user retry instead of reporting a logout
+                // that a later restore would silently undo.
+                profileErrorState.value = "Logout failed — try again"
+            }
         }
     }
 

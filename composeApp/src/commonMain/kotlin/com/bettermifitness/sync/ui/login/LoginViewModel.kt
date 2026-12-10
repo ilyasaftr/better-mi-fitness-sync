@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bettermifitness.sync.data.MiRegionDiscovery
 import com.bettermifitness.sync.data.MiSessionManager
-import com.bettermifitness.sync.data.preferences.CredentialsStore
+import com.bettermifitness.sync.data.SilentRelogin
+import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.i18n.L10n
 import com.mifitness.miclient.auth.LoginResult
 import com.mifitness.miclient.auth.MiAuth
 import com.mifitness.miclient.auth.MiCredentials
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -38,8 +40,9 @@ data class LoginUiState(
 class LoginViewModel(
     private val miAuth: MiAuth,
     private val sessionManager: MiSessionManager,
-    private val credentialsStore: CredentialsStore,
+    private val tokenStore: TokenStore,
     private val regionDiscovery: MiRegionDiscovery,
+    private val silentRelogin: SilentRelogin,
 ) : ViewModel() {
 
     val uiState: StateFlow<LoginUiState>
@@ -47,6 +50,15 @@ class LoginViewModel(
 
     private var otpChallenge: LoginResult.OtpRequired? = null
     private var captchaChallenge: LoginResult.CaptchaRequired? = null
+
+    /**
+     * Email+password of the sign-in in progress, captured at submit time. The
+     * email field stays editable while login (and OTP/captcha) runs, so the
+     * pair saved for silent re-login must be the one that actually signed in,
+     * never whatever the field holds when success lands.
+     */
+    private var pendingEmail: String? = null
+    private var pendingPassword: String? = null
 
     /**
      * When true, Back on browser returns to OTP (user chose browser from OTP).
@@ -65,12 +77,14 @@ class LoginViewModel(
     fun signIn(password: String) {
         val email = uiState.value.email.trim()
         uiState.update { it.copy(password = password) }
+        pendingEmail = email
+        pendingPassword = password
         if (email.isBlank() || password.isBlank()) return
 
         viewModelScope.launch {
             uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                val deviceId = credentialsStore.ensureDeviceId()
+                val deviceId = tokenStore.credentials.ensureDeviceId()
                 when (val result = miAuth.login(email = email, password = password, deviceId = deviceId)) {
                     is LoginResult.Success -> persistAndSucceed(result.credentials)
                     is LoginResult.CaptchaRequired -> {
@@ -338,6 +352,8 @@ class LoginViewModel(
         // in the captcha step. Never expect a session from the pasted URL.
         val email = uiState.value.email.trim()
         val password = uiState.value.password
+        pendingEmail = email
+        pendingPassword = password
         val trustedDeviceId = extractDeviceId(cleaned)
 
         viewModelScope.launch {
@@ -351,7 +367,7 @@ class LoginViewModel(
                 }
                 return@launch
             }
-            credentialsStore.restoreDeviceId(trustedDeviceId)
+            tokenStore.credentials.restoreDeviceId(trustedDeviceId)
             if (email.isBlank() || password.isBlank()) {
                 uiState.update {
                     it.copy(
@@ -425,7 +441,7 @@ class LoginViewModel(
      * granted in the browser lands on the device id the app refreshes with.
      */
     suspend fun browserLoginUrl(): String {
-        val deviceId = credentialsStore.ensureDeviceId()
+        val deviceId = tokenStore.credentials.ensureDeviceId()
         return miAuth.buildLoginUrl(deviceId = deviceId)
     }
 
@@ -497,12 +513,32 @@ class LoginViewModel(
             }
             return
         }
+        val submittedEmail = pendingEmail
+        val submittedPassword = pendingPassword
+        pendingEmail = null
+        pendingPassword = null
+        // Drop the previous account's saved pair before this session becomes
+        // usable, so a refresh can never read it against the new account.
+        // Best-effort: remember() below overwrites the single record anyway.
+        try {
+            silentRelogin.forget()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Replaced by remember() after the account is committed.
+        }
         sessionManager.activate(effective)
-        credentialsStore.saveCredentials(effective)
+        tokenStore.saveCredentials(effective)
+        // Only now that the account is committed does its pair become usable
+        // for silent re-login. remember() is best-effort and never fails a
+        // sign-in Xiaomi already accepted.
+        if (!submittedEmail.isNullOrBlank() && !submittedPassword.isNullOrBlank()) {
+            silentRelogin.remember(submittedEmail, submittedPassword)
+        }
         // Pick the health cloud shard that actually holds the newest samples.
         try {
             val discovered = regionDiscovery.discover(effective)
-            credentialsStore.setDiscoveredRegion(discovered)
+            tokenStore.credentials.setDiscoveredRegion(discovered)
             sessionManager.reloadFromStore()
         } catch (_: Exception) {
             // Keep STS provisional region if probing fails entirely.

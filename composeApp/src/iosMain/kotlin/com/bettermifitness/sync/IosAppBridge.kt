@@ -16,6 +16,7 @@ import com.bettermifitness.sync.ui.settings.SettingsUiState
 import com.bettermifitness.sync.ui.settings.SettingsViewModel
 import com.bettermifitness.sync.ui.sync.SyncUiState
 import com.bettermifitness.sync.ui.sync.SyncViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,13 +45,6 @@ object IosAppBridge : KoinComponent {
 
     fun isSyncRunning(): Boolean = syncCoordinator.isRunning.value
 
-    fun logout() {
-        scope.launch {
-            tokenStore.clear()
-            sessionManager.clear()
-        }
-    }
-
     /**
      * Starts a user sync if idle (single-flight). Safe from Home before opening Sync.
      */
@@ -77,7 +71,23 @@ object IosAppBridge : KoinComponent {
         scope.launch {
             // Restoration, not a new sign-in: ensureActive is generation-
             // guarded and does not invalidate an in-flight refresh.
-            onResult(if (sessionManager.ensureActive()) "logged_in" else "logged_out")
+            if (sessionManager.ensureActive()) {
+                onResult("logged_in")
+            } else {
+                // Signed out with no saved account: any saved sign-in password
+                // is orphaned (an interrupted logout left it behind). Retry
+                // its removal before showing the login screen.
+                if (tokenStore.loadCredentials() == null) {
+                    try {
+                        tokenStore.clear()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Retried again on the next signed-out start.
+                    }
+                }
+                onResult("logged_out")
+            }
         }
     }
 

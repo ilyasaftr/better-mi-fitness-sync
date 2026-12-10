@@ -150,7 +150,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                 ShortcutsHelpCard()
             }
 
-            AccountCard(onLogout = viewModel::logout)
+            AccountCard(onLogout = viewModel::logout, logoutError = state.logoutError)
             AboutCard()
 
             Spacer(Modifier.height(16.dp))
@@ -319,7 +319,7 @@ private fun ShortcutsHelpCard() {
 }
 
 @Composable
-private fun AccountCard(onLogout: () -> Unit) {
+private fun AccountCard(onLogout: () -> Unit, logoutError: String? = null) {
     SettingsGroup(title = L10n.string(L10n.settingsSectionAccount)) {
         TextButton(
             onClick = onLogout,
@@ -338,6 +338,14 @@ private fun AccountCard(onLogout: () -> Unit) {
                 L10n.string(L10n.settingsLogOut),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+        logoutError?.let { error ->
+            Text(
+                error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
             )
         }
     }

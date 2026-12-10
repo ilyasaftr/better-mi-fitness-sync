@@ -4,6 +4,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
+import com.bettermifitness.sync.data.ReloginStatePort
+import com.bettermifitness.sync.data.SilentRelogin
+import com.bettermifitness.sync.data.secrets.SecretStore
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -24,9 +29,21 @@ class TokenStoreTest {
         private val state = MutableStateFlow(emptyPreferences())
         override val data: Flow<Preferences> = state
 
+        /** When set, the update after this many successful ones throws. */
+        var failUpdateCountdown: Int? = null
+        var failUpdateTimes: Int = 1
+
         override suspend fun updateData(
             transform: suspend (Preferences) -> Preferences,
         ): Preferences {
+            failUpdateCountdown?.let { countdown ->
+                if (countdown == 0) {
+                    failUpdateTimes--
+                    failUpdateCountdown = if (failUpdateTimes > 0) 0 else null
+                    throw IllegalStateException("DataStore write failed")
+                }
+                failUpdateCountdown = countdown - 1
+            }
             val mutable = mutablePreferencesOf()
             for ((key, value) in state.value.asMap()) {
                 @Suppress("UNCHECKED_CAST")
@@ -82,6 +99,192 @@ class TokenStoreTest {
 
         // Trusted device identity survives for the next sign-in.
         assertEquals("device-abc", store.credentials.loadDeviceId())
+    }
+
+    private class FakeSecretStore : SecretStore {
+        val values = mutableMapOf<String, String>()
+        var failRemove = false
+        override suspend fun put(key: String, value: String) {
+            values[key] = value
+        }
+
+        override suspend fun get(key: String): String? = values[key]
+        override suspend fun remove(key: String) {
+            if (failRemove) throw IllegalStateException("secret removal failed")
+            values.remove(key)
+        }
+    }
+
+    private class FakeReloginState : ReloginStatePort {
+        override suspend fun lastAttemptEpochSeconds(): Long? = null
+        override suspend fun recordAttempt(epochSeconds: Long) = Unit
+        override suspend fun isBlocked(): Boolean = false
+        override suspend fun setBlocked(blocked: Boolean) = Unit
+        override suspend fun reset() = Unit
+    }
+
+    private fun silentRelogin(secrets: FakeSecretStore) = SilentRelogin(
+        secrets = secrets,
+        state = FakeReloginState(),
+        login = { _, _, _ -> error("not used") },
+    )
+
+    @Test
+    fun clear_removesSavedSignInPassword() = runTest {
+        val secrets = FakeSecretStore()
+        val relogin = silentRelogin(secrets)
+        val store = TokenStore(FakeDataStore(), silentRelogin = relogin)
+        relogin.remember("user@example.com", "secret")
+        store.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "token",
+                passToken = "pass",
+                deviceId = "device-abc",
+                region = "sg",
+                cUserId = "c-123",
+            ),
+        )
+
+        store.clear()
+
+        assertTrue(secrets.values.isEmpty())
+        assertNull(store.loadCredentials())
+    }
+
+    @Test
+    fun clear_secretRemovalFailure_stillSignsOut() = runTest {
+        val secrets = FakeSecretStore()
+        val relogin = silentRelogin(secrets)
+        val store = TokenStore(FakeDataStore(), silentRelogin = relogin)
+        relogin.remember("user@example.com", "secret")
+        store.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "token",
+                passToken = "pass",
+                deviceId = "device-abc",
+                region = "sg",
+                cUserId = "c-123",
+            ),
+        )
+        secrets.failRemove = true
+
+        // Cleanup failure must not keep the account signed in; the orphaned
+        // secret is retried on the next signed-out start.
+        store.clear()
+
+        assertNull(store.loadCredentials())
+        assertNull(store.token.first())
+    }
+
+    @Test
+    fun clear_removalWriteFailure_markerBlocksRestoreUntilRetry() = runTest {
+        val fake = FakeDataStore()
+        val store = TokenStore(fake)
+        store.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "token",
+                passToken = "pass",
+                deviceId = "device-abc",
+                region = "sg",
+                cUserId = "c-123",
+            ),
+        )
+
+        // Marker write succeeds, credential-removal writes keep failing
+        // (past clear()'s retries): logout is committed because the
+        // retained credentials cannot be restored.
+        fake.failUpdateCountdown = 1
+        fake.failUpdateTimes = 3
+        assertTrue(store.clear())
+        assertNull(store.loadCredentials())
+        assertNull(store.token.first())
+        assertNull(store.miUserId.first())
+
+        // The signed-out retry finishes the removal; a new sign-in then works.
+        assertTrue(store.clear())
+        store.saveCredentials(
+            MiCredentials(
+                userId = "67890",
+                ssecurity = "ssecurity2",
+                serviceToken = "token2",
+                passToken = "pass2",
+                deviceId = "device-abc",
+                region = "de",
+                cUserId = "",
+            ),
+        )
+        assertEquals("67890", store.loadCredentials()?.userId)
+    }
+
+    @Test
+    fun clear_markerWriteFailure_reportsLogoutNotCommitted() = runTest {
+        val fake = FakeDataStore()
+        val store = TokenStore(fake)
+        store.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "token",
+                passToken = "pass",
+                deviceId = "device-abc",
+                region = "sg",
+                cUserId = "c-123",
+            ),
+        )
+
+        // Even the logout marker cannot be written: the stored session is
+        // still restorable, so logout must not be reported as complete.
+        fake.failUpdateCountdown = 0
+        assertFalse(store.clear())
+        assertNotNull(store.loadCredentials())
+    }
+
+    @Test
+    fun saveCredentials_afterPendingLogout_clearsPreviousSyncHistory() = runTest {
+        val fake = FakeDataStore()
+        val store = TokenStore(fake)
+        store.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "token",
+                passToken = "pass",
+                deviceId = "device-abc",
+                region = "sg",
+                cUserId = "c-123",
+            ),
+        )
+        store.updateLastSync("2026-12-09T10:00:00")
+        store.setAutoSync(true)
+
+        // Logout marker commits but removal keeps failing.
+        fake.failUpdateCountdown = 1
+        fake.failUpdateTimes = 3
+        assertTrue(store.clear())
+
+        // Immediate sign-in as another account, no restart in between: the
+        // pending cleanup finishes atomically, history does not carry over,
+        // phone settings survive.
+        store.saveCredentials(
+            MiCredentials(
+                userId = "67890",
+                ssecurity = "ssecurity2",
+                serviceToken = "token2",
+                passToken = "pass2",
+                deviceId = "device-abc",
+                region = "de",
+                cUserId = "",
+            ),
+        )
+        assertEquals("67890", store.loadCredentials()?.userId)
+        assertNull(store.lastSyncTime.first())
+        assertEquals(true, store.autoSync.first())
     }
 
     @Test

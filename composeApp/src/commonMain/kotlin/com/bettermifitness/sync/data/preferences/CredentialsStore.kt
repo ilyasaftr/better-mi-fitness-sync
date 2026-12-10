@@ -2,6 +2,7 @@ package com.bettermifitness.sync.data.preferences
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -19,9 +20,13 @@ import kotlinx.coroutines.flow.map
 class CredentialsStore(
     private val dataStore: DataStore<Preferences>,
 ) : CredentialsPort {
-    override val token: Flow<String?> = dataStore.data.map { it[TOKEN_KEY] }
+    override val token: Flow<String?> = dataStore.data.map {
+        if (it[LOGOUT_PENDING_KEY] == true) null else it[TOKEN_KEY]
+    }
 
-    val miUserId: Flow<String?> = dataStore.data.map { it[MI_USER_ID_KEY] }
+    val miUserId: Flow<String?> = dataStore.data.map {
+        if (it[LOGOUT_PENDING_KEY] == true) null else it[MI_USER_ID_KEY]
+    }
 
     /** Effective region used by the API client (after discovery or STS provisional). */
     val region: Flow<String?> = dataStore.data.map { prefs ->
@@ -36,8 +41,39 @@ class CredentialsStore(
     val regionLatestEpoch: Flow<String?> =
         dataStore.data.map { it[REGION_LATEST_EPOCH_KEY] }
 
-    override suspend fun saveCredentials(credentials: MiCredentials) {
-        dataStore.edit { it.writeCredentials(credentials) }
+    override suspend fun saveCredentials(credentials: MiCredentials) =
+        saveCredentials(credentials) {}
+
+    /**
+     * A fresh manual sign-in supersedes any pending logout. If one is
+     * pending, its cleanup (previous account data + [onPendingLogoutCleanup],
+     * i.e. sync history) finishes in the same edit, before the new
+     * credentials land and the marker clears — the new account never
+     * inherits the previous account's history. Phone settings and the
+     * trusted device ID are preserved.
+     */
+    suspend fun saveCredentials(
+        credentials: MiCredentials,
+        onPendingLogoutCleanup: MutablePreferences.() -> Unit,
+    ) {
+        dataStore.edit {
+            if (it[LOGOUT_PENDING_KEY] == true) {
+                it.removeCredentials()
+                it.onPendingLogoutCleanup()
+            }
+            it.writeCredentials(credentials)
+            it.remove(LOGOUT_PENDING_KEY)
+        }
+    }
+
+    /**
+     * Durable logout intent, written before anything is removed. While it is
+     * set, stored credentials are invisible to restore/refresh, so a logout
+     * whose removal write then fails still cannot resurrect the session; the
+     * removal is retried on the next signed-out start.
+     */
+    suspend fun markLogoutPending() {
+        dataStore.edit { it[LOGOUT_PENDING_KEY] = true }
     }
 
     /**
@@ -52,10 +88,29 @@ class CredentialsStore(
     ): Boolean {
         var saved = false
         dataStore.edit { preferences ->
-            if (preferences[MI_USER_ID_KEY] == expected.userId &&
+            if (preferences[LOGOUT_PENDING_KEY] != true &&
+                preferences[MI_USER_ID_KEY] == expected.userId &&
                 preferences[PASS_TOKEN_KEY] == expected.passToken
             ) {
                 preferences.writeCredentials(refreshed)
+                saved = true
+            }
+        }
+        return saved
+    }
+
+    override suspend fun savePassTokenIfCurrent(
+        userId: String,
+        expectedPassToken: String,
+        passToken: String,
+    ): Boolean {
+        var saved = false
+        dataStore.edit { preferences ->
+            if (preferences[LOGOUT_PENDING_KEY] != true &&
+                preferences[MI_USER_ID_KEY] == userId &&
+                preferences[PASS_TOKEN_KEY] == expectedPassToken
+            ) {
+                preferences[PASS_TOKEN_KEY] = passToken
                 saved = true
             }
         }
@@ -94,6 +149,7 @@ class CredentialsStore(
 
     override suspend fun loadCredentials(): MiCredentials? {
         val prefs = dataStore.data.first()
+        if (prefs[LOGOUT_PENDING_KEY] == true) return null
         val serviceToken = prefs[TOKEN_KEY] ?: return null
         val userId = prefs[MI_USER_ID_KEY] ?: return null
         val ssecurity = prefs[SSECURITY_KEY] ?: return null
@@ -171,6 +227,7 @@ class CredentialsStore(
      * one DataStore transaction (issue #60).
      */
     internal fun MutablePreferences.removeCredentials() {
+        remove(LOGOUT_PENDING_KEY)
         remove(TOKEN_KEY)
         remove(MI_USER_ID_KEY)
         remove(REGION_KEY)
@@ -200,5 +257,6 @@ class CredentialsStore(
         private val DEVICE_ID_KEY = stringPreferencesKey("device_id")
         private val C_USER_ID_KEY = stringPreferencesKey("c_user_id")
         private val SESSION_REFRESHED_AT_KEY = stringPreferencesKey("session_refreshed_at")
+        private val LOGOUT_PENDING_KEY = booleanPreferencesKey("logout_pending")
     }
 }

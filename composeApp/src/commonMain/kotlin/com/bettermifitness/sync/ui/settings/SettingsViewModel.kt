@@ -13,6 +13,7 @@ import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
 import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.util.RelativeTime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +51,7 @@ data class SettingsUiState(
     val healthStatusDetail: String = "",
     val healthNeedsAction: Boolean = false,
     val loggedOut: Boolean = false,
+    val logoutError: String? = null,
 )
 
 class SettingsViewModel(
@@ -130,6 +132,7 @@ class SettingsViewModel(
             healthStatusDetail = health.statusDetail,
             healthNeedsAction = !health.isReady,
             loggedOut = local.loggedOut,
+            logoutError = local.logoutError,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -222,9 +225,25 @@ class SettingsViewModel(
 
     fun logout() {
         viewModelScope.launch {
-            tokenStore.clear()
-            session.clear()
-            localState.update { it.copy(loggedOut = true) }
+            var committed = false
+            try {
+                committed = tokenStore.clear()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Treated as not committed below.
+            } finally {
+                // In-memory revocation never depends on store cleanup.
+                session.clear()
+            }
+            if (committed) {
+                localState.update { it.copy(loggedOut = true) }
+            } else {
+                // Stored credentials are still restorable: stay signed in
+                // and let the user retry instead of reporting a logout
+                // that a later restore would silently undo.
+                localState.update { it.copy(logoutError = "Logout failed — try again") }
+            }
         }
     }
 
@@ -246,5 +265,6 @@ class SettingsViewModel(
         val bgTestStatus: String? = null,
         val bgTestRunning: Boolean = false,
         val loggedOut: Boolean = false,
+        val logoutError: String? = null,
     )
 }
