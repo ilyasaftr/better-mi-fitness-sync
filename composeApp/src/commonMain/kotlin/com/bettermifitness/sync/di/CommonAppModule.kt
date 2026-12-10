@@ -86,7 +86,7 @@ fun commonAppModule(): Module = module {
         LoginViewModel(
             miAuth = get(),
             sessionManager = get(),
-            credentialsStore = get(),
+            tokenStore = get(),
             regionDiscovery = get(),
             silentRelogin = get(),
         )

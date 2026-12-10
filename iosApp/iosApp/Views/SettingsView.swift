@@ -93,7 +93,11 @@ struct SettingsView: View {
             Section(L10n.settingsSectionAccount) {
                 Button(L10n.settingsLogOut, role: .destructive) {
                     store.logout()
-                    onLogout?()
+                }
+                if let logoutError = store.state.logoutError {
+                    Text(logoutError)
+                        .font(.caption)
+                        .foregroundStyle(Brand.danger)
                 }
             }
 
@@ -113,6 +117,12 @@ struct SettingsView: View {
         .navigationTitle(L10n.settingsTitle)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { store.refreshHealth() }
+        .onChange(of: store.state.loggedOut) { loggedOut in
+            if loggedOut {
+                store.consumeLoggedOut()
+                onLogout?()
+            }
+        }
     }
 
     private var appVersionLabel: String {

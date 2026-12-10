@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.bettermifitness.sync.data.MiRegionDiscovery
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.SilentRelogin
-import com.bettermifitness.sync.data.preferences.CredentialsStore
+import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.i18n.L10n
 import com.mifitness.miclient.auth.LoginResult
 import com.mifitness.miclient.auth.MiAuth
@@ -40,7 +40,7 @@ data class LoginUiState(
 class LoginViewModel(
     private val miAuth: MiAuth,
     private val sessionManager: MiSessionManager,
-    private val credentialsStore: CredentialsStore,
+    private val tokenStore: TokenStore,
     private val regionDiscovery: MiRegionDiscovery,
     private val silentRelogin: SilentRelogin,
 ) : ViewModel() {
@@ -84,7 +84,7 @@ class LoginViewModel(
         viewModelScope.launch {
             uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                val deviceId = credentialsStore.ensureDeviceId()
+                val deviceId = tokenStore.credentials.ensureDeviceId()
                 when (val result = miAuth.login(email = email, password = password, deviceId = deviceId)) {
                     is LoginResult.Success -> persistAndSucceed(result.credentials)
                     is LoginResult.CaptchaRequired -> {
@@ -367,7 +367,7 @@ class LoginViewModel(
                 }
                 return@launch
             }
-            credentialsStore.restoreDeviceId(trustedDeviceId)
+            tokenStore.credentials.restoreDeviceId(trustedDeviceId)
             if (email.isBlank() || password.isBlank()) {
                 uiState.update {
                     it.copy(
@@ -441,7 +441,7 @@ class LoginViewModel(
      * granted in the browser lands on the device id the app refreshes with.
      */
     suspend fun browserLoginUrl(): String {
-        val deviceId = credentialsStore.ensureDeviceId()
+        val deviceId = tokenStore.credentials.ensureDeviceId()
         return miAuth.buildLoginUrl(deviceId = deviceId)
     }
 
@@ -528,7 +528,7 @@ class LoginViewModel(
             // Replaced by remember() after the account is committed.
         }
         sessionManager.activate(effective)
-        credentialsStore.saveCredentials(effective)
+        tokenStore.saveCredentials(effective)
         // Only now that the account is committed does its pair become usable
         // for silent re-login. remember() is best-effort and never fails a
         // sign-in Xiaomi already accepted.
@@ -538,7 +538,7 @@ class LoginViewModel(
         // Pick the health cloud shard that actually holds the newest samples.
         try {
             val discovered = regionDiscovery.discover(effective)
-            credentialsStore.setDiscoveredRegion(discovered)
+            tokenStore.credentials.setDiscoveredRegion(discovered)
             sessionManager.reloadFromStore()
         } catch (_: Exception) {
             // Keep STS provisional region if probing fails entirely.

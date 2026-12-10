@@ -83,7 +83,6 @@ class SilentRelogin(
      */
     suspend fun remember(email: String, password: String) {
         mutex.withLock {
-            revoked = false
             generation++
             activeLogin?.cancel()
             try {
@@ -91,12 +90,19 @@ class SilentRelogin(
                 // Drop the split keys an earlier build may have written.
                 secrets.remove(KEY_EMAIL)
                 secrets.remove(KEY_PASSWORD)
+                // Only a safely stored pair lifts the revocation; a failed
+                // capture may leave the previous account's record readable.
+                revoked = false
+                resetStateQuietly()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                revoked = true
                 removeAllQuietly()
+                // Durable block too: the in-memory latch dies with the
+                // process, a readable stale record must not outlive it.
+                blockQuietly()
             }
-            resetStateQuietly()
         }
     }
 
@@ -134,12 +140,20 @@ class SilentRelogin(
                     failure = IllegalStateException("Saved sign-in secret could not be removed")
                 }
             }
-            try {
-                state.reset()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (failure == null) failure = e
+            if (failure == null) {
+                try {
+                    state.reset()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                }
+            }
+            if (failure != null) {
+                // A record may still be readable: block attempts durably so
+                // a restart cannot send the previous account's password
+                // against a successor session. remember() clears the block.
+                blockQuietly()
             }
             failure?.let { throw it }
         }
@@ -224,6 +238,16 @@ class SilentRelogin(
             } catch (_: Exception) {
                 // Best-effort cleanup; the next remember/forget/startup retry removes the rest.
             }
+        }
+    }
+
+    private suspend fun blockQuietly() {
+        try {
+            state.setBlocked(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // In-memory revocation still applies for this process.
         }
     }
 

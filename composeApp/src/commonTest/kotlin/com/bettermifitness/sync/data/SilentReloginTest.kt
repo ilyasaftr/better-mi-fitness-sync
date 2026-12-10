@@ -118,9 +118,11 @@ class SilentReloginTest {
         assertFailsWith<IllegalStateException> { h.relogin.forget() }
 
         // The record is still readable, but logout revoked it: a refresh
-        // that loaded the account earlier must not send the password now.
+        // that loaded the account earlier must not send the password now,
+        // and the durable block survives a restart.
         assertNull(h.relogin.attempt("device-abc"))
         assertEquals(0, h.loginCalls)
+        assertTrue(h.state.blocked)
     }
 
     @Test

@@ -29,6 +29,8 @@ final class SettingsStore: ObservableObject {
         var healthStatusTitle: String = ""
         var healthStatusDetail: String = ""
         var healthNeedsAction: Bool = false
+        var loggedOut: Bool = false
+        var logoutError: String?
     }
 
     let metricKeys: [String]
@@ -78,6 +80,8 @@ final class SettingsStore: ObservableObject {
         snap.healthStatusTitle = s.healthStatusTitle
         snap.healthStatusDetail = s.healthStatusDetail
         snap.healthNeedsAction = s.healthNeedsAction
+        snap.loggedOut = s.loggedOut
+        snap.logoutError = s.logoutError
         state = snap
     }
 
@@ -96,5 +100,6 @@ final class SettingsStore: ObservableObject {
     func refreshHealth() { vm.refreshHealth() }
     func openHealth() { vm.openHealthService() }
     func runBgTest() { vm.runBackgroundRefreshTest() }
-    func logout() { IosAppBridge.shared.logout() }
+    func logout() { vm.logout() }
+    func consumeLoggedOut() { vm.consumeLoggedOut() }
 }

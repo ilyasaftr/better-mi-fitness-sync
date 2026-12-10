@@ -45,20 +45,6 @@ object IosAppBridge : KoinComponent {
 
     fun isSyncRunning(): Boolean = syncCoordinator.isRunning.value
 
-    fun logout() {
-        scope.launch {
-            try {
-                tokenStore.clear()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Local session revocation below must not depend on cleanup.
-            } finally {
-                sessionManager.clear()
-            }
-        }
-    }
-
     /**
      * Starts a user sync if idle (single-flight). Safe from Home before opening Sync.
      */
