@@ -774,7 +774,9 @@ class HealthRepository(
         return try {
             block()
         } catch (e: MiApiException.AuthExpired) {
-            stateMutex.withLock { sawAuthFailure = true }
+            // Do not mark sawAuthFailure yet: if refresh succeeds and the
+            // retry fails for a retryable reason, the run must stay
+            // retryable. recordFailure marks terminal auth failures.
             when (val refresh = sharedRefresh.refreshOnce()) {
                 SessionRefreshResult.Success -> {
                     stateMutex.withLock {

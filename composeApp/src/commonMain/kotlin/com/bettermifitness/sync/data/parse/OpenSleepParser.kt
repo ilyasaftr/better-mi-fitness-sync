@@ -63,7 +63,16 @@ internal object OpenSleepParser {
                 ?: return null
             if (bedtime <= 0 || wakeUp <= bedtime) return null
 
-            val rawStages = openSleepStages(root).sortedBy { it.startTime }
+            // Clip stages to the session before ranking/dedupe: stages wholly
+            // outside the bounds must not make this session outrank a valid
+            // duplicate, only to be dropped later in normalization.
+            val rawStages = openSleepStages(root)
+                .mapNotNull { stage ->
+                    val start = maxOf(stage.startTime, bedtime)
+                    val end = minOf(stage.endTime, wakeUp)
+                    if (end > start) SleepStage(start, end, stage.stage) else null
+                }
+                .sortedBy { it.startTime }
             val stages = MiFitnessParsers.fillAwakeGaps(rawStages).ifEmpty {
                 // No stage detail: one unknown stage spanning the session
                 // keeps the night instead of dropping it in normalization.

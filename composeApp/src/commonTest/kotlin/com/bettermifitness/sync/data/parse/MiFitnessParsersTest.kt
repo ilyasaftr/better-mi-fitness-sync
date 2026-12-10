@@ -962,10 +962,31 @@ class MiFitnessParsersTest {
                     {"fieldName": "bedtime", "longValue": 1700000000000},
                     {"fieldName": "wakeup_time", "longValue": 1700029160000},
                     {"fieldName": "sleep_deep_duration", "integerValue": 100}
-                  ]
+                  ],
+                  "subData": {
+                    "com.xiaomi.sleep_state.delta": {
+                      "dataPoints": [
+                        {
+                          "startTime": 1700000000000,
+                          "endTime": 1700014580000,
+                          "value": [{"fieldName": "sleep_state", "integerValue": 2}]
+                        },
+                        {
+                          "startTime": 1700014580000,
+                          "endTime": 1700029160000,
+                          "value": [{"fieldName": "sleep_state", "integerValue": 3}]
+                        }
+                      ]
+                    }
+                  }
                 }
             """.trimIndent(),
         )
+        // Two real stages: the open session must win dedupe over the
+        // one-stage legacy session, so mergeHrv is actually exercised.
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(legacy, open))
+        assertEquals(1, sessions.size)
+        assertEquals(1_700_029_160L, sessions[0].endTime)
         val samples = MiFitnessParsers.parseHrvSamples(listOf(legacy, open))
         assertEquals(1, samples.size)
         assertEquals(42.0, samples[0].hrvMs)
