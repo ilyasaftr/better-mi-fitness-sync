@@ -60,6 +60,11 @@ class SyncPreferences(
         it[SYNC_RANGE_DAYS_KEY] ?: 7
     }
 
+    /** Material You dynamic color opt-in (Android 12+; phone setting, survives logout). */
+    val dynamicColor: Flow<Boolean> = dataStore.data.map {
+        it[DYNAMIC_COLOR_KEY]?.toBooleanStrictOrNull() ?: false
+    }
+
     /**
      * Hot snapshot shared by all screens: single DataStore subscription for the
      * whole process. Started eagerly so the first emission lands before screens
@@ -72,14 +77,17 @@ class SyncPreferences(
         autoSync,
         lastSyncTime,
         lastBackgroundSyncTime,
-    ) { enabled, rangeDays, auto, lastSync, lastBg ->
+        dynamicColor,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
         UserPrefsSnapshot(
             ready = true,
-            enabledMetrics = enabled,
-            syncRangeDays = rangeDays,
-            autoSync = auto,
-            lastSyncTime = lastSync,
-            lastBackgroundSyncTime = lastBg,
+            enabledMetrics = values[0] as Set<String>,
+            syncRangeDays = values[1] as Int,
+            autoSync = values[2] as Boolean,
+            lastSyncTime = values[3] as String?,
+            lastBackgroundSyncTime = values[4] as String?,
+            dynamicColor = values[5] as Boolean,
         )
     }.stateIn(
         scope = prefsScope,
@@ -127,6 +135,10 @@ class SyncPreferences(
             preferences[ENABLED_METRICS_KEY] =
                 if (enabled) current + key else current - key
         }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        dataStore.edit { it[DYNAMIC_COLOR_KEY] = enabled.toString() }
     }
 
     suspend fun setSyncRangeDays(days: Int) {
@@ -187,5 +199,6 @@ class SyncPreferences(
         private val AUTO_SYNC_KEY = stringPreferencesKey("auto_sync")
         private val ENABLED_METRICS_KEY = stringSetPreferencesKey("enabled_metrics")
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
+        private val DYNAMIC_COLOR_KEY = stringPreferencesKey("dynamic_color")
     }
 }

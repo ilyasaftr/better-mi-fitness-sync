@@ -79,6 +79,7 @@ data class UserPrefsSnapshot(
     val autoSync: Boolean = false,
     val lastSyncTime: String? = null,
     val lastBackgroundSyncTime: String? = null,
+    val dynamicColor: Boolean = false,
 )
 
 /** ISP: ensure Mi API session is usable. */

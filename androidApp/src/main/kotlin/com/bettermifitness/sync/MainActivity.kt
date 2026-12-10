@@ -7,6 +7,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.bettermifitness.sync.navigation.AuthBootstrapGate
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import com.bettermifitness.sync.health.HealthConnectPermissionBridge
@@ -25,7 +27,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // SplashScreen API: hold the splash until NavGraph auth bootstrap
+        // resolves, so cold start goes splash -> Home/Login with no spinner.
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        splashScreen.setKeepOnScreenCondition { !AuthBootstrapGate.ready }
         enableEdgeToEdge()
 
         HealthConnectPermissionBridge.requestPermissions = { permissions ->

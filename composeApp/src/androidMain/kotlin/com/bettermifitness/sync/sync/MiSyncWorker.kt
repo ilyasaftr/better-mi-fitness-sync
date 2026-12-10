@@ -27,16 +27,19 @@ class MiSyncWorker(
         if (inputData.getBoolean(KEY_REFRESH_ONLY, false)) {
             return doSessionRefresh()
         }
+        // User-initiated one-time sync (launcher shortcut / QS tile): full
+        // configured range, no auto-sync requirement, recorded as manual.
+        val userInitiated = inputData.getBoolean(KEY_USER_INITIATED, false)
         return try {
             ensureKoin()
             val coordinator = KoinPlatform.getKoin().get<SyncCoordinator>()
             val outcome = coordinator.run(
-                rangeDaysOverride = 1,
-                requireAutoSync = true,
+                rangeDaysOverride = if (userInitiated) 0 else 1,
+                requireAutoSync = !userInitiated,
                 requestHealthPermissions = false,
-                recordAsBackground = true,
+                recordAsBackground = !userInitiated,
                 resetProgress = false,
-                userInitiated = false,
+                userInitiated = userInitiated,
             )
             Log.i(TAG, "background sync finished: $outcome")
             when (outcome) {
@@ -98,5 +101,6 @@ class MiSyncWorker(
         const val UNIQUE_WORK_NAME = "mi_fitness_auto_sync"
         const val UNIQUE_REFRESH_NAME = "mi_fitness_session_refresh"
         const val KEY_REFRESH_ONLY = "refresh_only"
+        const val KEY_USER_INITIATED = "user_initiated"
     }
 }

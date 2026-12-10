@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.bettermifitness.sync.platform.dynamicColorSchemeOrNull
 
 private val LightColorScheme = lightColorScheme(
     primary = BrandColors.Orange,
@@ -65,10 +66,13 @@ private val DarkColorScheme = darkColorScheme(
 @Composable
 fun BetterMiFitnessSyncTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    // Brand scheme stays the default; dynamic color is an opt-in (Android 12+).
+    val dynamicScheme = if (dynamicColor) dynamicColorSchemeOrNull(darkTheme) else null
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+        colorScheme = dynamicScheme ?: if (darkTheme) DarkColorScheme else LightColorScheme,
         typography = brandTypography(),
         content = content,
     )

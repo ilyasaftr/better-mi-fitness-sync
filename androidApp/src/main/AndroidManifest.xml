@@ -50,6 +50,8 @@
         android:label="Better Mi Fitness Sync"
         android:supportsRtl="true"
         android:theme="@style/Theme.BetterMiFitnessSync"
+        android:enableOnBackInvokedCallback="true"
+        android:localeConfig="@xml/locales_config"
         android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="true">
 
@@ -57,8 +59,11 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="Better Mi Fitness Sync"
-            android:theme="@style/Theme.BetterMiFitnessSync"
+            android:theme="@style/Theme.BetterMiFitnessSync.Splash"
             android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -68,6 +73,29 @@
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
         </activity>
+
+        <!-- "Sync now" launcher shortcut target: enqueues one-time sync, opens app. -->
+        <activity
+            android:name=".SyncShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- "Sync now" Quick Settings tile. -->
+        <service
+            android:name=".SyncTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/sync_now_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
 
         <!-- Required so Health Connect can show this app in App permissions -->
         <activity-alias

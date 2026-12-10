@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -52,10 +53,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -88,6 +93,19 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
     }
     val state by viewModel.uiState.collectAsState()
 
+    // Email survives rotation/process death via saved state. The ViewModel is
+    // factory-created, so without this a rotation wipes the field. Password
+    // and the browser callback URL are deliberately never saved.
+    var savedEmail by rememberSaveable { mutableStateOf(state.email) }
+    LaunchedEffect(Unit) {
+        if (savedEmail.isNotBlank() && state.email.isBlank()) {
+            viewModel.onEmailChange(savedEmail)
+        }
+    }
+    LaunchedEffect(state.email) {
+        if (state.email.isNotBlank()) savedEmail = state.email
+    }
+
     // Leave login before clearing the flag so Back cannot land on OTP/browser again.
     LaunchedEffect(state.loginSucceeded) {
         if (state.loginSucceeded) {
@@ -98,9 +116,12 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
 
     when (state.step) {
         LoginStep.Credentials -> CredentialsStep(
-            email = state.email,
+            email = savedEmail.ifBlank { state.email },
             password = state.password,
-            onEmailChange = viewModel::onEmailChange,
+            onEmailChange = { value ->
+                savedEmail = value
+                viewModel.onEmailChange(value)
+            },
             onPasswordChange = viewModel::onPasswordChange,
             isLoading = state.isLoading,
             errorMessage = state.errorMessage,
@@ -273,7 +294,7 @@ private fun OtpStep(
     onTrouble: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val codeState = remember { TextFieldState() }
+    val codeState = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
     val code = codeState.text.toString()
     val focusRequester = remember { FocusRequester() }
 
@@ -460,9 +481,17 @@ private fun OtpStep(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = onResend, enabled = !isLoading) { Text(L10n.string(L10n.loginResend)) }
+                TextButton(
+                    onClick = onResend,
+                    enabled = !isLoading,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(L10n.string(L10n.loginResend)) }
             }
-            TextButton(onClick = onTrouble, enabled = !isLoading) {
+            TextButton(
+                onClick = onTrouble,
+                enabled = !isLoading,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(L10n.string(L10n.loginBrowserTrouble), textAlign = TextAlign.Center)
             }
 
@@ -487,7 +516,7 @@ private fun CaptchaStep(
     onRefresh: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var code by remember { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
     val busy = isLoading || imageLoading
 
     Scaffold(
@@ -558,7 +587,11 @@ private fun CaptchaStep(
             }
 
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onRefresh, enabled = !busy) {
+            TextButton(
+                onClick = onRefresh,
+                enabled = !busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(L10n.string(L10n.loginCaptchaRefresh))
             }
 
@@ -978,7 +1011,9 @@ private fun ErrorBanner(message: String?) {
     if (message == null) return
     Spacer(Modifier.height(14.dp))
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
         ),
