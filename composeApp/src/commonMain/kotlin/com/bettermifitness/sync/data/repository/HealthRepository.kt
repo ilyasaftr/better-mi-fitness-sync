@@ -353,7 +353,15 @@ class HealthRepository(
             fetchAllByTime(MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
         }
         val rows = latest + byTime + open
-        if (rows.isEmpty()) openFailure?.let { throw it }
+        if (openFailure != null) {
+            // Rows alone are not success: a stageless phone session is
+            // dropped in normalization, so only suppress the failure when
+            // the retrieved data can actually serve sleep or HRV.
+            val usable = MiFitnessParsers.parseSleepSessions(rows).any {
+                it.stages.isNotEmpty() || it.avgHrvMs != null
+            }
+            if (!usable) throw openFailure
+        }
         return rows
     }
 

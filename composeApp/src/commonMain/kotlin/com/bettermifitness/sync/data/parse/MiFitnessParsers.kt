@@ -674,13 +674,7 @@ object MiFitnessParsers {
             val hasAwake = stages.any { it.stage == 5 }
             if (!hasAwake && awakeDuration > 0 && stages.isNotEmpty()) {
                 val wakeUp = obj.epochField("wake_up_time", "wakeup_time") ?: entry.time
-                stages.add(
-                    SleepStage(
-                        startTime = wakeUp - (awakeDuration * 60),
-                        endTime = wakeUp,
-                        stage = 5,
-                    ),
-                )
+                OpenSleepParser.appendInferredAwake(stages, wakeUp, awakeDuration)
             }
 
             val endTime = obj.epochField("wake_up_time", "wakeup_time") ?: entry.time

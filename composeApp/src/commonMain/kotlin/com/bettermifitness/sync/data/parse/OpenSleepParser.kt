@@ -13,6 +13,31 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 internal object OpenSleepParser {
 
+    /**
+     * Append inferred awake time ending at [wakeUp], keeping only the
+     * parts of the interval that no reported stage covers, so inferred
+     * awake never displaces reported stages in overlap clipping.
+     */
+    fun appendInferredAwake(
+        stages: MutableList<SleepStage>,
+        wakeUp: Long,
+        awakeDurationMinutes: Long,
+    ) {
+        var cursor = wakeUp - (awakeDurationMinutes * 60)
+        for (stage in stages.sortedBy { it.startTime }) {
+            if (stage.endTime <= cursor) continue
+            if (stage.startTime >= wakeUp) break
+            if (stage.startTime > cursor) {
+                stages.add(SleepStage(cursor, minOf(stage.startTime, wakeUp), stage = 5))
+            }
+            cursor = maxOf(cursor, stage.endTime)
+            if (cursor >= wakeUp) break
+        }
+        if (cursor < wakeUp) {
+            stages.add(SleepStage(cursor, wakeUp, stage = 5))
+        }
+    }
+
     /** Kept session with HRV metadata filled from a discarded duplicate. */
     fun mergeHrv(
         kept: MiFitnessParsers.ParsedSleep,

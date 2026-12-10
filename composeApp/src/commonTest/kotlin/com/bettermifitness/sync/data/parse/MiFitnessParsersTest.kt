@@ -372,6 +372,35 @@ class MiFitnessParsersTest {
     }
 
     @Test
+    fun parseSleepSession_inferredAwakeDoesNotDisplaceReportedStages() {
+        // Contiguous reported stages ending at wake-up plus a positive
+        // sleep_awake_duration: inferred awake must not overwrite REM.
+        val entry = RawFitnessEntry(
+            key = "sleep",
+            time = 1_700_036_000L,
+            value = """
+                {
+                  "segment_details": [
+                    {
+                      "bedtime": 1700000000,
+                      "wake_up_time": 1700036000,
+                      "sleep_awake_duration": 30,
+                      "items": [
+                        {"start_time": 1700032400, "end_time": 1700034800, "state": 3},
+                        {"start_time": 1700034800, "end_time": 1700036000, "state": 4}
+                      ]
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val session = MiFitnessParsers.parseSleepSession(entry)
+        assertNotNull(session)
+        assertTrue(session.stages.none { it.stage == 5 })
+        assertTrue(session.stages.any { it.stage == 4 && it.endTime == 1_700_036_000L })
+    }
+
+    @Test
     fun parseSleepSession_withHrv_populatesOvernightFields() {
         val entry = RawFitnessEntry(
             key = "sleep",
