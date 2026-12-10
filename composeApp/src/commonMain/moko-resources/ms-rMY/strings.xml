@@ -5,7 +5,7 @@
     <string name="app_name">Better Mi Fitness Sync</string>
     <string name="back">Kembali</string>
     <string name="open_health">Buka %s</string>
-    <string name="health_fallback">Health</string>
+    <string name="health_fallback">Kesihatan</string>
     <string name="health_allow_access">Benarkan akses</string>
     <string name="health_ready">Sedia</string>
     <string name="health_checking">Menyemak…</string>
@@ -97,13 +97,13 @@
     <string name="home_open_settings">Buka Settings</string>
     <string name="home_failed_suffix">%s · Gagal</string>
     <string name="home_partial_suffix">%s · Separa</string>
-    <string name="home_settings_accessibility">Settings</string>
+    <string name="home_settings_accessibility">Tetapan</string>
     <string name="home_health_accessibility">Membuka %s untuk benarkan akses</string>
     <string name="home_health_ready_accessibility">Destinasi Health sedia</string>
     <string name="home_settings_hint">Membuka Settings untuk menukar pilihan sync</string>
 
     <!-- Sync -->
-    <string name="sync_title">Sync</string>
+    <string name="sync_title">Penyegerakan</string>
     <string name="sync_last_one_day">1 hari terakhir</string>
     <string name="sync_last_n_days">%d hari terakhir</string>
     <string name="sync_now">Sync sekarang</string>
@@ -171,10 +171,10 @@
     <string name="outcome_health_unavailable">Aplikasi Health tidak tersedia</string>
 
     <!-- Settings -->
-    <string name="settings_title">Settings</string>
+    <string name="settings_title">Tetapan</string>
     <string name="settings_sync_options_loading">Pilihan sync</string>
     <string name="settings_section_sync_range">Julat sync</string>
-    <string name="settings_section_auto_sync">Auto-sync</string>
+    <string name="settings_section_auto_sync">Penyegerakan automatik</string>
     <string name="settings_section_metrics">Metrik</string>
     <string name="settings_section_status">Status</string>
     <string name="settings_section_shortcuts">Pintasan</string>
