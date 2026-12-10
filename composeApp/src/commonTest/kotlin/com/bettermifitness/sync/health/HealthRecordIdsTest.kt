@@ -56,4 +56,14 @@ class HealthRecordIdsTest {
         val maxPlausible = HealthRecordIds.counterVersion(200_000, 1_700_000_000L)
         assertTrue(HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP > maxPlausible)
     }
+
+    @Test
+    fun legacyActivityIds_mapsQuarterHoursToHourlyIds() {
+        val hour = 1_699_999_200L
+        val ids = HealthRecordIds.legacyActivityIds(
+            listOf(hour, hour + 900, hour + 2700, hour + 3600),
+            HealthRecordIds::steps,
+        )
+        assertEquals(listOf("mifit-steps-$hour", "mifit-steps-${hour + 3600}"), ids)
+    }
 }

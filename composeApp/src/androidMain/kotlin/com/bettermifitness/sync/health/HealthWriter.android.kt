@@ -129,7 +129,7 @@ actual class HealthWriter(private val context: Context) : HealthStore {
             val end = Instant.ofEpochSecond(ordered.last().timestamp).plusSeconds(1)
             if (!end.isAfter(start)) return@mapNotNull null
             val zo = ZoneOffsetResolver.fromMiOrSystem(
-                ordered.first().tzIn15Min,
+                ordered.firstNotNullOfOrNull { it.tzIn15Min },
                 start,
             )
 
