@@ -32,6 +32,7 @@ data class SettingsUiState(
     val prefsReady: Boolean = false,
     val rangeDays: Int = 7,
     val autoSync: Boolean = false,
+    val dynamicColor: Boolean = false,
     val lastBackgroundSyncLabel: String = L10n.text(L10n.homeNever),
     val lastBackgroundStatusTitle: String = L10n.text(L10n.outcomeNotSynced),
     val lastBackgroundDetail: String = L10n.text(L10n.outcomeIdleDetail),
@@ -98,8 +99,20 @@ class SettingsViewModel(
         prefsSnapshot,
     ) { snaps ->
         val snap = snaps[0]
-        Triple(snap.enabledMetrics, snap.syncRangeDays, snap.autoSync) to snap.ready
+        ConfigBundle(
+            enabledMetrics = snap.enabledMetrics,
+            rangeDays = snap.syncRangeDays,
+            autoSync = snap.autoSync,
+            dynamicColor = snap.dynamicColor,
+        ) to snap.ready
     }
+
+    private data class ConfigBundle(
+        val enabledMetrics: Set<String>,
+        val rangeDays: Int,
+        val autoSync: Boolean,
+        val dynamicColor: Boolean,
+    )
 
     val uiState: StateFlow<SettingsUiState> = combine(
         configBundle,
@@ -109,10 +122,11 @@ class SettingsViewModel(
         healthState,
     ) { config, lastSync, lastBg, local, health ->
         SettingsUiState(
-            enabledMetrics = config.first.first,
+            enabledMetrics = config.first.enabledMetrics,
             prefsReady = config.second,
-            rangeDays = config.first.second,
-            autoSync = config.first.third,
+            rangeDays = config.first.rangeDays,
+            autoSync = config.first.autoSync,
+            dynamicColor = config.first.dynamicColor,
             lastBackgroundSyncLabel = RelativeTime.format(lastBg.first),
             lastBackgroundStatusTitle = SyncOutcomeLabels.title(lastBg.second),
             lastBackgroundDetail = SyncOutcomeLabels.detail(lastBg.second, lastBg.third),
@@ -188,6 +202,12 @@ class SettingsViewModel(
     fun setSyncRangeDays(days: Int) {
         viewModelScope.launch {
             syncPreferences.setSyncRangeDays(days)
+        }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            syncPreferences.setDynamicColor(enabled)
         }
     }
 

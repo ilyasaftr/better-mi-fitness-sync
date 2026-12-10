@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -21,16 +21,27 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +62,24 @@ import com.bettermifitness.sync.ui.icons.AppIcons
 fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsState()
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val haptics = LocalHapticFeedback.current
+    // Success / nothing-to-sync is transient: snackbar + haptic. Failures and
+    // partial results keep their persistent inline banner (live region below),
+    // so they are not duplicated in a snackbar.
+    LaunchedEffect(state.outcomeMessage, state.outcomeIsWarning) {
+        val message = state.outcomeMessage
+        if (message != null && !state.outcomeIsWarning) {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+    LaunchedEffect(state.permissionError) {
+        if (state.permissionError != null) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
     val healthName = state.healthServiceName.ifBlank { L10n.string(L10n.healthFallback) }
     val metrics = state.visibleMetrics
     val daysLabel = if (state.rangeDays == 1) L10n.string(L10n.syncLastOneDay) else L10n.stringFmt(L10n.syncLastNDays, state.rangeDays)
@@ -58,6 +87,7 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(L10n.string(L10n.syncTitle), fontWeight = FontWeight.SemiBold) },
@@ -178,7 +208,9 @@ private fun CompactBanner(text: String, isError: Boolean) {
         MaterialTheme.colorScheme.tertiary
     }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(12.dp),
         color = color.copy(alpha = 0.12f),
     ) {
@@ -204,6 +236,7 @@ private fun MetricRow(metric: SyncMetric, syncState: SyncState) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .semantics(mergeDescendants = true) { stateDescription = label }
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -225,7 +258,7 @@ private fun MetricRow(metric: SyncMetric, syncState: SyncState) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-            modifier = Modifier.width(88.dp),
+            modifier = Modifier.widthIn(min = 88.dp),
         ) {
             when (syncState) {
                 is SyncState.InProgress ->
@@ -251,7 +284,8 @@ private fun MetricRow(metric: SyncMetric, syncState: SyncState) {
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 color = color,
-                maxLines = 1,
+                maxLines = 2,
+                textAlign = TextAlign.End,
             )
         }
     }
