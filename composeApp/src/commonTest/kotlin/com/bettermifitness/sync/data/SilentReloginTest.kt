@@ -3,9 +3,13 @@ package com.bettermifitness.sync.data
 import com.bettermifitness.sync.data.secrets.SecretStore
 import com.mifitness.miclient.auth.MiAuthException
 import com.mifitness.miclient.auth.MiCredentials
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -13,12 +17,16 @@ class SilentReloginTest {
 
     private class MapSecretStore : SecretStore {
         val values = mutableMapOf<String, String>()
+        var failPut = false
+        var failRemove = false
         override suspend fun put(key: String, value: String) {
+            if (failPut) throw IllegalStateException("secret store unavailable")
             values[key] = value
         }
 
         override suspend fun get(key: String): String? = values[key]
         override suspend fun remove(key: String) {
+            if (failRemove) throw IllegalStateException("secret removal failed")
             values.remove(key)
         }
     }
@@ -168,6 +176,97 @@ class SilentReloginTest {
         h.relogin.remember("user@example.com", "secret")
 
         assertNull(h.relogin.attempt("device-abc"))
+    }
+
+    @Test
+    fun remember_secretStoreFailure_neverThrowsAndLeavesNoPair() = runTest {
+        val h = Harness(success)
+        h.relogin.remember("old@example.com", "old-secret")
+
+        // Saving the password is optional: a store failure must not abort the
+        // manual sign-in, and must not leave the old pair (or half a new one)
+        // for a later attempt to send.
+        h.secrets.failPut = true
+        h.relogin.remember("new@example.com", "new-secret")
+
+        assertTrue(h.secrets.values.isEmpty())
+        assertNull(h.relogin.attempt("device-abc"))
+        assertEquals(0, h.loginCalls)
+    }
+
+    @Test
+    fun remember_replacesPairAsOneRecord() = runTest {
+        var seen: Pair<String, String>? = null
+        val h = Harness { email, password, _ ->
+            seen = email to password
+            credentials()
+        }
+        h.relogin.remember("old@example.com", "old-secret")
+        h.relogin.remember("new@example.com", "new-secret")
+
+        assertEquals(1, h.secrets.values.size)
+        assertTrue(h.relogin.attempt("device-abc") != null)
+        assertEquals("new@example.com" to "new-secret", seen)
+    }
+
+    @Test
+    fun forgetDuringAttempt_cancelsLoginAndDoesNotBlock() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val h = Harness { _, _, _ ->
+            started.complete(Unit)
+            CompletableDeferred<MiCredentials>().await()
+        }
+        h.relogin.remember("user@example.com", "secret")
+
+        val attempt = async { h.relogin.attempt("device-abc") }
+        started.await()
+        h.relogin.forget()
+
+        assertNull(attempt.await())
+        assertFalse(h.state.blocked)
+        assertTrue(h.secrets.values.isEmpty())
+        assertEquals(1, h.loginCalls)
+    }
+
+    @Test
+    fun newSignInDuringAttempt_staleRefusalDoesNotBlockOrThrottleNewPair() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        var seen: Pair<String, String>? = null
+        var first = true
+        val h = Harness { email, password, _ ->
+            if (first) {
+                first = false
+                started.complete(Unit)
+                gate.await()
+                throw MiAuthException("wrong password", kind = MiAuthException.Kind.InvalidCredential)
+            }
+            seen = email to password
+            credentials()
+        }
+        h.relogin.remember("old@example.com", "old-secret")
+
+        val attempt = async { h.relogin.attempt("device-abc") }
+        started.await()
+        // A manual sign-in replaces the pair while the old attempt is in flight.
+        h.relogin.remember("new@example.com", "new-secret")
+        gate.complete(Unit)
+
+        assertNull(attempt.await())
+        assertFalse(h.state.blocked)
+        // The new pair is tried immediately: no stale block, no 6-hour throttle
+        // left behind by the replaced attempt.
+        assertTrue(h.relogin.attempt("device-abc") != null)
+        assertEquals("new@example.com" to "new-secret", seen)
+    }
+
+    @Test
+    fun forget_secretRemovalFailure_throws() = runTest {
+        val h = Harness(success)
+        h.relogin.remember("user@example.com", "secret")
+        h.secrets.failRemove = true
+
+        assertFailsWith<IllegalStateException> { h.relogin.forget() }
     }
 
     @Test

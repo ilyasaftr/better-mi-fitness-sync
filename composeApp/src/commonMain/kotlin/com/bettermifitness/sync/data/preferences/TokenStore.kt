@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.bettermifitness.sync.data.SilentRelogin
 import com.mifitness.miclient.auth.MiCredentials
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -53,14 +54,25 @@ class TokenStore(
      * brand-new device (no repeat OTP).
      */
     suspend fun clear() {
+        // The saved sign-in password belongs to the account being signed out:
+        // remove it first, so an interrupted logout cannot commit the account
+        // removal and leave the password behind across restarts. If removal
+        // fails, the account is still signed out below and the orphaned secret
+        // is retried on the next signed-out start (restoreAuth) and replaced
+        // or removed by the next manual sign-in.
+        try {
+            silentRelogin?.forget()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Signed-out state is the durable cleanup marker; see above.
+        }
         // One transaction: an interrupted logout can never leave the device
         // signed out but still holding the previous account's sync history.
         dataStore.edit { prefs ->
             with(credentials) { prefs.removeCredentials() }
             with(sync) { prefs.removeSyncHistory() }
         }
-        // The saved sign-in password belongs to the account being signed out.
-        silentRelogin?.forget()
     }
 
     companion object {

@@ -44,10 +44,14 @@ class MiSessionManagerRefreshTest {
         }
     }
 
-    private class FakeSilentRelogin(private val result: MiCredentials?) : SilentReloginPort {
+    private class FakeSilentRelogin(
+        private val result: MiCredentials?,
+        private val failure: Exception? = null,
+    ) : SilentReloginPort {
         var calls = 0
         override suspend fun attempt(deviceId: String): MiCredentials? {
             calls++
+            failure?.let { throw it }
             return result
         }
     }
@@ -235,6 +239,26 @@ class MiSessionManagerRefreshTest {
         assertTrue(result is SessionRefreshResult.NeedsReLogin)
         assertEquals(1, relogin.calls)
         assertEquals("pass-1", port.stored?.passToken)
+    }
+
+    @Test
+    fun invalidPassToken_silentReloginFailure_isTransientFailure() = runTest {
+        val port = FakeCredentialsPort(creds("111", "pass-1"))
+        val relogin = FakeSilentRelogin(null, failure = IllegalStateException("bookkeeping write failed"))
+        val session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { _, _ ->
+                throw MiAuthException("rejected", kind = MiAuthException.Kind.InvalidCredential)
+            },
+            silentRelogin = relogin,
+        )
+
+        // Recovery runs inside the refresh catch handler; its failure must
+        // come back as a result, not escape refreshSessionDetailed().
+        val result = session.refreshSessionDetailed()
+
+        assertTrue(result is SessionRefreshResult.TransientFailure)
+        assertEquals(1, relogin.calls)
     }
 
     @Test

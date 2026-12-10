@@ -29,6 +29,7 @@ import platform.Foundation.dataUsingEncoding
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
+import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessible
 import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -85,7 +86,12 @@ class KeychainSecretStore(
     }
 
     override suspend fun remove(key: String) {
-        withQuery(key) { SecItemDelete(it) }
+        val status = withQuery(key) { SecItemDelete(it) }
+        // A silently failed delete would leave the saved password in the
+        // Keychain after logout; report it so cleanup can be retried.
+        check(status == errSecSuccess || status == errSecItemNotFound) {
+            "Keychain delete failed: $status"
+        }
     }
 
     /**

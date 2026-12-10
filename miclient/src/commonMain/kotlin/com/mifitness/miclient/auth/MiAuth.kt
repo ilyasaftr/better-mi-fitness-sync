@@ -256,10 +256,21 @@ class MiAuth(
         deviceId: String,
     ): MiCredentials = when (val result = login(email = email, password = password, deviceId = deviceId)) {
         is LoginResult.Success -> result.credentials
-        is LoginResult.OtpRequired, is LoginResult.CaptchaRequired -> throw MiAuthException(
-            "Xiaomi needs a verification code or captcha to sign in",
-            kind = MiAuthException.Kind.NeedsVerification,
-        )
+        is LoginResult.OtpRequired -> {
+            // The challenge is discarded here, so its client has no other owner.
+            result.client.close()
+            throw MiAuthException(
+                "Xiaomi needs a verification code or captcha to sign in",
+                kind = MiAuthException.Kind.NeedsVerification,
+            )
+        }
+        is LoginResult.CaptchaRequired -> {
+            result.client.close()
+            throw MiAuthException(
+                "Xiaomi needs a verification code or captcha to sign in",
+                kind = MiAuthException.Kind.NeedsVerification,
+            )
+        }
     }
 
     /**

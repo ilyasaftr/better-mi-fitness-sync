@@ -13,6 +13,7 @@ import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
 import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.util.RelativeTime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -222,9 +223,16 @@ class SettingsViewModel(
 
     fun logout() {
         viewModelScope.launch {
-            tokenStore.clear()
-            session.clear()
-            localState.update { it.copy(loggedOut = true) }
+            try {
+                tokenStore.clear()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Local session revocation below must not depend on cleanup.
+            } finally {
+                session.clear()
+                localState.update { it.copy(loggedOut = true) }
+            }
         }
     }
 

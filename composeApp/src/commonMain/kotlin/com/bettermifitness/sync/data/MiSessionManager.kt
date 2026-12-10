@@ -216,12 +216,22 @@ class MiSessionManager(
         expected: MiCredentials,
         generationAtStart: Long,
         cause: MiAuthException,
-    ): SessionRefreshResult {
+    ): SessionRefreshResult = try {
         val fresh = silentRelogin?.attempt(expected.deviceId)
         if (fresh == null || fresh.userId != expected.userId) {
-            return SessionRefreshResult.NeedsReLogin(cause.message ?: "Sign in again")
+            SessionRefreshResult.NeedsReLogin(cause.message ?: "Sign in again")
+        } else {
+            publish(expected, fresh, generationAtStart)
         }
-        return publish(expected, fresh, generationAtStart)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Recovery runs inside the refresh catch handler, so a failure here (for
+        // example the attempt bookkeeping write) has no sibling handler to land
+        // in. Report it as a refresh result instead of escaping the caller.
+        SessionRefreshResult.TransientFailure(
+            e.message?.takeIf { it.isNotBlank() } ?: (e::class.simpleName ?: "Refresh error"),
+        )
     }
 
     private fun signedOutDuringRefresh() = SessionRefreshResult.NeedsReLogin(
