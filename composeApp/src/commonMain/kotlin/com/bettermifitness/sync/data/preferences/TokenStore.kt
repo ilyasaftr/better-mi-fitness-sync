@@ -3,6 +3,7 @@ package com.bettermifitness.sync.data.preferences
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.bettermifitness.sync.data.SilentRelogin
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.flow.Flow
 
@@ -14,6 +15,7 @@ class TokenStore(
     private val dataStore: DataStore<Preferences>,
     val credentials: CredentialsStore = CredentialsStore(dataStore),
     val sync: SyncPreferences = SyncPreferences(dataStore),
+    private val silentRelogin: SilentRelogin? = null,
 ) {
     val token: Flow<String?> get() = credentials.token
     val miUserId: Flow<String?> get() = credentials.miUserId
@@ -57,6 +59,8 @@ class TokenStore(
             with(credentials) { prefs.removeCredentials() }
             with(sync) { prefs.removeSyncHistory() }
         }
+        // The saved sign-in password belongs to the account being signed out.
+        silentRelogin?.forget()
     }
 
     companion object {

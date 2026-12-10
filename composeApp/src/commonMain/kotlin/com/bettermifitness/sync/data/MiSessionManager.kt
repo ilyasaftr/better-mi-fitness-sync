@@ -19,7 +19,8 @@ import kotlinx.coroutines.sync.withLock
  */
 class MiSessionManager(
     private val credentialsStore: CredentialsPort,
-    private val refreshWithPassToken: suspend (MiCredentials) -> MiCredentials,
+    private val refreshWithPassToken: suspend (MiCredentials, suspend (String) -> Unit) -> MiCredentials,
+    private val silentRelogin: SilentReloginPort? = null,
 ) : SyncSessionPort {
     private var dataClient: MiDataClient? = null
     private var directApi: MiDirectApi? = null
@@ -149,41 +150,22 @@ class MiSessionManager(
         }
 
         val generationAtStart = sessionGeneration
+        // The passToken rotates during the refresh. Track the last value we stored so every
+        // conditional save compares against what is actually on disk.
+        var storedPass = current.passToken
         return@withLock try {
-            val refreshed = refreshWithPassToken(current)
-            // Logout / account switch during the passport call wins: never
-            // resurrect the signed-out session (issue #60). The conditional
-            // save is atomic against the store clear, and the generation
-            // check stops re-activating the client after session.clear().
-            if (!credentialsStore.saveCredentialsIfCurrent(current, refreshed)) {
-                return@withLock SessionRefreshResult.NeedsReLogin(
-                    "Signed out while refreshing — sign in again",
-                )
-            }
-            val stored = credentialsStore.loadCredentials()
-            // Generation check + activation are atomic with clear() and
-            // login activate(): if logout or a new sign-in landed at any
-            // point during the refresh, this result is rejected instead of
-            // reactivating the signed-out account's client.
-            val published = sessionLock.withLock {
-                if (sessionGeneration != generationAtStart) {
-                    false
-                } else {
-                    activateLocked(stored ?: refreshed)
-                    true
+            val refreshed = refreshWithPassToken(current) { rotated ->
+                if (credentialsStore.savePassTokenIfCurrent(current.userId, storedPass, rotated)) {
+                    storedPass = rotated
                 }
             }
-            if (!published) {
-                return@withLock SessionRefreshResult.NeedsReLogin(
-                    "Signed out while refreshing — sign in again",
-                )
-            }
-            SessionRefreshResult.Success
+            publish(current.copy(passToken = storedPass), refreshed, generationAtStart)
         } catch (e: MiAuthException) {
             when (e.kind) {
                 MiAuthException.Kind.MissingPassToken,
-                MiAuthException.Kind.MissingDeviceId,
                 MiAuthException.Kind.InvalidCredential,
+                -> silentReloginOrNeedsReLogin(current.copy(passToken = storedPass), generationAtStart, e)
+                MiAuthException.Kind.MissingDeviceId,
                 -> SessionRefreshResult.NeedsReLogin(e.message ?: "Sign in again")
                 MiAuthException.Kind.NeedsVerification ->
                     SessionRefreshResult.NeedsVerification(
@@ -202,6 +184,49 @@ class MiSessionManager(
             )
         }
     }
+
+    /**
+     * Persists [fresh] and activates it. Logout / account switch during the passport call wins:
+     * never resurrect the signed-out session (issue #60). The conditional save is atomic against
+     * the store clear, and the generation check stops re-activating the client after session.clear().
+     */
+    private suspend fun publish(
+        expected: MiCredentials,
+        fresh: MiCredentials,
+        generationAtStart: Long,
+    ): SessionRefreshResult {
+        if (!credentialsStore.saveCredentialsIfCurrent(expected, fresh)) return signedOutDuringRefresh()
+        val stored = credentialsStore.loadCredentials()
+        // Generation check + activation are atomic with clear() and login activate():
+        // if logout or a new sign-in landed at any point during the refresh, this result is
+        // rejected instead of reactivating the signed-out account's client.
+        val published = sessionLock.withLock {
+            if (sessionGeneration != generationAtStart) {
+                false
+            } else {
+                activateLocked(stored ?: fresh)
+                true
+            }
+        }
+        return if (published) SessionRefreshResult.Success else signedOutDuringRefresh()
+    }
+
+    /** Saved passToken was rejected: sign in again with the saved password, if one is allowed. */
+    private suspend fun silentReloginOrNeedsReLogin(
+        expected: MiCredentials,
+        generationAtStart: Long,
+        cause: MiAuthException,
+    ): SessionRefreshResult {
+        val fresh = silentRelogin?.attempt(expected.deviceId)
+        if (fresh == null || fresh.userId != expected.userId) {
+            return SessionRefreshResult.NeedsReLogin(cause.message ?: "Sign in again")
+        }
+        return publish(expected, fresh, generationAtStart)
+    }
+
+    private fun signedOutDuringRefresh() = SessionRefreshResult.NeedsReLogin(
+        "Signed out while refreshing — sign in again",
+    )
 
     /**
      * @return true if refresh succeeded

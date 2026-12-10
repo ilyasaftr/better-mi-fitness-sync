@@ -62,6 +62,21 @@ class CredentialsStore(
         return saved
     }
 
+    override suspend fun savePassTokenIfCurrent(
+        userId: String,
+        expectedPassToken: String,
+        passToken: String,
+    ): Boolean {
+        var saved = false
+        dataStore.edit { preferences ->
+            if (preferences[MI_USER_ID_KEY] == userId && preferences[PASS_TOKEN_KEY] == expectedPassToken) {
+                preferences[PASS_TOKEN_KEY] = passToken
+                saved = true
+            }
+        }
+        return saved
+    }
+
     private fun MutablePreferences.writeCredentials(credentials: MiCredentials) {
         // Every persist is either a fresh login or a completed passport refresh, i.e. the
         // moment Xiaomi last rotated our passToken. Stamped so the sync policy can roll

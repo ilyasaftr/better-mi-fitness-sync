@@ -3,6 +3,8 @@ package com.bettermifitness.sync.di
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import com.bettermifitness.sync.data.secrets.KeychainSecretStore
+import com.bettermifitness.sync.data.secrets.SecretStore
 import com.bettermifitness.sync.health.HealthWriter
 import kotlinx.cinterop.ExperimentalForeignApi
 import okio.Path.Companion.toPath
@@ -29,4 +31,5 @@ actual fun platformModule(): Module = module {
         )
     }
     single { HealthWriter() }
+    single<SecretStore> { KeychainSecretStore() }
 }

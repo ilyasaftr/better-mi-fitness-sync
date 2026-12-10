@@ -14,6 +14,8 @@ import io.ktor.http.Parameters
 import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.parseQueryString
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -244,13 +246,35 @@ class MiAuth(
     }
 
     /**
+     * Password login that must finish without a person: OTP or captcha challenges
+     * throw [MiAuthException.Kind.NeedsVerification] instead of sending a code.
+     * Used for silent re-login after the saved passToken is rejected.
+     */
+    suspend fun loginWithoutVerification(
+        email: String,
+        password: String,
+        deviceId: String,
+    ): MiCredentials = when (val result = login(email = email, password = password, deviceId = deviceId)) {
+        is LoginResult.Success -> result.credentials
+        is LoginResult.OtpRequired, is LoginResult.CaptchaRequired -> throw MiAuthException(
+            "Xiaomi needs a verification code or captcha to sign in",
+            kind = MiAuthException.Kind.NeedsVerification,
+        )
+    }
+
+    /**
      * Re-mint serviceToken (and ssecurity when needed) using a stored [passToken].
      * Mirrors APK force-refresh via [XMPassport.loginByPassToken] + signed STS.
+     *
+     * [onPassTokenRotated] receives each new passToken as soon as Xiaomi issues it. The old
+     * token is retired whether or not the rest of the refresh succeeds, so the caller must
+     * persist it immediately.
      */
     suspend fun refreshWithPassToken(
         credentials: MiCredentials,
         sid: String = PassportAuthUtils.DEFAULT_SID,
         callback: String = PassportAuthUtils.DEFAULT_STS_CALLBACK,
+        onPassTokenRotated: suspend (String) -> Unit = {},
     ): MiCredentials {
         if (credentials.passToken.isBlank()) {
             throw MiAuthException(
@@ -293,6 +317,7 @@ class MiAuth(
                 callback = callback,
                 previousPassToken = credentials.passToken,
                 previousCUserId = credentials.cUserId,
+                onPassTokenRotated = onPassTokenRotated,
             )
 
             val region = refreshed.region.takeIf { it.isNotBlank() }
@@ -618,6 +643,7 @@ class MiAuth(
         callback: String,
         previousPassToken: String?,
         previousCUserId: String,
+        onPassTokenRotated: suspend (String) -> Unit = {},
     ): MiCredentials {
         val accountCookies = cookieStorage.get(Url("https://account.xiaomi.com/"))
         val userId = accountCookies.firstOrNull { it.name == "userId" }?.value?.takeIf { it.isNotBlank() }
@@ -705,6 +731,7 @@ class MiAuth(
             )
         if (effectivePass != oldPass) {
             updatePassTokenCookie(cookieStorage, effectivePass)
+            withContext(NonCancellable) { onPassTokenRotated(effectivePass) }
         }
 
         var ssecurity = obj["ssecurity"]?.jsonPrimitive?.content.orEmpty()
@@ -714,6 +741,7 @@ class MiAuth(
             harvested.rotatedPassToken?.takeIf { it != effectivePass }?.let {
                 effectivePass = it
                 updatePassTokenCookie(cookieStorage, it)
+                withContext(NonCancellable) { onPassTokenRotated(it) }
             }
         }
         if (ssecurity.isEmpty()) {

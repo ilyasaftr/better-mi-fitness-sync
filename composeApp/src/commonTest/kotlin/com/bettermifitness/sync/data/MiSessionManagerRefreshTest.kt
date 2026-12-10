@@ -1,6 +1,7 @@
 package com.bettermifitness.sync.data
 
 import com.bettermifitness.sync.data.preferences.CredentialsPort
+import com.mifitness.miclient.auth.MiAuthException
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,25 @@ class MiSessionManagerRefreshTest {
         override suspend fun saveCredentials(credentials: MiCredentials) {
             stored = credentials
         }
+
+        override suspend fun savePassTokenIfCurrent(
+            userId: String,
+            expectedPassToken: String,
+            passToken: String,
+        ): Boolean {
+            val current = stored ?: return false
+            if (current.userId != userId || current.passToken != expectedPassToken) return false
+            stored = current.copy(passToken = passToken)
+            return true
+        }
+    }
+
+    private class FakeSilentRelogin(private val result: MiCredentials?) : SilentReloginPort {
+        var calls = 0
+        override suspend fun attempt(deviceId: String): MiCredentials? {
+            calls++
+            return result
+        }
     }
 
     private fun creds(userId: String, passToken: String) = MiCredentials(
@@ -46,12 +66,15 @@ class MiSessionManagerRefreshTest {
     fun refresh_logoutDuringPassportCall_doesNotResurrectSession() = runTest {
         val port = FakeCredentialsPort(creds("111", "pass-1"))
         lateinit var session: MiSessionManager
-        session = MiSessionManager(port) { current ->
-            // Logout lands while the passport call is in flight.
-            port.stored = null
-            session.clear()
-            current.copy(serviceToken = "token-new", passToken = "pass-2")
-        }
+        session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { current, _ ->
+                // Logout lands while the passport call is in flight.
+                port.stored = null
+                session.clear()
+                current.copy(serviceToken = "token-new", passToken = "pass-2")
+            },
+        )
         session.activate(creds("111", "pass-1"))
 
         val result = session.refreshSessionDetailed()
@@ -65,12 +88,15 @@ class MiSessionManagerRefreshTest {
     fun refresh_accountSwitchDuringPassportCall_keepsNewAccount() = runTest {
         val port = FakeCredentialsPort(creds("111", "pass-1"))
         lateinit var session: MiSessionManager
-        session = MiSessionManager(port) { current ->
-            // Another account signs in while the passport call is in flight.
-            port.stored = creds("222", "pass-other")
-            session.activate(creds("222", "pass-other"))
-            current.copy(serviceToken = "token-new", passToken = "pass-2")
-        }
+        session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { current, _ ->
+                // Another account signs in while the passport call is in flight.
+                port.stored = creds("222", "pass-other")
+                session.activate(creds("222", "pass-other"))
+                current.copy(serviceToken = "token-new", passToken = "pass-2")
+            },
+        )
         session.activate(creds("111", "pass-1"))
 
         val result = session.refreshSessionDetailed()
@@ -84,13 +110,16 @@ class MiSessionManagerRefreshTest {
     fun refresh_sessionTouchedDuringPassportCall_rejectsPublication() = runTest {
         val port = FakeCredentialsPort(creds("111", "pass-1"))
         lateinit var session: MiSessionManager
-        session = MiSessionManager(port) { current ->
-            // Logout + sign-in of the same account lands mid-refresh: the
-            // generation moved, so the stale refresh must not publish.
-            session.clear()
-            session.activate(creds("111", "pass-1"))
-            current.copy(serviceToken = "token-new", passToken = "pass-2")
-        }
+        session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { current, _ ->
+                // Logout + sign-in of the same account lands mid-refresh: the
+                // generation moved, so the stale refresh must not publish.
+                session.clear()
+                session.activate(creds("111", "pass-1"))
+                current.copy(serviceToken = "token-new", passToken = "pass-2")
+            },
+        )
         session.activate(creds("111", "pass-1"))
 
         val result = session.refreshSessionDetailed()
@@ -102,10 +131,13 @@ class MiSessionManagerRefreshTest {
     fun refresh_sameAccountActivationDuringPassportCall_succeeds() = runTest {
         val port = FakeCredentialsPort(creds("111", "pass-1"))
         lateinit var session: MiSessionManager
-        session = MiSessionManager(port) { current ->
-            session.activate(creds("111", "pass-1"))
-            current.copy(serviceToken = "token-new", passToken = "pass-2")
-        }
+        session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { current, _ ->
+                session.activate(creds("111", "pass-1"))
+                current.copy(serviceToken = "token-new", passToken = "pass-2")
+            },
+        )
         session.activate(creds("111", "pass-1"))
 
         val result = session.refreshSessionDetailed()
@@ -116,14 +148,127 @@ class MiSessionManagerRefreshTest {
     @Test
     fun refresh_noInterference_savesAndActivates() = runTest {
         val port = FakeCredentialsPort(creds("111", "pass-1"))
-        val session = MiSessionManager(port) { current ->
-            current.copy(serviceToken = "token-new", passToken = "pass-2")
-        }
+        val session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { current, _ ->
+                current.copy(serviceToken = "token-new", passToken = "pass-2")
+            },
+        )
 
         val result = session.refreshSessionDetailed()
 
         assertEquals(SessionRefreshResult.Success, result)
         assertEquals("pass-2", port.stored?.passToken)
         assertTrue(session.isActive)
+    }
+
+    @Test
+    fun rotatedPassToken_survivesLaterFailure() = runTest {
+        val port = FakeCredentialsPort(creds("111", "pass-1"))
+        val session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { _, onRotated ->
+                onRotated("pass-2")
+                throw MiAuthException("STS down", kind = MiAuthException.Kind.StsFailed)
+            },
+        )
+
+        val result = session.refreshSessionDetailed()
+
+        assertTrue(result is SessionRefreshResult.TransientFailure)
+        // The retired token is gone from the server, so the rotated one must be on disk.
+        assertEquals("pass-2", port.stored?.passToken)
+    }
+
+    @Test
+    fun rotatedPassTokenTwice_storesLatestValue() = runTest {
+        val port = FakeCredentialsPort(creds("111", "pass-1"))
+        val session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { current, onRotated ->
+                onRotated("pass-2")
+                onRotated("pass-3")
+                current.copy(serviceToken = "token-new", passToken = "pass-3")
+            },
+        )
+
+        val result = session.refreshSessionDetailed()
+
+        assertEquals(SessionRefreshResult.Success, result)
+        assertEquals("pass-3", port.stored?.passToken)
+    }
+
+    @Test
+    fun invalidPassToken_silentReloginRecovers() = runTest {
+        val port = FakeCredentialsPort(creds("111", "pass-1"))
+        val relogin = FakeSilentRelogin(creds("111", "pass-login"))
+        val session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { _, _ ->
+                throw MiAuthException("rejected", kind = MiAuthException.Kind.InvalidCredential)
+            },
+            silentRelogin = relogin,
+        )
+
+        val result = session.refreshSessionDetailed()
+
+        assertEquals(SessionRefreshResult.Success, result)
+        assertEquals(1, relogin.calls)
+        assertEquals("pass-login", port.stored?.passToken)
+        assertTrue(session.isActive)
+    }
+
+    @Test
+    fun invalidPassToken_reloginUnavailable_needsReLogin() = runTest {
+        val port = FakeCredentialsPort(creds("111", "pass-1"))
+        val relogin = FakeSilentRelogin(null)
+        val session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { _, _ ->
+                throw MiAuthException("rejected", kind = MiAuthException.Kind.InvalidCredential)
+            },
+            silentRelogin = relogin,
+        )
+
+        val result = session.refreshSessionDetailed()
+
+        assertTrue(result is SessionRefreshResult.NeedsReLogin)
+        assertEquals(1, relogin.calls)
+        assertEquals("pass-1", port.stored?.passToken)
+    }
+
+    @Test
+    fun silentRelogin_forDifferentAccount_isRejected() = runTest {
+        val port = FakeCredentialsPort(creds("111", "pass-1"))
+        val session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { _, _ ->
+                throw MiAuthException("rejected", kind = MiAuthException.Kind.InvalidCredential)
+            },
+            silentRelogin = FakeSilentRelogin(creds("222", "pass-other")),
+        )
+
+        val result = session.refreshSessionDetailed()
+
+        assertTrue(result is SessionRefreshResult.NeedsReLogin)
+        assertEquals("111", port.stored?.userId)
+    }
+
+    @Test
+    fun transientFailure_doesNotTriggerSilentRelogin() = runTest {
+        val port = FakeCredentialsPort(creds("111", "pass-1"))
+        val relogin = FakeSilentRelogin(creds("111", "pass-login"))
+        val session = MiSessionManager(
+            credentialsStore = port,
+            refreshWithPassToken = { _, _ ->
+                throw MiAuthException("STS down", kind = MiAuthException.Kind.StsFailed)
+            },
+            silentRelogin = relogin,
+        )
+
+        val result = session.refreshSessionDetailed()
+
+        assertTrue(result is SessionRefreshResult.TransientFailure)
+        assertEquals(0, relogin.calls)
     }
 }

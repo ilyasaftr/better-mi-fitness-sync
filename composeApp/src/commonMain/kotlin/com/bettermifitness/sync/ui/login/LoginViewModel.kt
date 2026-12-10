@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bettermifitness.sync.data.MiRegionDiscovery
 import com.bettermifitness.sync.data.MiSessionManager
+import com.bettermifitness.sync.data.SilentRelogin
 import com.bettermifitness.sync.data.preferences.CredentialsStore
 import com.bettermifitness.sync.i18n.L10n
 import com.mifitness.miclient.auth.LoginResult
@@ -40,6 +41,7 @@ class LoginViewModel(
     private val sessionManager: MiSessionManager,
     private val credentialsStore: CredentialsStore,
     private val regionDiscovery: MiRegionDiscovery,
+    private val silentRelogin: SilentRelogin,
 ) : ViewModel() {
 
     val uiState: StateFlow<LoginUiState>
@@ -47,6 +49,9 @@ class LoginViewModel(
 
     private var otpChallenge: LoginResult.OtpRequired? = null
     private var captchaChallenge: LoginResult.CaptchaRequired? = null
+
+    /** Password of the sign-in in progress; saved for silent re-login only once it succeeds. */
+    private var pendingPassword: String? = null
 
     /**
      * When true, Back on browser returns to OTP (user chose browser from OTP).
@@ -65,6 +70,7 @@ class LoginViewModel(
     fun signIn(password: String) {
         val email = uiState.value.email.trim()
         uiState.update { it.copy(password = password) }
+        pendingPassword = password
         if (email.isBlank() || password.isBlank()) return
 
         viewModelScope.launch {
@@ -338,6 +344,7 @@ class LoginViewModel(
         // in the captcha step. Never expect a session from the pasted URL.
         val email = uiState.value.email.trim()
         val password = uiState.value.password
+        pendingPassword = password
         val trustedDeviceId = extractDeviceId(cleaned)
 
         viewModelScope.launch {
@@ -497,6 +504,11 @@ class LoginViewModel(
             }
             return
         }
+        val email = uiState.value.email.trim()
+        pendingPassword?.takeIf { it.isNotBlank() && email.isNotBlank() }?.let {
+            silentRelogin.remember(email, it)
+        }
+        pendingPassword = null
         sessionManager.activate(effective)
         credentialsStore.saveCredentials(effective)
         // Pick the health cloud shard that actually holds the newest samples.

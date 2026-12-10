@@ -29,6 +29,16 @@ interface CredentialsPort {
     }
 
     /**
+     * Stores a rotated [passToken] the moment Xiaomi issues it, but only while the stored
+     * session is still [expectedPassToken] for [userId]. Does not count as a completed refresh.
+     */
+    suspend fun savePassTokenIfCurrent(
+        userId: String,
+        expectedPassToken: String,
+        passToken: String,
+    ): Boolean = false
+
+    /**
      * Epoch seconds of the last successful login or passport refresh, or null when unknown
      * (never signed in, or credentials stored by a build that predates this key).
      *

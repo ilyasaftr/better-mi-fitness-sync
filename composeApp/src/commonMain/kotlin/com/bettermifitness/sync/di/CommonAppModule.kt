@@ -2,8 +2,11 @@ package com.bettermifitness.sync.di
 
 import com.bettermifitness.sync.data.MiRegionDiscovery
 import com.bettermifitness.sync.data.MiSessionManager
+import com.bettermifitness.sync.data.ReloginStatePort
+import com.bettermifitness.sync.data.SilentRelogin
 import com.bettermifitness.sync.data.preferences.CredentialsPort
 import com.bettermifitness.sync.data.preferences.CredentialsStore
+import com.bettermifitness.sync.data.preferences.ReloginStateStore
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
@@ -34,10 +37,28 @@ fun commonAppModule(): Module = module {
     single<CredentialsPort> { get<CredentialsStore>() }
     single { SyncPreferences(get()) }
     single<SyncPreferencesPort> { get<SyncPreferences>() }
-    single { TokenStore(get(), get(), get()) }
+    single { ReloginStateStore(get()) }
+    single<ReloginStatePort> { get<ReloginStateStore>() }
+    single {
+        SilentRelogin(
+            secrets = get(),
+            state = get<ReloginStatePort>(),
+            login = get<MiAuth>()::loginWithoutVerification,
+        )
+    }
+    single { TokenStore(get(), get(), get(), silentRelogin = get<SilentRelogin>()) }
 
     single { MiAuth() }
-    single { MiSessionManager(credentialsStore = get(), refreshWithPassToken = get<MiAuth>()::refreshWithPassToken) }
+    single {
+        val auth = get<MiAuth>()
+        MiSessionManager(
+            credentialsStore = get(),
+            refreshWithPassToken = { credentials, onRotated ->
+                auth.refreshWithPassToken(credentials, onPassTokenRotated = onRotated)
+            },
+            silentRelogin = get<SilentRelogin>(),
+        )
+    }
     single<SyncSessionPort> { get<MiSessionManager>() }
     single { MiRegionDiscovery() }
 
@@ -67,6 +88,7 @@ fun commonAppModule(): Module = module {
             sessionManager = get(),
             credentialsStore = get(),
             regionDiscovery = get(),
+            silentRelogin = get(),
         )
     }
     viewModelOf(::HomeViewModel)
