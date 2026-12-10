@@ -108,10 +108,11 @@ class HealthRepository(
                 async { syncRestingHeartRate(from, to) }
             } else null
             // Sleep rows are fetched once and shared with HRV (derived from sleep payloads).
+            // SharedFetch caches success (and non-auth failure) but not AuthExpired, so
+            // executeWithAuthRetry's post-refresh retry performs a fresh fetch instead of
+            // re-awaiting a failed Deferred.
             val sleepRows = if ("sleep" in enabled || "hrv" in enabled) {
-                async {
-                    fetchSemaphore.withPermit { fetchSleepRows(from, to) }
-                }
+                SharedFetch { fetchSemaphore.withPermit { fetchSleepRows(from, to) } }
             } else null
             // Steps rows are fetched once and shared with distance (same minute stream).
             val stepsRows = if ("steps" in enabled || "distance" in enabled) {
@@ -222,8 +223,10 @@ class HealthRepository(
                 temperature,
                 vo2Max,
             ).forEach { it.await() }
-            sleepRows?.await()
-            stepsRows?.await()
+            // No producer awaits here: metric failures are already recorded by
+            // runMetric, and re-awaiting a failed producer would throw outside
+            // aggregation, masking partial success. supervisorScope still
+            // waits for child jobs before returning.
             overlapWorkouts?.await()
             hrRows?.await()
             hrManualRows?.await()
@@ -296,10 +299,10 @@ class HealthRepository(
     }
 
     private suspend fun syncSleep(
-        sleepRows: kotlinx.coroutines.Deferred<List<RawFitnessEntry>>,
+        sleepRows: SharedFetch<List<RawFitnessEntry>>,
     ) {
         runMetric("sleep") {
-            val sessions = MiFitnessParsers.parseSleepSessions(sleepRows.await())
+            val sessions = MiFitnessParsers.parseSleepSessions(sleepRows.get())
             if (sessions.isNotEmpty()) healthWriter.writeSleep(sessions)
             sessions.size
         }
@@ -367,10 +370,10 @@ class HealthRepository(
     }
 
     private suspend fun syncHrv(
-        sleepRows: kotlinx.coroutines.Deferred<List<RawFitnessEntry>>,
+        sleepRows: SharedFetch<List<RawFitnessEntry>>,
     ) {
         runMetric("hrv") {
-            val samples = MiFitnessParsers.parseHrvSamples(sleepRows.await())
+            val samples = MiFitnessParsers.parseHrvSamples(sleepRows.get())
             if (samples.isNotEmpty()) healthWriter.writeHrv(samples)
             samples.size
         }
@@ -844,5 +847,35 @@ class HealthRepository(
     companion object {
         /** Max concurrent Mi cloud requests during parallel sync (rate-limit safety). */
         const val MAX_CONCURRENT_FETCHES = 3
+    }
+}
+
+/**
+ * Fetch-once sharing between metrics (sleep/HRV) with auth-retry semantics.
+ *
+ * A successful result is cached and shared. A non-auth failure is cached too,
+ * so the second metric reports the same recorded failure without a duplicate
+ * request. [MiApiException.AuthExpired] is deliberately not cached: after
+ * `executeWithAuthRetry` refreshes the session, the retry must fetch again
+ * rather than observe the pre-refresh failure.
+ */
+private class SharedFetch<T>(private val fetch: suspend () -> T) {
+    private val mutex = Mutex()
+    private var cached: T? = null
+    private var failure: Exception? = null
+
+    suspend fun get(): T = mutex.withLock {
+        cached?.let { return it }
+        failure?.let { throw it }
+        try {
+            fetch().also { cached = it }
+        } catch (e: MiApiException.AuthExpired) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failure = e
+            throw e
+        }
     }
 }
