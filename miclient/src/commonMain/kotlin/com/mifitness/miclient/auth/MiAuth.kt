@@ -683,6 +683,16 @@ class MiAuth(
         val response = client.get(loginUrl) {
             header("User-Agent", userAgent)
         }
+        // A rotation handed back as a response cookie/header retires the old
+        // passToken whether or not the body then reads or parses. Persist it
+        // before touching the body, or a malformed body would leave the
+        // caller holding the retired token.
+        val oldPass = previousPassToken ?: passToken
+        val headerPass = responseCredential(response, "passToken")
+        if (headerPass != null && headerPass != oldPass) {
+            updatePassTokenCookie(cookieStorage, headerPass)
+            withContext(NonCancellable) { onPassTokenRotated(headerPass) }
+        }
         val body = PassportAuthUtils.stripJsonPrefix(response.bodyAsText())
         val obj = try {
             json.parseToJsonElement(body).jsonObject
@@ -732,15 +742,14 @@ class MiAuth(
         //
         // Resolved before any further passport call so follow-up requests never present the
         // superseded token (which would rotate it again and orphan the value we just read).
-        val oldPass = previousPassToken ?: passToken
-        var effectivePass = responseCredential(response, "passToken")
+        var effectivePass = headerPass
             ?: PassportSts.preferRotatedPassToken(
                 oldPassToken = oldPass,
                 newPassToken = obj["passToken"]?.jsonPrimitive?.content,
                 rePassTokenHeader = response.headers["re-pass-token"]
                     ?: response.headers["Re-Pass-Token"],
             )
-        if (effectivePass != oldPass) {
+        if (effectivePass != oldPass && effectivePass != headerPass) {
             updatePassTokenCookie(cookieStorage, effectivePass)
             withContext(NonCancellable) { onPassTokenRotated(effectivePass) }
         }

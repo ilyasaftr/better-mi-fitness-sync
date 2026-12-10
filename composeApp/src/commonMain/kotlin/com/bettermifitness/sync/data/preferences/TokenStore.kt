@@ -53,26 +53,48 @@ class TokenStore(
      * next sign-in is recognized as the same trusted install instead of a
      * brand-new device (no repeat OTP).
      */
-    suspend fun clear() {
+    /**
+     * @return true when the account can no longer be restored — either the
+     * removal committed, or the durable logout marker did and blocks restore
+     * until the removal is retried on the next signed-out start. False only
+     * when even the marker write failed and the stored session is still
+     * usable; callers must not report logout as complete then.
+     */
+    suspend fun clear(): Boolean {
+        try {
+            credentials.markLogoutPending()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
         // The saved sign-in password belongs to the account being signed out:
-        // remove it first, so an interrupted logout cannot commit the account
-        // removal and leave the password behind across restarts. If removal
-        // fails, the account is still signed out below and the orphaned secret
-        // is retried on the next signed-out start (restoreAuth) and replaced
-        // or removed by the next manual sign-in.
+        // remove it before the account removal commits, so an interrupted
+        // logout cannot leave the password behind across restarts. If removal
+        // fails, the orphaned secret is retried on the next signed-out start
+        // (restoreAuth) and replaced or removed by the next manual sign-in.
         try {
             silentRelogin?.forget()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Signed-out state is the durable cleanup marker; see above.
+            // Retried via the signed-out start; see above.
         }
         // One transaction: an interrupted logout can never leave the device
         // signed out but still holding the previous account's sync history.
-        dataStore.edit { prefs ->
-            with(credentials) { prefs.removeCredentials() }
-            with(sync) { prefs.removeSyncHistory() }
+        // If this write fails, the marker above keeps the retained
+        // credentials unrestorable until the retry removes them.
+        try {
+            dataStore.edit { prefs ->
+                with(credentials) { prefs.removeCredentials() }
+                with(sync) { prefs.removeSyncHistory() }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Marker blocks restoration; removal retried on signed-out start.
         }
+        return true
     }
 
     companion object {

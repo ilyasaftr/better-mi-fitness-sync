@@ -141,7 +141,9 @@ class SilentRelogin(
             if (state.isBlocked()) return null
             val now = nowEpochSeconds()
             val last = state.lastAttemptEpochSeconds()
-            if (last != null && now - last in 0 until MIN_INTERVAL.inWholeSeconds) return null
+            // A wall clock that moved behind the recorded attempt must not
+            // bypass the cooldown and allow an immediate password retry.
+            if (last != null && now - last < MIN_INTERVAL.inWholeSeconds) return null
             val saved = secrets.get(KEY_CREDENTIALS)?.let(::decode) ?: return null
             state.recordAttempt(now)
             PreparedAttempt(generation, saved.email, saved.password)

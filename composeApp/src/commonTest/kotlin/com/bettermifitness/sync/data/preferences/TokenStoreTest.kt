@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -27,9 +29,19 @@ class TokenStoreTest {
         private val state = MutableStateFlow(emptyPreferences())
         override val data: Flow<Preferences> = state
 
+        /** When set, the update after this many successful ones throws once. */
+        var failUpdateCountdown: Int? = null
+
         override suspend fun updateData(
             transform: suspend (Preferences) -> Preferences,
         ): Preferences {
+            failUpdateCountdown?.let { countdown ->
+                if (countdown == 0) {
+                    failUpdateCountdown = null
+                    throw IllegalStateException("DataStore write failed")
+                }
+                failUpdateCountdown = countdown - 1
+            }
             val mutable = mutablePreferencesOf()
             for ((key, value) in state.value.asMap()) {
                 @Suppress("UNCHECKED_CAST")
@@ -164,6 +176,69 @@ class TokenStoreTest {
 
         assertNull(store.loadCredentials())
         assertNull(store.token.first())
+    }
+
+    @Test
+    fun clear_removalWriteFailure_markerBlocksRestoreUntilRetry() = runTest {
+        val fake = FakeDataStore()
+        val store = TokenStore(fake)
+        store.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "token",
+                passToken = "pass",
+                deviceId = "device-abc",
+                region = "sg",
+                cUserId = "c-123",
+            ),
+        )
+
+        // Marker write succeeds, credential-removal write fails: logout is
+        // committed because the retained credentials cannot be restored.
+        fake.failUpdateCountdown = 1
+        assertTrue(store.clear())
+        assertNull(store.loadCredentials())
+        assertNull(store.token.first())
+        assertNull(store.miUserId.first())
+
+        // The signed-out retry finishes the removal; a new sign-in then works.
+        assertTrue(store.clear())
+        store.saveCredentials(
+            MiCredentials(
+                userId = "67890",
+                ssecurity = "ssecurity2",
+                serviceToken = "token2",
+                passToken = "pass2",
+                deviceId = "device-abc",
+                region = "de",
+                cUserId = "",
+            ),
+        )
+        assertEquals("67890", store.loadCredentials()?.userId)
+    }
+
+    @Test
+    fun clear_markerWriteFailure_reportsLogoutNotCommitted() = runTest {
+        val fake = FakeDataStore()
+        val store = TokenStore(fake)
+        store.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "token",
+                passToken = "pass",
+                deviceId = "device-abc",
+                region = "sg",
+                cUserId = "c-123",
+            ),
+        )
+
+        // Even the logout marker cannot be written: the stored session is
+        // still restorable, so logout must not be reported as complete.
+        fake.failUpdateCountdown = 0
+        assertFalse(store.clear())
+        assertNotNull(store.loadCredentials())
     }
 
     @Test

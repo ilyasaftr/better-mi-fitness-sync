@@ -236,15 +236,24 @@ class HomeViewModel(
 
     fun logout() {
         viewModelScope.launch {
+            var committed = false
             try {
-                tokenStore.clear()
+                committed = tokenStore.clear()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Local session revocation below must not depend on cleanup.
+                // Treated as not committed below.
             } finally {
+                // In-memory revocation never depends on store cleanup.
                 session.clear()
+            }
+            if (committed) {
                 loggedOutState.value = true
+            } else {
+                // Stored credentials are still restorable: stay signed in
+                // and let the user retry instead of reporting a logout
+                // that a later restore would silently undo.
+                profileErrorState.value = "Logout failed — try again"
             }
         }
     }

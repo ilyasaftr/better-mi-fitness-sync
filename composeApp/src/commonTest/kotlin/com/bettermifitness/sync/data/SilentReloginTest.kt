@@ -111,6 +111,17 @@ class SilentReloginTest {
     }
 
     @Test
+    fun clockMovesBackwards_doesNotBypassCooldown() = runTest {
+        val h = Harness(success)
+        h.relogin.remember("user@example.com", "secret")
+        h.relogin.attempt("device-abc")
+
+        h.now -= 60 * 60
+        assertNull(h.relogin.attempt("device-abc"))
+        assertEquals(1, h.loginCalls)
+    }
+
+    @Test
     fun afterSixHours_retries() = runTest {
         val h = Harness(success)
         h.relogin.remember("user@example.com", "secret")
