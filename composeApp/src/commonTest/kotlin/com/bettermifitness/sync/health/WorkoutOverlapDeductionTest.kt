@@ -128,4 +128,17 @@ class WorkoutOverlapDeductionTest {
         assertEquals(300.0, out[0].kilocalories, 1e-9)
         assertTrue(out[0].workoutAdjusted)
     }
+
+    @Test
+    fun steps_sparseQuarterHours_redistributesDeduction() {
+        val out = HealthDataNormalizer.subtractWorkoutSteps(
+            listOf(
+                StepsRecord(date = hour.toString(), steps = 100, endTime = hour + 899),
+                StepsRecord(date = (hour + 900).toString(), steps = 2_000, endTime = hour + 1_799),
+            ),
+            listOf(workout(hour, hour + 1_800, steps = 1_000)),
+        )
+        assertEquals(1_101, out.sumOf { it.steps })
+        assertTrue(out.all { it.workoutAdjusted })
+    }
 }

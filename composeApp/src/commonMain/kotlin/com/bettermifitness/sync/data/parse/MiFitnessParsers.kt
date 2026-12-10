@@ -187,7 +187,7 @@ object MiFitnessParsers {
     }
 
     /**
-     * Mi records per-minute step deltas; bucket into hourly samples to match Mi Fitness UI.
+     * Mi records per-minute step deltas; bucket into 15-minute samples.
      * Parallel phone-mirror rows are deduplicated per minute first (issue #62).
      */
     fun parseHourlySteps(entries: List<RawFitnessEntry>): List<StepsRecord> {
@@ -196,8 +196,8 @@ object MiFitnessParsers {
         val rows = dedupeMinuteRows(entries) { obj ->
             obj["steps"]?.jsonPrimitive?.int?.toDouble()
         }
-        for ((row, steps) in rows) {
-            val hourStart = (row.time / 3600L) * 3600L
+        for ((row, steps) in rows.sortedBy { it.first.time }) {
+            val hourStart = row.time - row.time.mod(900L)
             byHour[hourStart] = (byHour[hourStart] ?: 0) + steps.toInt()
             if (hourStart !in tzByHour) {
                 row.obj.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
@@ -209,6 +209,7 @@ object MiFitnessParsers {
                 StepsRecord(
                     date = hour.toString(),
                     steps = steps,
+                    endTime = hour + 899,
                     tzIn15Min = tzByHour[hour],
                 )
             }
@@ -216,7 +217,7 @@ object MiFitnessParsers {
 
     /**
      * Distance often rides on the same per-minute `steps` stream (`distance` field, meters).
-     * Bucket into hourly intervals for Health writes. Deduplicated per minute
+     * Bucket into 15-minute intervals for Health writes. Deduplicated per minute
      * across `sid` streams like steps (issue #62).
      */
     fun parseHourlyDistanceFromSteps(entries: List<RawFitnessEntry>): List<DistanceSample> {
@@ -225,8 +226,8 @@ object MiFitnessParsers {
         val rows = dedupeMinuteRows(entries) { obj ->
             obj.doubleField("distance")?.takeIf { it > 0 }
         }
-        for ((row, meters) in rows) {
-            val hourStart = (row.time / 3600L) * 3600L
+        for ((row, meters) in rows.sortedBy { it.first.time }) {
+            val hourStart = row.time - row.time.mod(900L)
             byHour[hourStart] = (byHour[hourStart] ?: 0.0) + meters
             if (hourStart !in tzByHour) {
                 row.obj.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
@@ -237,7 +238,7 @@ object MiFitnessParsers {
             .map { (hour, meters) ->
                 DistanceSample(
                     startTime = hour,
-                    endTime = hour + 3599,
+                    endTime = hour + 899,
                     meters = meters,
                     tzIn15Min = tzByHour[hour],
                 )
@@ -255,8 +256,8 @@ object MiFitnessParsers {
         val rows = dedupeMinuteRows(entries, fallbackToEntryTime = true) { obj ->
             obj.doubleField("calories")?.takeIf { it > 0 }
         }
-        for ((row, kcal) in rows) {
-            val hourStart = (row.time / 3600L) * 3600L
+        for ((row, kcal) in rows.sortedBy { it.first.time }) {
+            val hourStart = row.time - row.time.mod(900L)
             byHour[hourStart] = (byHour[hourStart] ?: 0.0) + kcal
             if (hourStart !in tzByHour) {
                 row.obj.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
@@ -267,7 +268,7 @@ object MiFitnessParsers {
             .map { (hour, kcal) ->
                 ActiveCaloriesSample(
                     startTime = hour,
-                    endTime = hour + 3599,
+                    endTime = hour + 899,
                     kilocalories = kcal,
                     tzIn15Min = tzByHour[hour],
                 )
