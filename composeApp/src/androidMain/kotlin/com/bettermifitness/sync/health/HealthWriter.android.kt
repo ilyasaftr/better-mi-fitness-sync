@@ -206,11 +206,14 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                     clientRecordId = HealthRecordIds.sleepSession(session.startTime),
                     // Monotonic in end time so fuller/later syncs overwrite stale
                     // truncated sessions (HC upsert needs a higher version).
+                    // +1_000_000: end offset now resolves at session end; the bump
+                    // guarantees existing sessions upsert once with the corrected
+                    // offset (counterVersion mix varies by less than 1_000_000).
                     clientRecordVersion = HealthRecordIds.counterVersion(
                         session.endTime,
                         session.stages.joinToString { "${it.startTime}:${it.stage}" },
                         session.tzIn15Min,
-                    ),
+                    ) + 1_000_000L,
                 ),
             )
         }

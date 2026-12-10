@@ -223,12 +223,9 @@ class HealthRepository(
                 temperature,
                 vo2Max,
             ).forEach { it.await() }
-            sleepRows?.await()
-            stepsRows?.await()
-            overlapWorkouts?.await()
-            hrRows?.await()
-            hrManualRows?.await()
-            hrManualLatest?.await()
+            // Shared fetches are consumed inside runMetric, which records their
+            // failures per metric. Re-awaiting them here would rethrow outside
+            // that handling and turn a partial success into a total failure.
         }
 
         return SyncRunResult.from(
