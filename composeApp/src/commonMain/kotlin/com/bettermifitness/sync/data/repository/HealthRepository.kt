@@ -340,7 +340,11 @@ class HealthRepository(
                 throw e
             } catch (e: MiApiException) {
                 if (e is MiApiException.AuthExpired || e.isRetryable) {
-                    if (openFailure == null) openFailure = e
+                    // AuthExpired wins over an earlier transient error so
+                    // executeWithAuthRetry can refresh the session.
+                    if (openFailure == null || e is MiApiException.AuthExpired) {
+                        openFailure = e
+                    }
                 }
                 emptyList()
             } catch (_: Exception) {
