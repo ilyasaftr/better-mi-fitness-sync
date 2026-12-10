@@ -37,7 +37,7 @@ fun commonAppModule(): Module = module {
     single { TokenStore(get(), get(), get()) }
 
     single { MiAuth() }
-    single { MiSessionManager(credentialsStore = get(), miAuth = get()) }
+    single { MiSessionManager(credentialsStore = get(), refreshWithPassToken = get<MiAuth>()::refreshWithPassToken) }
     single<SyncSessionPort> { get<MiSessionManager>() }
     single { MiRegionDiscovery() }
 

@@ -3,6 +3,7 @@ package com.bettermifitness.sync.data.repository
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.SessionRefreshResult
 import com.bettermifitness.sync.data.api.HeartRateEntry
+import com.bettermifitness.sync.data.api.MiDirectApi
 import com.bettermifitness.sync.data.api.SleepEntry
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
@@ -80,18 +81,52 @@ class HealthRepository(
 ) : HealthSyncRunner {
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
-    private val api get() = session.api
+    private var boundApi: MiDirectApi? = null
+    private var boundUserId: String? = null
+    // Resolve per access so a same-account refresh (which replaces the
+    // client) is picked up by retries; on account mismatch keep the
+    // captured client rather than falling back to the successor account.
+    private val api
+        get() = boundUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
 
     private var sawAuthFailure = false
     private var lastRefreshUserMessage: String? = null
     private var lastRefreshRetryable: Boolean = false
     private val retryableFailures = mutableListOf<Boolean>()
     private val stateMutex = Mutex()
-    private val sharedRefresh = SharedAuthRefresh { session.refreshSessionDetailed() }
+    private val sharedRefresh = SharedAuthRefresh {
+        // Never refresh a successor account on behalf of a bound run.
+        if (boundUserId != null && session.activeUserIdOrNull != boundUserId) {
+            SessionRefreshResult.NeedsReLogin("Account changed during sync")
+        } else {
+            session.refreshSessionDetailed()
+        }
+    }
     // Bound concurrent Mi requests so parallel metrics cannot trigger rate limits.
     private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCHES)
 
     override suspend fun syncAll(
+        from: String,
+        to: String,
+        enabled: Set<String>,
+        expectedUserId: String?,
+    ): SyncRunResult {
+        // Bind every fetch in this run to the captured account's client;
+        // a successor sign-in cannot redirect the producer mid-run.
+        if (expectedUserId != null) {
+            boundApi = session.apiFor(expectedUserId)
+                ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
+            boundUserId = expectedUserId
+        }
+        try {
+            return syncAllBound(from, to, enabled)
+        } finally {
+            boundApi = null
+            boundUserId = null
+        }
+    }
+
+    private suspend fun syncAllBound(
         from: String,
         to: String,
         enabled: Set<String>,

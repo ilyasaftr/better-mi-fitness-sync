@@ -13,6 +13,7 @@ interface HealthSyncRunner {
         from: String,
         to: String,
         enabled: Set<String>,
+        expectedUserId: String? = null,
     ): SyncRunResult
 
     fun resetProgress()

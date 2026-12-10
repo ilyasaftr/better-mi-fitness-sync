@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * Façade over [CredentialsStore] + [SyncPreferences] for call sites that need both
- * (logout, full clear). Prefer injecting the focused stores when possible (ISP).
+ * (logout). Prefer injecting the focused stores when possible (ISP).
  */
 class TokenStore(
     private val dataStore: DataStore<Preferences>,
@@ -41,15 +41,22 @@ class TokenStore(
     suspend fun setSyncRangeDays(days: Int) = sync.setSyncRangeDays(days)
 
     /**
-     * Logout wipe. Keeps the stable device identity so the next sign-in is
-     * recognized as the same trusted install instead of a brand-new device.
+     * Logout / account change (issue #60).
+     *
+     * Removes only account data: credentials, region, and the previous
+     * account's sync history. User settings (enabled metrics, sync range,
+     * auto-sync) belong to the phone, not the account, and survive logout
+     * and expired auth. The stable device identity also survives so the
+     * next sign-in is recognized as the same trusted install instead of a
+     * brand-new device (no repeat OTP).
      */
     suspend fun clear() {
-        // Logout wipes tokens but keeps the trusted device id, so the next
-        // sign-in presents the same install instead of a new device (no repeat OTP).
-        val deviceId = credentials.loadDeviceId()
-        dataStore.edit { it.clear() }
-        credentials.restoreDeviceId(deviceId.ifBlank { credentials.ensureDeviceId() })
+        // One transaction: an interrupted logout can never leave the device
+        // signed out but still holding the previous account's sync history.
+        dataStore.edit { prefs ->
+            with(credentials) { prefs.removeCredentials() }
+            with(sync) { prefs.removeSyncHistory() }
+        }
     }
 
     companion object {
