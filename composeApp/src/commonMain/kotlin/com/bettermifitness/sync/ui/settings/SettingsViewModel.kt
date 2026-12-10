@@ -51,6 +51,7 @@ data class SettingsUiState(
     val healthStatusDetail: String = "",
     val healthNeedsAction: Boolean = false,
     val loggedOut: Boolean = false,
+    val logoutError: String? = null,
 )
 
 class SettingsViewModel(
@@ -131,6 +132,7 @@ class SettingsViewModel(
             healthStatusDetail = health.statusDetail,
             healthNeedsAction = !health.isReady,
             loggedOut = local.loggedOut,
+            logoutError = local.logoutError,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -240,7 +242,7 @@ class SettingsViewModel(
                 // Stored credentials are still restorable: stay signed in
                 // and let the user retry instead of reporting a logout
                 // that a later restore would silently undo.
-                localState.update { it.copy(bgTestStatus = "Logout failed — try again") }
+                localState.update { it.copy(logoutError = "Logout failed — try again") }
             }
         }
     }
@@ -263,5 +265,6 @@ class SettingsViewModel(
         val bgTestStatus: String? = null,
         val bgTestRunning: Boolean = false,
         val loggedOut: Boolean = false,
+        val logoutError: String? = null,
     )
 }

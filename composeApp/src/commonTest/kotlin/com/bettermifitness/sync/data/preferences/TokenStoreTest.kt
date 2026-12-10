@@ -29,15 +29,17 @@ class TokenStoreTest {
         private val state = MutableStateFlow(emptyPreferences())
         override val data: Flow<Preferences> = state
 
-        /** When set, the update after this many successful ones throws once. */
+        /** When set, the update after this many successful ones throws. */
         var failUpdateCountdown: Int? = null
+        var failUpdateTimes: Int = 1
 
         override suspend fun updateData(
             transform: suspend (Preferences) -> Preferences,
         ): Preferences {
             failUpdateCountdown?.let { countdown ->
                 if (countdown == 0) {
-                    failUpdateCountdown = null
+                    failUpdateTimes--
+                    failUpdateCountdown = if (failUpdateTimes > 0) 0 else null
                     throw IllegalStateException("DataStore write failed")
                 }
                 failUpdateCountdown = countdown - 1
@@ -194,9 +196,11 @@ class TokenStoreTest {
             ),
         )
 
-        // Marker write succeeds, credential-removal write fails: logout is
-        // committed because the retained credentials cannot be restored.
+        // Marker write succeeds, credential-removal writes keep failing
+        // (past clear()'s retries): logout is committed because the
+        // retained credentials cannot be restored.
         fake.failUpdateCountdown = 1
+        fake.failUpdateTimes = 3
         assertTrue(store.clear())
         assertNull(store.loadCredentials())
         assertNull(store.token.first())
@@ -239,6 +243,48 @@ class TokenStoreTest {
         fake.failUpdateCountdown = 0
         assertFalse(store.clear())
         assertNotNull(store.loadCredentials())
+    }
+
+    @Test
+    fun saveCredentials_afterPendingLogout_clearsPreviousSyncHistory() = runTest {
+        val fake = FakeDataStore()
+        val store = TokenStore(fake)
+        store.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "token",
+                passToken = "pass",
+                deviceId = "device-abc",
+                region = "sg",
+                cUserId = "c-123",
+            ),
+        )
+        store.updateLastSync("2026-12-09T10:00:00")
+        store.setAutoSync(true)
+
+        // Logout marker commits but removal keeps failing.
+        fake.failUpdateCountdown = 1
+        fake.failUpdateTimes = 3
+        assertTrue(store.clear())
+
+        // Immediate sign-in as another account, no restart in between: the
+        // pending cleanup finishes atomically, history does not carry over,
+        // phone settings survive.
+        store.saveCredentials(
+            MiCredentials(
+                userId = "67890",
+                ssecurity = "ssecurity2",
+                serviceToken = "token2",
+                passToken = "pass2",
+                deviceId = "device-abc",
+                region = "de",
+                cUserId = "",
+            ),
+        )
+        assertEquals("67890", store.loadCredentials()?.userId)
+        assertNull(store.lastSyncTime.first())
+        assertEquals(true, store.autoSync.first())
     }
 
     @Test

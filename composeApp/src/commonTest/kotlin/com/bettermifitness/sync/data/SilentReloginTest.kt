@@ -111,6 +111,19 @@ class SilentReloginTest {
     }
 
     @Test
+    fun forgetDeletionFailure_attemptSendsNothing() = runTest {
+        val h = Harness(success)
+        h.relogin.remember("user@example.com", "secret")
+        h.secrets.failRemove = true
+        assertFailsWith<IllegalStateException> { h.relogin.forget() }
+
+        // The record is still readable, but logout revoked it: a refresh
+        // that loaded the account earlier must not send the password now.
+        assertNull(h.relogin.attempt("device-abc"))
+        assertEquals(0, h.loginCalls)
+    }
+
+    @Test
     fun clockMovesBackwards_doesNotBypassCooldown() = runTest {
         val h = Harness(success)
         h.relogin.remember("user@example.com", "secret")

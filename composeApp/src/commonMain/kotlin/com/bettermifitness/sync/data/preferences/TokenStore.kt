@@ -28,7 +28,8 @@ class TokenStore(
     val enabledMetrics: Flow<Set<String>> get() = sync.enabledMetrics
     val syncRangeDays: Flow<Int> get() = sync.syncRangeDays
 
-    suspend fun saveCredentials(c: MiCredentials) = credentials.saveCredentials(c)
+    suspend fun saveCredentials(c: MiCredentials) =
+        credentials.saveCredentials(c) { with(sync) { removeSyncHistory() } }
 
     suspend fun loadCredentials(): MiCredentials? = credentials.loadCredentials()
 
@@ -84,15 +85,22 @@ class TokenStore(
         // signed out but still holding the previous account's sync history.
         // If this write fails, the marker above keeps the retained
         // credentials unrestorable until the retry removes them.
-        try {
-            dataStore.edit { prefs ->
-                with(credentials) { prefs.removeCredentials() }
-                with(sync) { prefs.removeSyncHistory() }
+        var attempts = 0
+        while (true) {
+            try {
+                dataStore.edit { prefs ->
+                    with(credentials) { prefs.removeCredentials() }
+                    with(sync) { prefs.removeSyncHistory() }
+                }
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Marker blocks restoration; removal retried on signed-out
+                // start. Retry here first so the retained-credentials
+                // window stays as small as possible.
+                if (++attempts >= 3) break
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Marker blocks restoration; removal retried on signed-out start.
         }
         return true
     }

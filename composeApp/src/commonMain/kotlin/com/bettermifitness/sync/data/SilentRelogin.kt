@@ -58,6 +58,14 @@ class SilentRelogin(
     private var generation = 0L
     private var activeLogin: Deferred<MiCredentials>? = null
 
+    /**
+     * Set by forget(), cleared by the next manual sign-in's remember().
+     * Blocks attempts even when secret deletion failed and the record is
+     * still readable, so a refresh that loaded the account before logout
+     * cannot send the retained password after local revocation.
+     */
+    private var revoked = false
+
     private class SavedLogin(val email: String, val password: String)
 
     private class PreparedAttempt(
@@ -75,6 +83,7 @@ class SilentRelogin(
      */
     suspend fun remember(email: String, password: String) {
         mutex.withLock {
+            revoked = false
             generation++
             activeLogin?.cancel()
             try {
@@ -99,6 +108,7 @@ class SilentRelogin(
      */
     suspend fun forget() {
         mutex.withLock {
+            revoked = true
             generation++
             activeLogin?.cancel()
             var failure: Exception? = null
@@ -138,6 +148,7 @@ class SilentRelogin(
     override suspend fun attempt(deviceId: String): MiCredentials? {
         if (deviceId.isBlank()) return null
         val prepared = mutex.withLock {
+            if (revoked) return null
             if (state.isBlocked()) return null
             val now = nowEpochSeconds()
             val last = state.lastAttemptEpochSeconds()

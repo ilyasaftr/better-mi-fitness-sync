@@ -6,6 +6,7 @@ import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
@@ -680,150 +681,156 @@ class MiAuth(
             "https://account.xiaomi.com/pass/serviceLogin?sid=${sid.encodeURLParameter()}" +
                 "&_json=true&callback=${callback.encodeURLParameter()}" +
                 "&d=${deviceId.encodeURLParameter()}"
-        val response = client.get(loginUrl) {
+        // Streaming: client.get() buffers the body before returning, so a
+        // body-download failure would throw before the header rotation
+        // below could be persisted. execute{} hands over the response as
+        // soon as the headers arrive.
+        return client.prepareGet(loginUrl) {
             header("User-Agent", userAgent)
-        }
-        // A rotation handed back as a response cookie/header retires the old
-        // passToken whether or not the body then reads or parses. Persist it
-        // before touching the body, or a malformed body would leave the
-        // caller holding the retired token.
-        val oldPass = previousPassToken ?: passToken
-        val headerPass = responseCredential(response, "passToken")
-        if (headerPass != null && headerPass != oldPass) {
-            updatePassTokenCookie(cookieStorage, headerPass)
-            withContext(NonCancellable) { onPassTokenRotated(headerPass) }
-        }
-        val body = PassportAuthUtils.stripJsonPrefix(response.bodyAsText())
-        val obj = try {
-            json.parseToJsonElement(body).jsonObject
-        } catch (_: Exception) {
-            throw MiAuthException(
-                "Session refresh returned non-JSON from serviceLogin",
-                kind = MiAuthException.Kind.StsFailed,
-            )
-        }
-        val code = obj["code"]?.jsonPrimitive?.int ?: -1
-        if (code != 0) {
-            val desc = obj["desc"]?.jsonPrimitive?.content
-                ?: obj["description"]?.jsonPrimitive?.content
-                ?: "passToken login failed"
-            // 70016 == XMPassport.RESULT_CODE_AUTHENTICATE_FAILED / ServerErrorCode.ERROR_PASSWORD.
-            // The APK maps it to InvalidCredentialException on this path (processLoginContent),
-            // and XMPassport.refreshPassToken rejects it too — there is no automatic recovery,
-            // the passToken is dead. Only a fresh sign-in helps. Any other code (rate limit
-            // 70022, captcha 87001/81003, …) is transient: the passToken may still be fine, so
-            // report it retryable instead of sending the user to re-login.
-            val kind = PassportAuthUtils.passTokenRefreshFailureKind(code)
-            val message = if (kind == MiAuthException.Kind.InvalidCredential) {
-                "Saved Mi session was rejected by Xiaomi (code 70016) — sign in again"
-            } else {
-                PassportAuthUtils.friendlyLoginError(code, desc)
+        }.execute { response ->
+            // A rotation handed back as a response cookie/header retires the old
+            // passToken whether or not the body then reads or parses. Persist it
+            // before touching the body, or a malformed body would leave the
+            // caller holding the retired token.
+            val oldPass = previousPassToken ?: passToken
+            val headerPass = responseCredential(response, "passToken")
+            if (headerPass != null && headerPass != oldPass) {
+                updatePassTokenCookie(cookieStorage, headerPass)
+                withContext(NonCancellable) { onPassTokenRotated(headerPass) }
             }
-            throw MiAuthException(message, kind = kind, businessCode = code)
-        }
-        val securityStatus = obj["securityStatus"]?.jsonPrimitive?.int ?: 0
-        if (securityStatus != 0) {
-            val notification = obj["notificationUrl"]?.jsonPrimitive?.content
-            throw MiAuthException(
-                "Xiaomi requires re-verification to renew the session (securityStatus=$securityStatus)",
-                kind = MiAuthException.Kind.NeedsVerification,
-                notificationUrl = notification?.let { PassportAuthUtils.absUrl(it) },
-                businessCode = securityStatus,
-            )
-        }
-
-        // Passport rotates passToken on every successful passToken login and hands the new
-        // value back as a response cookie/header — NOT in the JSON body. The APK reads it via
-        // `StringContent.getHeader("passToken")` (XMPassport.parseLoginResult, non-CA branch)
-        // and persists it whenever it differs from the old one
-        // (OwnAppXiaomiAccountAuthenticator.getAuthTokenBundle → addAccountOrUpdatePassToken).
-        // Keeping the old token instead makes the session die once the server-side grace
-        // window for the superseded token closes (~days), which looks like a random logout.
-        //
-        // Resolved before any further passport call so follow-up requests never present the
-        // superseded token (which would rotate it again and orphan the value we just read).
-        var effectivePass = headerPass
-            ?: PassportSts.preferRotatedPassToken(
-                oldPassToken = oldPass,
-                newPassToken = obj["passToken"]?.jsonPrimitive?.content,
-                rePassTokenHeader = response.headers["re-pass-token"]
-                    ?: response.headers["Re-Pass-Token"],
-            )
-        if (effectivePass != oldPass && effectivePass != headerPass) {
-            updatePassTokenCookie(cookieStorage, effectivePass)
-            withContext(NonCancellable) { onPassTokenRotated(effectivePass) }
-        }
-
-        var ssecurity = obj["ssecurity"]?.jsonPrimitive?.content.orEmpty()
-        if (ssecurity.isEmpty()) {
-            val harvested = harvestSsecurity(client, userId, effectivePass, deviceId, sid)
-            ssecurity = harvested.ssecurity
-            harvested.rotatedPassToken?.takeIf { it != effectivePass }?.let {
-                effectivePass = it
-                updatePassTokenCookie(cookieStorage, it)
-                withContext(NonCancellable) { onPassTokenRotated(it) }
-            }
-        }
-        if (ssecurity.isEmpty()) {
-            throw MiAuthException(
-                "Session refresh missing ssecurity",
-                kind = MiAuthException.Kind.StsFailed,
-            )
-        }
-
-        val location = obj["location"]?.jsonPrimitive?.content
-        val nonce = obj["nonce"]?.let { el ->
-            try {
-                el.jsonPrimitive.long.toString()
+            val body = PassportAuthUtils.stripJsonPrefix(response.bodyAsText())
+            val obj = try {
+                json.parseToJsonElement(body).jsonObject
             } catch (_: Exception) {
-                el.jsonPrimitive.content
+                throw MiAuthException(
+                    "Session refresh returned non-JSON from serviceLogin",
+                    kind = MiAuthException.Kind.StsFailed,
+                )
             }
-        }.orEmpty()
+            val code = obj["code"]?.jsonPrimitive?.int ?: -1
+            if (code != 0) {
+                val desc = obj["desc"]?.jsonPrimitive?.content
+                    ?: obj["description"]?.jsonPrimitive?.content
+                    ?: "passToken login failed"
+                // 70016 == XMPassport.RESULT_CODE_AUTHENTICATE_FAILED / ServerErrorCode.ERROR_PASSWORD.
+                // The APK maps it to InvalidCredentialException on this path (processLoginContent),
+                // and XMPassport.refreshPassToken rejects it too — there is no automatic recovery,
+                // the passToken is dead. Only a fresh sign-in helps. Any other code (rate limit
+                // 70022, captcha 87001/81003, …) is transient: the passToken may still be fine, so
+                // report it retryable instead of sending the user to re-login.
+                val kind = PassportAuthUtils.passTokenRefreshFailureKind(code)
+                val message = if (kind == MiAuthException.Kind.InvalidCredential) {
+                    "Saved Mi session was rejected by Xiaomi (code 70016) — sign in again"
+                } else {
+                    PassportAuthUtils.friendlyLoginError(code, desc)
+                }
+                throw MiAuthException(message, kind = kind, businessCode = code)
+            }
+            val securityStatus = obj["securityStatus"]?.jsonPrimitive?.int ?: 0
+            if (securityStatus != 0) {
+                val notification = obj["notificationUrl"]?.jsonPrimitive?.content
+                throw MiAuthException(
+                    "Xiaomi requires re-verification to renew the session (securityStatus=$securityStatus)",
+                    kind = MiAuthException.Kind.NeedsVerification,
+                    notificationUrl = notification?.let { PassportAuthUtils.absUrl(it) },
+                    businessCode = securityStatus,
+                )
+            }
 
-        val uid = PassportAuthUtils.jsonUserId(obj)
-            .ifEmpty { responseCredential(response, "userId").orEmpty() }
-            .ifEmpty { userId }
-        val cUserId = responseCredential(response, "cUserId")
-            ?: obj["cUserId"]?.jsonPrimitive?.content
-            ?: obj["encryptedUserId"]?.jsonPrimitive?.content
-            ?: previousCUserId
+            // Passport rotates passToken on every successful passToken login and hands the new
+            // value back as a response cookie/header — NOT in the JSON body. The APK reads it via
+            // `StringContent.getHeader("passToken")` (XMPassport.parseLoginResult, non-CA branch)
+            // and persists it whenever it differs from the old one
+            // (OwnAppXiaomiAccountAuthenticator.getAuthTokenBundle → addAccountOrUpdatePassToken).
+            // Keeping the old token instead makes the session die once the server-side grace
+            // window for the superseded token closes (~days), which looks like a random logout.
+            //
+            // Resolved before any further passport call so follow-up requests never present the
+            // superseded token (which would rotate it again and orphan the value we just read).
+            var effectivePass = headerPass
+                ?: PassportSts.preferRotatedPassToken(
+                    oldPassToken = oldPass,
+                    newPassToken = obj["passToken"]?.jsonPrimitive?.content,
+                    rePassTokenHeader = response.headers["re-pass-token"]
+                        ?: response.headers["Re-Pass-Token"],
+                )
+            if (effectivePass != oldPass && effectivePass != headerPass) {
+                updatePassTokenCookie(cookieStorage, effectivePass)
+                withContext(NonCancellable) { onPassTokenRotated(effectivePass) }
+            }
 
-        val serviceToken: String
-        val region: String
-        if (!location.isNullOrEmpty()) {
-            val pair = exchangeStsLocation(
-                client = client,
-                location = PassportAuthUtils.absUrl(location),
-                ssecurity = ssecurity,
-                nonce = nonce,
-                sid = sid,
-            )
-            serviceToken = pair.first
-            region = pair.second
-        } else {
-            serviceToken = cookieStorage.get(Url("https://sts-hlth.io.mi.com/"))
-                .firstOrNull { it.name == "serviceToken" }?.value
-                ?: cookieStorage.get(Url("https://account.xiaomi.com/"))
+            var ssecurity = obj["ssecurity"]?.jsonPrimitive?.content.orEmpty()
+            if (ssecurity.isEmpty()) {
+                val harvested = harvestSsecurity(
+                    client, userId, effectivePass, deviceId, sid, onPassTokenRotated,
+                )
+                ssecurity = harvested.ssecurity
+                harvested.rotatedPassToken?.takeIf { it != effectivePass }?.let {
+                    effectivePass = it
+                    updatePassTokenCookie(cookieStorage, it)
+                }
+            }
+            if (ssecurity.isEmpty()) {
+                throw MiAuthException(
+                    "Session refresh missing ssecurity",
+                    kind = MiAuthException.Kind.StsFailed,
+                )
+            }
+
+            val location = obj["location"]?.jsonPrimitive?.content
+            val nonce = obj["nonce"]?.let { el ->
+                try {
+                    el.jsonPrimitive.long.toString()
+                } catch (_: Exception) {
+                    el.jsonPrimitive.content
+                }
+            }.orEmpty()
+
+            val uid = PassportAuthUtils.jsonUserId(obj)
+                .ifEmpty { responseCredential(response, "userId").orEmpty() }
+                .ifEmpty { userId }
+            val cUserId = responseCredential(response, "cUserId")
+                ?: obj["cUserId"]?.jsonPrimitive?.content
+                ?: obj["encryptedUserId"]?.jsonPrimitive?.content
+                ?: previousCUserId
+
+            val serviceToken: String
+            val region: String
+            if (!location.isNullOrEmpty()) {
+                val pair = exchangeStsLocation(
+                    client = client,
+                    location = PassportAuthUtils.absUrl(location),
+                    ssecurity = ssecurity,
+                    nonce = nonce,
+                    sid = sid,
+                )
+                serviceToken = pair.first
+                region = pair.second
+            } else {
+                serviceToken = cookieStorage.get(Url("https://sts-hlth.io.mi.com/"))
                     .firstOrNull { it.name == "serviceToken" }?.value
-                ?: ""
-            region = ""
-        }
-        if (serviceToken.isEmpty()) {
-            throw MiAuthException(
-                "Session refresh did not yield a serviceToken",
-                kind = MiAuthException.Kind.StsFailed,
+                    ?: cookieStorage.get(Url("https://account.xiaomi.com/"))
+                        .firstOrNull { it.name == "serviceToken" }?.value
+                    ?: ""
+                region = ""
+            }
+            if (serviceToken.isEmpty()) {
+                throw MiAuthException(
+                    "Session refresh did not yield a serviceToken",
+                    kind = MiAuthException.Kind.StsFailed,
+                )
+            }
+
+            MiCredentials(
+                userId = uid,
+                ssecurity = ssecurity,
+                serviceToken = serviceToken,
+                passToken = effectivePass,
+                deviceId = deviceId,
+                region = PassportAuthUtils.resolveRegion(region),
+                cUserId = cUserId,
             )
         }
-
-        return MiCredentials(
-            userId = uid,
-            ssecurity = ssecurity,
-            serviceToken = serviceToken,
-            passToken = effectivePass,
-            deviceId = deviceId,
-            region = PassportAuthUtils.resolveRegion(region),
-            cUserId = cUserId,
-        )
     }
 
     private suspend fun fetchMetaLoginData(
@@ -1123,26 +1130,33 @@ class MiAuth(
         passToken: String,
         deviceId: String,
         sid: String,
+        onPassTokenRotated: suspend (String) -> Unit = {},
     ): SsecurityHarvest {
         val url = "https://account.xiaomi.com/pass/serviceLogin" +
             "?sid=${sid.encodeURLParameter()}&_json=true&d=${deviceId.encodeURLParameter()}"
-        val response = client.get(url) {
+        // Streaming, like the main refresh leg: persist a header rotation
+        // before the body download can fail and lose it.
+        return client.prepareGet(url) {
             header("User-Agent", userAgent)
             header("Cookie", "userId=$userId; passToken=$passToken; deviceId=$deviceId")
+        }.execute { response ->
+            val rotated = responseCredential(response, "passToken")
+            if (rotated != null && rotated != passToken) {
+                withContext(NonCancellable) { onPassTokenRotated(rotated) }
+            }
+            val pragma = response.headers["Extension-Pragma"] ?: response.headers["extension-pragma"]
+            if (pragma != null) {
+                val ssec = PassportAuthUtils.parseJsonField(pragma, "ssecurity")
+                if (ssec.isNotEmpty()) return@execute SsecurityHarvest(ssec, rotated)
+            }
+            SsecurityHarvest(
+                PassportAuthUtils.parseJsonField(
+                    PassportAuthUtils.stripJsonPrefix(response.bodyAsText()),
+                    "ssecurity",
+                ),
+                rotated,
+            )
         }
-        val rotated = responseCredential(response, "passToken")
-        val pragma = response.headers["Extension-Pragma"] ?: response.headers["extension-pragma"]
-        if (pragma != null) {
-            val ssec = PassportAuthUtils.parseJsonField(pragma, "ssecurity")
-            if (ssec.isNotEmpty()) return SsecurityHarvest(ssec, rotated)
-        }
-        return SsecurityHarvest(
-            PassportAuthUtils.parseJsonField(
-                PassportAuthUtils.stripJsonPrefix(response.bodyAsText()),
-                "ssecurity",
-            ),
-            rotated,
-        )
     }
 
     companion object {

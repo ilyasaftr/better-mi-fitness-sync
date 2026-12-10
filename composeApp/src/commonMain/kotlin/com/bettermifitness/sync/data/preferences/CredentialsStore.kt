@@ -41,10 +41,26 @@ class CredentialsStore(
     val regionLatestEpoch: Flow<String?> =
         dataStore.data.map { it[REGION_LATEST_EPOCH_KEY] }
 
-    override suspend fun saveCredentials(credentials: MiCredentials) {
-        // A fresh manual sign-in supersedes any pending logout, atomically
-        // with the credentials it commits.
+    override suspend fun saveCredentials(credentials: MiCredentials) =
+        saveCredentials(credentials) {}
+
+    /**
+     * A fresh manual sign-in supersedes any pending logout. If one is
+     * pending, its cleanup (previous account data + [onPendingLogoutCleanup],
+     * i.e. sync history) finishes in the same edit, before the new
+     * credentials land and the marker clears — the new account never
+     * inherits the previous account's history. Phone settings and the
+     * trusted device ID are preserved.
+     */
+    suspend fun saveCredentials(
+        credentials: MiCredentials,
+        onPendingLogoutCleanup: MutablePreferences.() -> Unit,
+    ) {
         dataStore.edit {
+            if (it[LOGOUT_PENDING_KEY] == true) {
+                it.removeCredentials()
+                it.onPendingLogoutCleanup()
+            }
             it.writeCredentials(credentials)
             it.remove(LOGOUT_PENDING_KEY)
         }
