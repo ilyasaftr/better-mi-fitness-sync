@@ -17,6 +17,10 @@ actual object AutoSyncPlatform {
         AutoSyncBridge.invokeCancel()
     }
 
+    actual fun cancelManualSync() {
+        // No tile/shortcut manual-sync queue on iOS.
+    }
+
     actual fun backgroundRefreshStatusLabel(): String {
         return AutoSyncBridge.invokeStatus()
     }

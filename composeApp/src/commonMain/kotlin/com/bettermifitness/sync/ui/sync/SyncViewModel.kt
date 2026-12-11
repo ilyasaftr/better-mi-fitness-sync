@@ -28,6 +28,8 @@ data class SyncUiState(
     /** Non-fatal banner after a run (success / partial). */
     val outcomeMessage: String? = null,
     val outcomeIsWarning: Boolean = false,
+    /** Increments per completed run so repeated identical results still report. */
+    val outcomeSequence: Long = 0,
     val healthServiceName: String = "",
     val rangeDays: Int = 7,
     /** Empty until prefs load — rows render only once. */
@@ -71,6 +73,7 @@ class SyncViewModel(
             permissionError = local.permissionError,
             outcomeMessage = local.outcomeMessage,
             outcomeIsWarning = local.outcomeIsWarning,
+            outcomeSequence = local.outcomeSequence,
             healthServiceName = local.healthServiceName,
             rangeDays = snap.syncRangeDays,
             enabledMetrics = snap.enabledMetrics,
@@ -90,6 +93,82 @@ class SyncViewModel(
     init {
         viewModelScope.launch {
             checkHealthReadiness()
+        }
+        // Report runs started elsewhere (Home's Sync now navigates here)
+        // the same as runs started on this screen.
+        viewModelScope.launch {
+            syncCoordinator.completedOutcomes.collect { completed ->
+                if (completed.recordAsBackground &&
+                    completed.outcome is SyncOutcome.Skipped
+                ) {
+                    return@collect
+                }
+                applyOutcome(completed.outcome)
+                // An external run may have recovered (or lost) the health
+                // provider; refresh so Sync now is not stuck disabled.
+                checkHealthReadiness()
+            }
+        }
+    }
+
+    private fun applyOutcome(outcome: SyncOutcome) {
+        if (outcome !is SyncOutcome.AlreadyRunning) {
+            local.update { it.copy(outcomeSequence = it.outcomeSequence + 1) }
+        }
+        when (outcome) {
+            SyncOutcome.AlreadyRunning -> Unit
+            is SyncOutcome.Failed ->
+                local.update {
+                    it.copy(
+                        permissionError = outcome.message ?: L10n.text(L10n.syncFailed),
+                        outcomeMessage = null,
+                        outcomeIsWarning = false,
+                    )
+                }
+            SyncOutcome.HealthUnavailable ->
+                local.update {
+                    it.copy(
+                        healthAvailable = false,
+                        permissionError = L10n.textFmt(
+                            L10n.syncHealthUnavailable,
+                            it.healthServiceName,
+                        ),
+                        outcomeMessage = null,
+                        outcomeIsWarning = false,
+                    )
+                }
+            SyncOutcome.NotLoggedIn ->
+                local.update {
+                    it.copy(
+                        permissionError = L10n.text(L10n.syncNotLoggedIn),
+                        outcomeMessage = null,
+                        outcomeIsWarning = false,
+                    )
+                }
+            SyncOutcome.Skipped ->
+                local.update {
+                    it.copy(
+                        outcomeMessage = L10n.text(L10n.syncNothingToSync),
+                        outcomeIsWarning = false,
+                        permissionError = null,
+                    )
+                }
+            SyncOutcome.Success ->
+                local.update {
+                    it.copy(
+                        outcomeMessage = L10n.text(L10n.syncAllMetricsSynced),
+                        outcomeIsWarning = false,
+                        permissionError = null,
+                    )
+                }
+            is SyncOutcome.PartialSuccess ->
+                local.update {
+                    it.copy(
+                        outcomeMessage = outcome.summary,
+                        outcomeIsWarning = true,
+                        permissionError = null,
+                    )
+                }
         }
     }
 
@@ -178,51 +257,12 @@ class SyncViewModel(
             )
         }
         try {
-            when (
-                val outcome = syncCoordinator.run(
-                    requestHealthPermissions = true,
-                    resetProgress = true,
-                    userInitiated = true,
-                )
-            ) {
-                SyncOutcome.AlreadyRunning -> {
-                    // Another caller owns the run; UI already shows isSyncing via coordinator.
-                }
-                is SyncOutcome.Failed ->
-                    local.update {
-                        it.copy(
-                            permissionError = outcome.message ?: L10n.text(L10n.syncFailed),
-                            outcomeMessage = null,
-                        )
-                    }
-                SyncOutcome.HealthUnavailable ->
-                    local.update {
-                        it.copy(
-                            healthAvailable = false,
-                            permissionError = L10n.textFmt(L10n.syncHealthUnavailable, it.healthServiceName),
-                        )
-                    }
-                SyncOutcome.NotLoggedIn ->
-                    local.update { it.copy(permissionError = L10n.text(L10n.syncNotLoggedIn)) }
-                SyncOutcome.Skipped ->
-                    local.update {
-                        it.copy(outcomeMessage = L10n.text(L10n.syncNothingToSync))
-                    }
-                SyncOutcome.Success ->
-                    local.update {
-                        it.copy(
-                            outcomeMessage = L10n.text(L10n.syncAllMetricsSynced),
-                            outcomeIsWarning = false,
-                        )
-                    }
-                is SyncOutcome.PartialSuccess ->
-                    local.update {
-                        it.copy(
-                            outcomeMessage = outcome.summary,
-                            outcomeIsWarning = true,
-                        )
-                    }
-            }
+            // Result lands via completedOutcomes (also covers Home-started runs).
+            syncCoordinator.run(
+                requestHealthPermissions = true,
+                resetProgress = true,
+                userInitiated = true,
+            )
         } finally {
             // Refresh Health Connect / HealthKit readiness after a permission prompt.
             try {
@@ -252,6 +292,7 @@ class SyncViewModel(
         val permissionError: String? = null,
         val outcomeMessage: String? = null,
         val outcomeIsWarning: Boolean = false,
+        val outcomeSequence: Long = 0,
         val healthServiceName: String = "",
         val readinessChecked: Boolean = false,
     )

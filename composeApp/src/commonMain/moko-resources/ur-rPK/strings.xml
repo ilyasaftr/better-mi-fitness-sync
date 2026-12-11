@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">آخری بیک گراؤنڈ سنک</string>
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App Intent یا Shortcuts کو دستی بیک گراؤنڈ رن کے لیے استعمال کریں۔</string>
     <string name="settings_log_out">لاگ آؤٹ</string>
+    <string name="settings_log_out_confirm">سنک کرنے کے لیے آپ کو دوبارہ سائن ان کرنا ہوگا۔ سنک شدہ صحت کا ڈیٹا اپنی جگہ رہے گا۔</string>
+    <string name="common_cancel">منسوخ کریں</string>
+    <string name="settings_section_appearance">ظاہری شکل</string>
+    <string name="settings_dynamic_color">متحرک رنگ</string>
+    <string name="settings_dynamic_color_detail">اپنے وال پیپر کے رنگ استعمال کریں (Android 12+)</string>
+    <string name="settings_language">ایپ کی زبان</string>
+    <string name="settings_language_detail">اس ایپ کے لیے زبان منتخب کریں</string>
     <string name="settings_version">ورژن</string>
     <string name="settings_credit">کریڈٹ</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

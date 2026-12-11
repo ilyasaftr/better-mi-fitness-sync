@@ -18,6 +18,9 @@ expect object AutoSyncPlatform {
     /** Cancel any pending opportunistic background refresh. */
     fun cancelBackgroundRefresh()
 
+    /** Cancel queued user-initiated sync work (Android tile/shortcut). Logout hook. */
+    fun cancelManualSync()
+
     /**
      * Human-readable Background App Refresh status for Settings.
      * Empty string when the platform has no equivalent (Android).

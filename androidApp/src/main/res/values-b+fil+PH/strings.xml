@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">I-sync ngayon</string>
+    <string name="sync_now_shortcut_long">I-sync ngayon ang Mi Fitness data</string>
+    <string name="sync_now_tile">I-sync ngayon</string>
+    <string name="sync_now_tile_syncing">Nagsi-sync…</string>
+</resources>

@@ -188,6 +188,13 @@
     <string name="settings_last_background_sync">Sinkron latar terakhir</string>
     <string name="settings_shortcuts_help">Gunakan App Intent “Sync Better Mi Fitness” atau Shortcuts untuk sinkron manual di latar.</string>
     <string name="settings_log_out">Keluar</string>
+    <string name="settings_log_out_confirm">Kamu harus masuk lagi untuk sinkron. Data kesehatan yang sudah tersinkron tetap ada.</string>
+    <string name="common_cancel">Batal</string>
+    <string name="settings_section_appearance">Tampilan</string>
+    <string name="settings_dynamic_color">Warna dinamis</string>
+    <string name="settings_dynamic_color_detail">Gunakan warna dari wallpaper kamu (Android 12+)</string>
+    <string name="settings_language">Bahasa aplikasi</string>
+    <string name="settings_language_detail">Pilih bahasa untuk aplikasi ini</string>
     <string name="settings_version">Versi</string>
     <string name="settings_credit">Kredit</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

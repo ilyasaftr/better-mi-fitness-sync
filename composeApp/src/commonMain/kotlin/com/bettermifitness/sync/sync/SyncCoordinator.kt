@@ -12,7 +12,9 @@ import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthStore
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -57,6 +59,15 @@ class SyncCoordinator(
         field = MutableStateFlow(null)
 
     /**
+     * Every finished run, whoever started it (Home, Sync, background).
+     * Screens collect this for transient feedback so a run started on one
+     * screen still reports on the screen the user is looking at, and a
+     * background result is never confused with the previous foreground one.
+     */
+    val completedOutcomes: SharedFlow<CompletedSync>
+        field = MutableSharedFlow(extraBufferCapacity = 16)
+
+    /**
      * @param rangeDaysOverride when > 0, overrides user range (e.g. BG 1-day refresh)
      * @param requireAutoSync when true, no-ops unless auto-sync is enabled
      * @param requestHealthPermissions when true, may show permission UI (foreground)
@@ -72,8 +83,14 @@ class SyncCoordinator(
         resetProgress: Boolean = false,
         userInitiated: Boolean = true,
         expectedUserId: String? = null,
+        waitForLock: Boolean = false,
     ): SyncOutcome {
-        if (!runMutex.tryLock()) {
+        // Tile/shortcut work waits its turn: dropping it as AlreadyRunning
+        // would silently lose the tap when a 1-day background run (or a
+        // stale-account retry) happens to hold the lock.
+        if (waitForLock) {
+            runMutex.lock()
+        } else if (!runMutex.tryLock()) {
             return SyncOutcome.AlreadyRunning
         }
         isRunning.value = true
@@ -91,6 +108,7 @@ class SyncCoordinator(
             if (outcome !is SyncOutcome.AlreadyRunning) {
                 recordOutcome(outcome, recordAsBackground)
                 lastOutcome.value = outcome
+                completedOutcomes.tryEmit(CompletedSync(outcome, recordAsBackground))
             }
             return outcome
         } finally {
@@ -283,3 +301,9 @@ sealed class SyncOutcome {
         const val STATUS_ALREADY_RUNNING = "already_running"
     }
 }
+
+/** A finished sync run and whether it was recorded as a background run. */
+data class CompletedSync(
+    val outcome: SyncOutcome,
+    val recordAsBackground: Boolean,
+)

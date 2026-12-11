@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">Última sincronização em segundo plano</string>
     <string name="settings_shortcuts_help">Use o App Intent "Sync Better Mi Fitness" ou Shortcuts para execuções manuais em segundo plano.</string>
     <string name="settings_log_out">Sair</string>
+    <string name="settings_log_out_confirm">Você precisará entrar novamente para sincronizar. Seus dados de saúde sincronizados permanecerão.</string>
+    <string name="common_cancel">Cancelar</string>
+    <string name="settings_section_appearance">Aparência</string>
+    <string name="settings_dynamic_color">Cor dinâmica</string>
+    <string name="settings_dynamic_color_detail">Usar cores do seu papel de parede (Android 12+)</string>
+    <string name="settings_language">Idioma do app</string>
+    <string name="settings_language_detail">Escolha um idioma para este app</string>
     <string name="settings_version">Versão</string>
     <string name="settings_credit">Crédito</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

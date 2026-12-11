@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">अंतिम बैकग्राउंड सिंक</string>
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App Intent या Shortcuts का उपयोग मैन्युअल बैकग्राउंड रन के लिए करें।</string>
     <string name="settings_log_out">लॉग आउट</string>
+    <string name="settings_log_out_confirm">सिंक करने के लिए आपको फिर से साइन इन करना होगा। सिंक किया गया स्वास्थ्य डेटा वैसा ही रहेगा।</string>
+    <string name="common_cancel">रद्द करें</string>
+    <string name="settings_section_appearance">दिखावट</string>
+    <string name="settings_dynamic_color">डायनामिक रंग</string>
+    <string name="settings_dynamic_color_detail">अपने वॉलपेपर के रंगों का उपयोग करें (Android 12+)</string>
+    <string name="settings_language">ऐप की भाषा</string>
+    <string name="settings_language_detail">इस ऐप के लिए भाषा चुनें</string>
     <string name="settings_version">संस्करण</string>
     <string name="settings_credit">श्रेय</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

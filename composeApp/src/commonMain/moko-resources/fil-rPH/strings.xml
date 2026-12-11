@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">Huling background sync</string>
     <string name="settings_shortcuts_help">Gamitin ang "Sync Better Mi Fitness" App Intent o Shortcuts para sa manual na background run.</string>
     <string name="settings_log_out">Mag-log out</string>
+    <string name="settings_log_out_confirm">Kailangan mong mag-sign in ulit para mag-sync. Mananatili ang na-sync mong health data.</string>
+    <string name="common_cancel">Kanselahin</string>
+    <string name="settings_section_appearance">Hitsura</string>
+    <string name="settings_dynamic_color">Dynamic na kulay</string>
+    <string name="settings_dynamic_color_detail">Gamitin ang mga kulay mula sa wallpaper mo (Android 12+)</string>
+    <string name="settings_language">Wika ng app</string>
+    <string name="settings_language_detail">Pumili ng wika para sa app na ito</string>
     <string name="settings_version">Bersyon</string>
     <string name="settings_credit">Kredito</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

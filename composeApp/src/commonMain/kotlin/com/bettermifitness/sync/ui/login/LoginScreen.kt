@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -52,10 +53,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -79,14 +84,44 @@ import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
 import kotlinx.coroutines.launch
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.koin.mp.KoinPlatform
 
 @Composable
 fun LoginScreen(onLoginSuccess: () -> Unit) {
-    val viewModel = remember {
+    // Retained in the activity ViewModelStore so rotation keeps the login
+    // step and its OTP/captcha challenge instead of restarting at
+    // credentials. (Process death still loses the challenge; see below.)
+    val viewModel: LoginViewModel = viewModel {
         KoinPlatform.getKoin().get<LoginViewModel>()
     }
     val state by viewModel.uiState.collectAsState()
+
+    // Email survives rotation/process death via saved state. The ViewModel is
+    // factory-created, so without this a rotation wipes the field. Password
+    // and the browser callback URL are deliberately never saved.
+    var savedEmail by rememberSaveable { mutableStateOf(state.email) }
+    LaunchedEffect(Unit) {
+        if (savedEmail.isNotBlank() && state.email.isBlank()) {
+            viewModel.onEmailChange(savedEmail)
+        }
+    }
+    LaunchedEffect(state.email) {
+        if (state.email.isNotBlank()) savedEmail = state.email
+    }
+    // Remember that a challenge was in progress. After process death the
+    // challenge itself is gone, so surface that instead of a silent reset.
+    var savedStep by rememberSaveable { mutableStateOf(LoginStep.Credentials.name) }
+    LaunchedEffect(Unit) {
+        if (savedStep != LoginStep.Credentials.name &&
+            state.step == LoginStep.Credentials
+        ) {
+            viewModel.onChallengeLost()
+        }
+    }
+    LaunchedEffect(state.step) {
+        savedStep = state.step.name
+    }
 
     // Leave login before clearing the flag so Back cannot land on OTP/browser again.
     LaunchedEffect(state.loginSucceeded) {
@@ -98,9 +133,12 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
 
     when (state.step) {
         LoginStep.Credentials -> CredentialsStep(
-            email = state.email,
+            email = savedEmail.ifBlank { state.email },
             password = state.password,
-            onEmailChange = viewModel::onEmailChange,
+            onEmailChange = { value ->
+                savedEmail = value
+                viewModel.onEmailChange(value)
+            },
             onPasswordChange = viewModel::onPasswordChange,
             isLoading = state.isLoading,
             errorMessage = state.errorMessage,
@@ -273,13 +311,15 @@ private fun OtpStep(
     onTrouble: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val codeState = remember { TextFieldState() }
+    val codeState = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
     val code = codeState.text.toString()
     val focusRequester = remember { FocusRequester() }
 
     val currentIsLoading by rememberUpdatedState(isLoading)
+    // Survives rotation with the restored code, so a code that already
+    // failed verification is not auto-submitted again after rotating.
+    var submittedCode by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(codeState) {
-        var submittedCode: String? = null
         snapshotFlow { codeState.text.toString() }.collect { raw ->
             val digits = raw.filter { it.isDigit() }.take(OTP_LENGTH)
             if (digits != raw) {
@@ -460,9 +500,17 @@ private fun OtpStep(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = onResend, enabled = !isLoading) { Text(L10n.string(L10n.loginResend)) }
+                TextButton(
+                    onClick = onResend,
+                    enabled = !isLoading,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(L10n.string(L10n.loginResend)) }
             }
-            TextButton(onClick = onTrouble, enabled = !isLoading) {
+            TextButton(
+                onClick = onTrouble,
+                enabled = !isLoading,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(L10n.string(L10n.loginBrowserTrouble), textAlign = TextAlign.Center)
             }
 
@@ -487,7 +535,7 @@ private fun CaptchaStep(
     onRefresh: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var code by remember { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
     val busy = isLoading || imageLoading
 
     Scaffold(
@@ -558,7 +606,11 @@ private fun CaptchaStep(
             }
 
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onRefresh, enabled = !busy) {
+            TextButton(
+                onClick = onRefresh,
+                enabled = !busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(L10n.string(L10n.loginCaptchaRefresh))
             }
 
@@ -978,7 +1030,9 @@ private fun ErrorBanner(message: String?) {
     if (message == null) return
     Spacer(Modifier.height(14.dp))
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
         ),

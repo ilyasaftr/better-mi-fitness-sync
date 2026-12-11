@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">Son arka plan senkronizasyonu</string>
     <string name="settings_shortcuts_help">Manuel arka plan çalıştırmaları için "Sync Better Mi Fitness" App Intent\'ini veya Shortcuts\'u kullanın.</string>
     <string name="settings_log_out">Çıkış yap</string>
+    <string name="settings_log_out_confirm">Senkronize etmek için tekrar giriş yapmanız gerekecek. Senkronize edilen sağlık verileriniz yerinde kalacak.</string>
+    <string name="common_cancel">İptal</string>
+    <string name="settings_section_appearance">Görünüm</string>
+    <string name="settings_dynamic_color">Dinamik renk</string>
+    <string name="settings_dynamic_color_detail">Duvar kağıdınızdaki renkleri kullanın (Android 12+)</string>
+    <string name="settings_language">Uygulama dili</string>
+    <string name="settings_language_detail">Bu uygulama için bir dil seçin</string>
     <string name="settings_version">Sürüm</string>
     <string name="settings_credit">Kredi</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

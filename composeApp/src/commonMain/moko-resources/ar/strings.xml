@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">آخر مزامنة في الخلفية</string>
     <string name="settings_shortcuts_help">استخدم App Intent "Sync Better Mi Fitness" أو Shortcuts لتشغيل المزامنة في الخلفية يدوياً.</string>
     <string name="settings_log_out">تسجيل الخروج</string>
+    <string name="settings_log_out_confirm">ستحتاج إلى تسجيل الدخول مرة أخرى للمزامنة. ستبقى بياناتك الصحية التي تمت مزامنتها كما هي.</string>
+    <string name="common_cancel">إلغاء</string>
+    <string name="settings_section_appearance">المظهر</string>
+    <string name="settings_dynamic_color">الألوان الديناميكية</string>
+    <string name="settings_dynamic_color_detail">استخدم الألوان من خلفية الشاشة (Android 12+)</string>
+    <string name="settings_language">لغة التطبيق</string>
+    <string name="settings_language_detail">اختر لغة لهذا التطبيق</string>
     <string name="settings_version">الإصدار</string>
     <string name="settings_credit">الإسهام</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

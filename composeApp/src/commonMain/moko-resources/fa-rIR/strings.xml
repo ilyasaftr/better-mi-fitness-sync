@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">آخرین همگام‌سازی پس‌زمینه</string>
     <string name="settings_shortcuts_help">از "Sync Better Mi Fitness" App Intent یا Shortcuts برای اجرای دستی پس‌زمینه استفاده کنید.</string>
     <string name="settings_log_out">خروج</string>
+    <string name="settings_log_out_confirm">برای همگام‌سازی باید دوباره وارد شوید. داده‌های سلامت همگام‌سازی‌شده سر جای خود می‌مانند.</string>
+    <string name="common_cancel">لغو</string>
+    <string name="settings_section_appearance">ظاهر</string>
+    <string name="settings_dynamic_color">رنگ پویا</string>
+    <string name="settings_dynamic_color_detail">استفاده از رنگ‌های تصویر زمینه (Android 12+)</string>
+    <string name="settings_language">زبان برنامه</string>
+    <string name="settings_language_detail">زبانی برای این برنامه انتخاب کنید</string>
     <string name="settings_version">نسخه</string>
     <string name="settings_credit">اعتبار</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

@@ -223,6 +223,13 @@ object L10n {
     val settingsLastBackgroundSync get() = MR.strings.settings_last_background_sync
     val settingsShortcutsHelp get() = MR.strings.settings_shortcuts_help
     val settingsLogOut get() = MR.strings.settings_log_out
+    val settingsLogOutConfirm get() = MR.strings.settings_log_out_confirm
+    val commonCancel get() = MR.strings.common_cancel
+    val settingsSectionAppearance get() = MR.strings.settings_section_appearance
+    val settingsDynamicColor get() = MR.strings.settings_dynamic_color
+    val settingsDynamicColorDetail get() = MR.strings.settings_dynamic_color_detail
+    val settingsLanguage get() = MR.strings.settings_language
+    val settingsLanguageDetail get() = MR.strings.settings_language_detail
     val settingsVersion get() = MR.strings.settings_version
     val settingsCredit get() = MR.strings.settings_credit
     val settingsCreditName get() = MR.strings.settings_credit_name

@@ -25,6 +25,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -33,14 +35,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.sync.SyncOutcome
+import kotlinx.coroutines.launch
 import com.bettermifitness.sync.theme.BrandColors
 import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
@@ -75,6 +90,48 @@ fun HomeScreen(
         viewModel.refreshHealthReadiness()
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    // Failures stay inline until a later run succeeds; only success is transient.
+    var failureMessage by remember { mutableStateOf<String?>(null) }
+    // Transient feedback for a sync that finishes while Home is visible,
+    // using that run's own outcome (a background failure must not announce
+    // the previous foreground success). Persistent status stays in Activity.
+    LaunchedEffect(viewModel) {
+        viewModel.completedOutcomes.collect { completed ->
+            val outcome = completed.outcome
+            // Background no-ops (auto-sync off, nothing enabled) stay silent.
+            if (completed.recordAsBackground && outcome is SyncOutcome.Skipped) {
+                return@collect
+            }
+            val message = when (outcome) {
+                SyncOutcome.Success -> L10n.text(L10n.syncAllMetricsSynced)
+                SyncOutcome.Skipped -> L10n.text(L10n.syncNothingToSync)
+                is SyncOutcome.PartialSuccess -> outcome.summary
+                is SyncOutcome.Failed -> outcome.message ?: L10n.text(L10n.syncFailed)
+                SyncOutcome.NotLoggedIn -> L10n.text(L10n.syncNotLoggedIn)
+                SyncOutcome.HealthUnavailable ->
+                    L10n.textFmt(L10n.syncHealthUnavailable, state.healthServiceName)
+                SyncOutcome.AlreadyRunning -> return@collect
+            }
+            val failed = outcome is SyncOutcome.Failed ||
+                outcome is SyncOutcome.NotLoggedIn ||
+                outcome is SyncOutcome.HealthUnavailable
+            haptics.performHapticFeedback(
+                if (failed) HapticFeedbackType.LongPress else HapticFeedbackType.Confirm,
+            )
+            // Don't suspend the collector on the snackbar: completions
+            // arriving meanwhile must still be received.
+            if (failed) {
+                failureMessage = message
+            } else {
+                failureMessage = null
+                snackbarScope.launch { snackbarHostState.showSnackbar(message) }
+            }
+        }
+    }
+
     val healthName = state.healthServiceName.ifBlank { L10n.string(L10n.healthFallback) }
     val fullName = state.profile?.result?.name?.trim()?.takeIf { it.isNotEmpty() }
     val titleName = fullName ?: L10n.string(L10n.homeAccount)
@@ -91,6 +148,7 @@ fun HomeScreen(
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { },
@@ -150,6 +208,15 @@ fun HomeScreen(
 
             blockingBanner(state, healthName)?.let { banner ->
                 BlockingBannerCard(banner)
+            }
+            failureMessage?.let { message ->
+                BlockingBannerCard(
+                    Banner(
+                        title = L10n.text(L10n.syncFailed),
+                        detail = message,
+                        error = true,
+                    ),
+                )
             }
 
             SetupSection(
@@ -250,7 +317,9 @@ private fun BlockingBannerCard(banner: Banner) {
         MaterialTheme.colorScheme.tertiary
     }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(14.dp),
         color = accent.copy(alpha = 0.12f),
     ) {
@@ -360,8 +429,12 @@ private fun SetupRow(
     showChevron: Boolean,
     onClick: (() -> Unit)?,
 ) {
+    val rowState = trailing ?: detail
     val rowModifier = Modifier
         .fillMaxWidth()
+        .semantics(mergeDescendants = true) {
+            if (rowState != null) stateDescription = rowState
+        }
         .then(
             if (onClick != null) {
                 Modifier.clickable(onClick = onClick)
@@ -390,7 +463,7 @@ private fun SetupRow(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (detail != null) {
@@ -406,7 +479,8 @@ private fun SetupRow(
                 trailing,
                 style = MaterialTheme.typography.bodyMedium,
                 color = trailingColor,
-                maxLines = 1,
+                maxLines = 2,
+                textAlign = TextAlign.End,
             )
         }
         if (showChevron) {
@@ -480,21 +554,24 @@ private fun FootnoteRow(title: String, value: String, valueColor: Color) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics(mergeDescendants = true) { stateDescription = value }
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             title,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,
             color = valueColor,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
         )
     }
 }

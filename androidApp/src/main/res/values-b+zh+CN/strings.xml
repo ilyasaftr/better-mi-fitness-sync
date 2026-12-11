@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">立即同步</string>
+    <string name="sync_now_shortcut_long">立即同步 Mi Fitness 数据</string>
+    <string name="sync_now_tile">立即同步</string>
+    <string name="sync_now_tile_syncing">同步中…</string>
+</resources>

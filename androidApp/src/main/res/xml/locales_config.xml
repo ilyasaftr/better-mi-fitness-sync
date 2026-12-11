@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per-app language (Android 13+): mirrors moko-resources locales. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="ar" />
+    <locale android:name="bn-BD" />
+    <locale android:name="de" />
+    <locale android:name="es" />
+    <locale android:name="fa-IR" />
+    <locale android:name="fil-PH" />
+    <locale android:name="fr" />
+    <locale android:name="hi-IN" />
+    <locale android:name="hu" />
+    <locale android:name="id" />
+    <locale android:name="it" />
+    <locale android:name="ja" />
+    <locale android:name="ko" />
+    <locale android:name="ms-MY" />
+    <locale android:name="pt-BR" />
+    <locale android:name="ru" />
+    <locale android:name="th" />
+    <locale android:name="tr" />
+    <locale android:name="ur-PK" />
+    <locale android:name="vi" />
+    <locale android:name="zh-CN" />
+    <locale android:name="zh-TW" />
+</locale-config>

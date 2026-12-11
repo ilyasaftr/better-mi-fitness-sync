@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">最終バックグラウンド同期</string>
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App IntentまたはShortcutsを使って手動バックグラウンド実行ができます。</string>
     <string name="settings_log_out">ログアウト</string>
+    <string name="settings_log_out_confirm">同期するには再度サインインが必要です。同期済みのヘルスケアデータはそのまま残ります。</string>
+    <string name="common_cancel">キャンセル</string>
+    <string name="settings_section_appearance">外観</string>
+    <string name="settings_dynamic_color">ダイナミックカラー</string>
+    <string name="settings_dynamic_color_detail">壁紙の色を使用（Android 12 以降）</string>
+    <string name="settings_language">アプリの言語</string>
+    <string name="settings_language_detail">このアプリの言語を選択</string>
     <string name="settings_version">バージョン</string>
     <string name="settings_credit">クレジット</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

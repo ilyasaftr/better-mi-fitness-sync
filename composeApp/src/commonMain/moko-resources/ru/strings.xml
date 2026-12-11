@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">Последняя фоновая синхронизация</string>
     <string name="settings_shortcuts_help">Используйте App Intent «Sync Better Mi Fitness» или Быстрые команды для ручного фонового запуска.</string>
     <string name="settings_log_out">Выйти</string>
+    <string name="settings_log_out_confirm">Для синхронизации потребуется войти снова. Синхронизированные данные о здоровье останутся на месте.</string>
+    <string name="common_cancel">Отмена</string>
+    <string name="settings_section_appearance">Внешний вид</string>
+    <string name="settings_dynamic_color">Динамический цвет</string>
+    <string name="settings_dynamic_color_detail">Использовать цвета из обоев (Android 12+)</string>
+    <string name="settings_language">Язык приложения</string>
+    <string name="settings_language_detail">Выберите язык для этого приложения</string>
     <string name="settings_version">Версия</string>
     <string name="settings_credit">Авторство</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

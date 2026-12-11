@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">এখনই সিংক করুন</string>
+    <string name="sync_now_shortcut_long">এখনই Mi Fitness ডেটা সিংক করুন</string>
+    <string name="sync_now_tile">এখনই সিংক করুন</string>
+    <string name="sync_now_tile_syncing">সিংক হচ্ছে…</string>
+</resources>

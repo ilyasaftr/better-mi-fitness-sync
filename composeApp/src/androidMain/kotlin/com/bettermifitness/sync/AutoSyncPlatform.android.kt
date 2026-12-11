@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.sync.ManualSyncWork
 import com.bettermifitness.sync.sync.MiSyncWorker
 import java.util.concurrent.TimeUnit
 
@@ -72,6 +73,11 @@ actual object AutoSyncPlatform {
         // Only the data-sync work is cancelled: the session-refresh keepalive uses a
         // separate unique name and intentionally survives so logins outlive the toggle.
         WorkManager.getInstance(appContext).cancelUniqueWork(MiSyncWorker.UNIQUE_WORK_NAME)
+    }
+
+    actual fun cancelManualSync() {
+        if (!::appContext.isInitialized) return
+        ManualSyncWork.cancelAll(appContext)
     }
 
     actual fun backgroundRefreshStatusLabel(): String {

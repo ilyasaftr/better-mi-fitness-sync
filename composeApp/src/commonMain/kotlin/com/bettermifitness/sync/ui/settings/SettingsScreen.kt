@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -35,15 +36,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.platform.appVersionLabel
+import com.bettermifitness.sync.platform.openPerAppLanguageSettings
+import com.bettermifitness.sync.platform.supportsDynamicColor
+import com.bettermifitness.sync.platform.supportsPerAppLanguage
 import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.SyncMetric
@@ -144,6 +155,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                     }
                 }
             }
+            AppearanceCard(
+                dynamicColor = state.dynamicColor,
+                onDynamicColorChange = viewModel::setDynamicColor,
+            )
             StatusCard(state)
 
             if (state.showShortcutsHelp) {
@@ -178,20 +193,101 @@ private fun StatusRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics(mergeDescendants = true) { stateDescription = value }
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
         )
+    }
+}
+
+@Composable
+private fun AppearanceCard(
+    dynamicColor: Boolean,
+    onDynamicColorChange: (Boolean) -> Unit,
+) {
+    val showDynamicColor = remember { supportsDynamicColor() }
+    val showLanguage = remember { supportsPerAppLanguage() }
+    if (!showDynamicColor && !showLanguage) return
+    SettingsGroup(title = L10n.string(L10n.settingsSectionAppearance)) {
+        if (showDynamicColor) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        L10n.string(L10n.settingsDynamicColor),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        L10n.string(L10n.settingsDynamicColorDetail),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = dynamicColor,
+                    onCheckedChange = onDynamicColorChange,
+                    modifier = Modifier.semantics {
+                        contentDescription = L10n.text(L10n.settingsDynamicColor)
+                    },
+                )
+            }
+        }
+        if (showDynamicColor && showLanguage) {
+            HorizontalDivider(
+                Modifier.padding(start = 14.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+        }
+        if (showLanguage) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable { openPerAppLanguageSettings() }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        L10n.string(L10n.settingsLanguage),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        L10n.string(L10n.settingsLanguageDetail),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AppIcon(
+                    AppIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }
 
@@ -235,6 +331,7 @@ private fun HowFarBackCard(rangeDays: Int, onRangeSelected: (Int) -> Unit) {
                 SegmentedButton(
                     selected = rangeDays == days,
                     onClick = { onRangeSelected(days) },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     shape = SegmentedButtonDefaults.itemShape(
                         index = index,
                         count = options.size,
@@ -243,7 +340,7 @@ private fun HowFarBackCard(rangeDays: Int, onRangeSelected: (Int) -> Unit) {
                         Text(
                             label,
                             style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
+                            maxLines = 2,
                         )
                     },
                 )
@@ -320,11 +417,38 @@ private fun ShortcutsHelpCard() {
 
 @Composable
 private fun AccountCard(onLogout: () -> Unit, logoutError: String? = null) {
+    var showLogoutConfirm by rememberSaveable { mutableStateOf(false) }
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = { Text(L10n.string(L10n.settingsLogOut)) },
+            text = { Text(L10n.string(L10n.settingsLogOutConfirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLogoutConfirm = false
+                        onLogout()
+                    },
+                ) {
+                    Text(
+                        L10n.string(L10n.settingsLogOut),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirm = false }) {
+                    Text(L10n.string(L10n.commonCancel))
+                }
+            },
+        )
+    }
     SettingsGroup(title = L10n.string(L10n.settingsSectionAccount)) {
         TextButton(
-            onClick = onLogout,
+            onClick = { showLogoutConfirm = true },
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 4.dp, vertical = 4.dp),
         ) {
             AppIcon(
@@ -364,6 +488,7 @@ private fun AboutCard() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clickable { uriHandler.openUri(CREDIT_URL) }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

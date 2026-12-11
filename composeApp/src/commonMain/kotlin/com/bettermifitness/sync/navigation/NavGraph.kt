@@ -35,6 +35,11 @@ private object Routes {
     const val SYNC = "sync"
 }
 
+/** Flipped once auth bootstrap resolves; Android splash waits on it. */
+object AuthBootstrapGate {
+    var ready: Boolean by mutableStateOf(false)
+}
+
 // Login is not in NavHost, so Back from Home cannot pop to Login.
 // Only logout sets LoggedOut.
 private enum class AuthBootstrap {
@@ -53,6 +58,10 @@ fun NavGraph() {
         mutableStateOf(
             if (sessionManager.isActive) AuthBootstrap.LoggedIn else AuthBootstrap.Loading,
         )
+    }
+
+    LaunchedEffect(auth) {
+        if (auth != AuthBootstrap.Loading) AuthBootstrapGate.ready = true
     }
 
     // Cold start: load saved credentials once.
