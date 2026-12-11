@@ -104,6 +104,9 @@ class SyncViewModel(
                     return@collect
                 }
                 applyOutcome(completed.outcome)
+                // An external run may have recovered (or lost) the health
+                // provider; refresh so Sync now is not stuck disabled.
+                checkHealthReadiness()
             }
         }
     }

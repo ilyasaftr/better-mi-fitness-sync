@@ -35,7 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +93,8 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    // Failures stay inline until a later run succeeds; only success is transient.
+    var failureMessage by remember { mutableStateOf<String?>(null) }
     // Transient feedback for a sync that finishes while Home is visible,
     // using that run's own outcome (a background failure must not announce
     // the previous foreground success). Persistent status stays in Activity.
@@ -119,7 +123,12 @@ fun HomeScreen(
             )
             // Don't suspend the collector on the snackbar: completions
             // arriving meanwhile must still be received.
-            snackbarScope.launch { snackbarHostState.showSnackbar(message) }
+            if (failed) {
+                failureMessage = message
+            } else {
+                failureMessage = null
+                snackbarScope.launch { snackbarHostState.showSnackbar(message) }
+            }
         }
     }
 
@@ -199,6 +208,15 @@ fun HomeScreen(
 
             blockingBanner(state, healthName)?.let { banner ->
                 BlockingBannerCard(banner)
+            }
+            failureMessage?.let { message ->
+                BlockingBannerCard(
+                    Banner(
+                        title = L10n.text(L10n.syncFailed),
+                        detail = message,
+                        error = true,
+                    ),
+                )
             }
 
             SetupSection(
