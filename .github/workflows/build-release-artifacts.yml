@@ -254,20 +254,17 @@ jobs:
           mkdir -p dist
           APK=$(find androidApp/build/outputs/apk -name "*.apk" | head -1)
           test -n "$APK"
-          # Stable name for releases/latest/download/BetterMiFitnessSync.apk
+          # Stable name for releases/latest/download/BetterMiFitnessSync.apk.
+          # Artifact zip holds only this one file; the publish job makes the
+          # versioned copy for the GitHub Release.
           cp "$APK" "dist/BetterMiFitnessSync.apk"
-          if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
-            cp "$APK" "dist/BetterMiFitnessSync-${{ steps.version.outputs.version_name }}.apk"
-          else
-            cp "$APK" "dist/BetterMiFitnessSync-${{ github.run_number }}-${{ github.sha }}.apk"
-          fi
           ls -lh dist/
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
           name: BetterMiFitnessSync-android-apk
-          path: dist/*.apk
+          path: dist/BetterMiFitnessSync.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -469,20 +466,16 @@ jobs:
           mkdir -p Payload dist
           rm -rf Payload/*
           cp -R "$APP" Payload/
+          # Artifact zip holds only this one file; the publish job makes the
+          # versioned copy for the GitHub Release.
           zip -qry "dist/BetterMiFitnessSync.ipa" Payload
-          if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
-            NAME="BetterMiFitnessSync-${{ steps.version.outputs.version_name }}.ipa"
-          else
-            NAME="BetterMiFitnessSync-${{ github.run_number }}-${{ github.sha }}.ipa"
-          fi
-          cp "dist/BetterMiFitnessSync.ipa" "dist/${NAME}"
           ls -lh dist/
 
       - name: Upload IPA
         uses: actions/upload-artifact@v6
         with:
           name: BetterMiFitnessSync-ios-ipa
-          path: dist/*.ipa
+          path: dist/BetterMiFitnessSync.ipa
           if-no-files-found: error
           retention-days: 30
 
@@ -514,6 +507,7 @@ jobs:
           set -euo pipefail
           source scripts/resolve-version.sh
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
           echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Download APK
@@ -527,6 +521,21 @@ jobs:
         with:
           name: BetterMiFitnessSync-ios-ipa
           path: dist
+
+      # Artifacts carry only the stable-named file; releases also get a
+      # second copy of each. Semver tags get the versioned name, other
+      # v* tags keep the run-number-and-commit name they had before.
+      - name: Stage versioned release assets
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
+            SUFFIX="${{ steps.version.outputs.version_name }}"
+          else
+            SUFFIX="${{ github.run_number }}-${{ github.sha }}"
+          fi
+          cp "dist/BetterMiFitnessSync.apk" "dist/BetterMiFitnessSync-${SUFFIX}.apk"
+          cp "dist/BetterMiFitnessSync.ipa" "dist/BetterMiFitnessSync-${SUFFIX}.ipa"
+          ls -lh dist/
 
       - name: Changelog since previous tag
         id: notes
