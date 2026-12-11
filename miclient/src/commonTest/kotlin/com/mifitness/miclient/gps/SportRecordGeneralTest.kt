@@ -165,6 +165,45 @@ class SportRecordGeneralTest {
         )
     }
 
+
+    @Test
+    fun calorieTicksSurviveWhenNoUsableHeartRate() {
+        // Yoga sample with a filtered-out BPM still carries its calorie tick into the fallback result.
+        val data = header(12, 3, byteArrayOf(0xC0.toByte(), 0)) + segment(listOf(byteArrayOf(0, 1)), start)
+        val series = SportRecordBinary.parseSeries(data, start)
+        assertEquals(timed(start to 1.0), series.calorieTicks)
+    }
+
+    @Test
+    fun unusableStartTimesAreRejectedWithoutAHint() {
+        val data = header(12, 1, byteArrayOf(0xC0.toByte())) +
+            segment(listOf(byteArrayOf(100, 0), byteArrayOf(101, 0)), segmentStart = 0)
+        val zeroed = data.copyOf().also { for (i in 0 until 4) it[i] = 0 }
+        assertNull(SportRecordBinary.parseSecondSamples(zeroed))
+        assertEquals(
+            timed(start to 100.0, start + 1 to 101.0),
+            SportRecordBinary.parseSecondSamples(zeroed, sessionStartHint = start)?.heartRate,
+        )
+    }
+
+    @Test
+    fun zeroCountHeartRateSegmentDoesNotSatisfyTheRequirement() {
+        // Calorie-only bike leg followed by an HR-enabled run leg with no samples stores no HR.
+        val bike = byteArrayOf(1, 2, 0xF0.toByte(), 0xFF.toByte()) + segment(
+            listOf(byteArrayOf(0x10, 0, 0)),
+            start + 1800,
+            pauseInitialLen = 4,
+            itSummaryLen = 5,
+        )
+        val emptyRun = byteArrayOf(2, 2, 0xFF.toByte(), 0xFF.toByte(), 0xF0.toByte()) + segment(
+            emptyList(),
+            start + 3600,
+            pauseInitialLen = 4,
+            itSummaryLen = 1,
+        )
+        assertNull(SportRecordBinary.parseSecondSamples(header(17, 2, ByteArray(0)) + bike + emptyRun))
+    }
+
     @Test
     fun triathlonTransitionLegFallsBack() {
         val transition = byteArrayOf(3, 1, 0xC0.toByte()) + segment(listOf(byteArrayOf(90, 0)), start)

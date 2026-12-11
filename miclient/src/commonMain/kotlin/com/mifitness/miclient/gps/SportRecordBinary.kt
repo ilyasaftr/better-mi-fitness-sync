@@ -37,7 +37,8 @@ object SportRecordBinary {
         if (data.size < 16) return Series()
         // Exact layout parse first: per-second heart rate for any workout type. Outdoor types also
         // keep the heuristic pace/cadence/speed/elevation extraction below.
-        parseSecondSamples(data)?.takeIf { it.heartRate.isNotEmpty() }?.let { exact ->
+        val exact = parseSecondSamples(data, sessionStartHint)
+        exact?.takeIf { it.heartRate.isNotEmpty() }?.let { exact ->
             val proto = data[6].toInt() and 0xFF
             if (proto !in OUTDOOR_PROTOS) {
                 return Series(heartRate = exact.heartRate, calorieTicks = exact.calorieTicks)
@@ -68,11 +69,12 @@ object SportRecordBinary {
 
         // Prefer structured outdoor-step style segment parse
         val structured = parseOutdoorStyleSegments(body, sessionStartHint)
+        val calorieTicks = exact?.calorieTicks ?: emptyList()
         if (structured.heartRate.size >= 10 || structured.paceSecPerKm.isNotEmpty()) {
-            return structured
+            return structured.copy(calorieTicks = calorieTicks)
         }
         // Fallback: 1 Hz HR bytes after a start time
-        return Series(heartRate = scanHrBytes(body, sessionStartHint))
+        return Series(heartRate = scanHrBytes(body, sessionStartHint), calorieTicks = calorieTicks)
     }
 
     /**
@@ -311,11 +313,14 @@ object SportRecordBinary {
      * back to the generic parsing. The indoor layout was checked on 17 real workouts: average, max and
      * min heart rate and the calorie ticks equal the cloud summary.
      */
-    fun parseSecondSamples(data: ByteArray): SecondSamples? {
+    fun parseSecondSamples(data: ByteArray, sessionStartHint: Long = 0L): SecondSamples? {
         if (data.size < 8) return null
         val version = data[5].toInt() and 0xFF
         val proto = data[6].toInt() and 0xFF
-        val collector = SampleCollector(fileStart = u32(data, 0))
+        val headerStart = u32(data, 0)
+        val collector = SampleCollector(
+            fileStart = if (headerStart > 1_000_000_000L) headerStart else sessionStartHint,
+        )
         val consumed = if (proto == 17) {
             parseTriathlon(data, version, collector)
         } else {
@@ -399,14 +404,14 @@ object SportRecordBinary {
             val segmentStart = u32(data, off + pauseInitialLen + 4)
             val start = when {
                 segmentStart > 1_000_000_000L -> segmentStart
-                !collector.seenSegment -> collector.fileStart
+                !collector.seenSegment && collector.fileStart > 1_000_000_000L -> collector.fileStart
                 else -> return null
             }
             if (start < collector.previousEnd) return null
             val samplesOff = off + segmentHeader
             val samplesLen = count * layout.stride
             if (samplesLen > data.size - samplesOff) return null
-            if (layout.heartRateOffset >= 0) collector.sawHeartRate = true
+            if (layout.heartRateOffset >= 0 && count > 0) collector.sawHeartRate = true
             collectSamples(data, samplesOff, count.toInt(), start, layout, collector)
             collector.previousEnd = start + count
             collector.totalCount += count
