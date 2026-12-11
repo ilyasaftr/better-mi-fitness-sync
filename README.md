@@ -25,7 +25,7 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
 
 1. Download the IPA above.
 2. Re-sign and install on your iPhone. You need a certificate with **HealthKit** enabled, since Apple Health sync is the core feature of the app. A free Apple ID cannot use HealthKit.
-   - **Paid Apple Developer account:** sign the IPA with your own certificate (e.g. [Sideloadly](https://sideloadly.io/) or Xcode) and enable HealthKit for the app ID.
+   - **Paid Apple Developer account:** enable HealthKit for the app ID in the Apple Developer portal, then sign and install the IPA with your own certificate using [AltStore](https://altstore.io/), [SideStore](https://sidestore.io/), or Xcode. Signing lasts one year.
    - **No developer account:** get a certificate from [RustSign](https://rustsign.com/), starting from £4.56 one-time for one year. Their certificates include HealthKit. Setup is on the phone, no computer needed:
      1. Buy a plan on [rustsign.com](https://rustsign.com/) and join their Discord.
      2. Open a ticket, paste your receipt number, and enter your UDID. Their bot delivers your certificate in the ticket.
