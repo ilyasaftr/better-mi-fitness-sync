@@ -34,19 +34,17 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
      5. Enable Developer Mode if iOS asks (Settings > Privacy & Security > Developer Mode). This is a one-time setting.
 3. Allow **Health** access, sign in with your Mi account, then sync.
 
-## What it does
+## Features
 
-- Signs in to your Mi Fitness account
-- Syncs steps, heart rate, sleep, SpO₂, weight, workouts (including GPS routes when available), and other metrics
-- Writes data to Health Connect or Apple Health
-- Optional auto-sync on a schedule
-- Keeps login and health data on your device only
+- **Metrics:** steps, distance, calories, heart rate (including resting heart rate and HRV), sleep with stages, SpO₂, weight, and workouts with GPS routes when available
+- **Destinations:** Health Connect on Android, Apple Health on iOS
+- **Auto-sync:** optional scheduled sync in the background; the sync range is configurable for manual sync
+- **Languages:** 23 languages, follows your phone's language
 
 ## Privacy
 
-- Your Mi login stays on the phone.
-- Health data goes from Mi Fitness → your phone’s health app.
-- Everything stays on your phone.
+- Your Mi account password is stored only on your phone, in encrypted storage. Your Mi session tokens are stored only on your phone, in the app's data store, without app-level encryption. They are never sent anywhere except to Mi Fitness itself to fetch your data.
+- Health data moves in one direction: from Mi Fitness to your phone's health app. It is not uploaded to any other server, and there is no analytics or tracking in the app.
 
 ## Sponsors
 
