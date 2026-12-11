@@ -10,7 +10,7 @@ class SportRecordIndoorTest {
 
     private fun u32(v: Long) = byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte())
 
-    /** A strength-training record as Smart Band 10 writes it: header + (hr, kcal tick, 0, 0) per second. */
+    /** A strength-training record as Smart Band 10 writes it: header + (hr, kcal tick, SpO2, stress) per second. */
     private fun record(bpm: List<Int>, count: Long = bpm.size.toLong()): ByteArray {
         val header = u32(start) + byteArrayOf(4, 3, 8, 0, 0xFF.toByte(), 0xBB.toByte()) + u32(count) + u32(start) +
             byteArrayOf(0x7F)
@@ -40,6 +40,18 @@ class SportRecordIndoorTest {
     @Test
     fun withoutTheMarkerItIsNotThisLayout() {
         val data = record(listOf(100, 101, 102)).also { it[9] = 0 }
+        assertNull(SportRecordBinary.parseIndoorSecondSamples(data))
+    }
+
+    @Test
+    fun anotherProtoIsNotThisLayout() {
+        val data = record(listOf(100, 101, 102)).also { it[6] = 11 }
+        assertNull(SportRecordBinary.parseIndoorSecondSamples(data))
+    }
+
+    @Test
+    fun anotherVersionIsNotThisLayout() {
+        val data = record(listOf(100, 101, 102)).also { it[5] = 4 }
         assertNull(SportRecordBinary.parseIndoorSecondSamples(data))
     }
 

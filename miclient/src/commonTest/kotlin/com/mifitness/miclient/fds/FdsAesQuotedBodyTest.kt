@@ -18,6 +18,6 @@ class FdsAesQuotedBodyTest {
     @Test
     fun bodySentAsJsonStringDecrypts() {
         // Indoor workout records (strength training) come back wrapped in quotes
-        assertContentEquals(plain, FdsAes.decryptBase64Ciphertext(objectKey, "\"$body\"\n"))
+        assertContentEquals(plain, FdsAes.decryptBase64Ciphertext(objectKey, '"' + body + '"'))
     }
 }

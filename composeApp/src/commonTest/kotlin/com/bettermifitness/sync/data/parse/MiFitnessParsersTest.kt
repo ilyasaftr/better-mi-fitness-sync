@@ -336,6 +336,40 @@ class MiFitnessParsersTest {
     }
 
     @Test
+    fun parseWorkout_indoorUsesRecordSidAsDeviceId() {
+        val w = MiFitnessParsers.parseWorkout(
+            SportRecordEntry(
+                key = "strength_training",
+                time = 1_794_838_080L,
+                value = """
+                    {"start_time":1794838080,"end_time":1794840000,"duration":1920,"calories":150,
+                     "avg_hrm":110,"version":3,"proto_type":8,"timezone":28,"time":1794838080}
+                """.trimIndent(),
+                sid = "2100177391",
+            ),
+        )
+        assertNotNull(w)
+        assertEquals("2100177391", w.gpsDeviceSid)
+    }
+
+    @Test
+    fun parseWorkout_phoneMirrorSidIsNotADeviceId() {
+        val w = MiFitnessParsers.parseWorkout(
+            SportRecordEntry(
+                key = "strength_training",
+                time = 1_794_838_080L,
+                value = """
+                    {"start_time":1794838080,"end_time":1794840000,"duration":1920,"calories":150,
+                     "avg_hrm":110,"version":3,"proto_type":8,"timezone":28,"time":1794838080}
+                """.trimIndent(),
+                sid = "hlth.gen_127924928775997",
+            ),
+        )
+        assertNotNull(w)
+        assertEquals(null, w.gpsDeviceSid)
+    }
+
+    @Test
     fun parseSleepSession_buildsSessionWithStages() {
         val entry = RawFitnessEntry(
             key = "sleep",

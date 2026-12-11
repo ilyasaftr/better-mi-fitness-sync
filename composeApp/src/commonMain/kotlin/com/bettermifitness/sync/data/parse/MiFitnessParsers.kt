@@ -400,9 +400,10 @@ object MiFitnessParsers {
             val version = payload["version"]?.jsonPrimitive?.intOrNull ?: 0
             val protoType = payload["proto_type"]?.jsonPrimitive?.intOrNull
                 ?: payload["sport_type"]?.jsonPrimitive?.intOrNull
-            // Outdoor workouts name their device in the value JSON; indoor ones only on the record row
+            // Outdoor workouts name their device in the value JSON; indoor ones only on the record row.
+            // The phone-mirror stream is not a device, so its sid must not be used to fetch FDS files.
             val did = payload["did"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-                ?: entry.sid?.takeIf { it.isNotBlank() }
+                ?: entry.sid?.takeIf { it.isNotBlank() && !it.startsWith(PHONE_SID_PREFIX) }
             val tz = payload.miTimezoneOrNull()
             val gpsTime = payload["time"]?.jsonPrimitive?.longOrNull ?: startTs
             // FDS files exist when report version > 0 (Mi FitnessFDSDataGetter).

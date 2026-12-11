@@ -2,6 +2,7 @@ package com.bettermifitness.sync.health
 
 import com.bettermifitness.sync.i18n.L10n
 import android.content.Context
+import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
@@ -53,6 +54,7 @@ import kotlin.math.roundToLong
 
 actual class HealthWriter(private val context: Context) : HealthStore {
     private val client by lazy { HealthConnectClient.getOrCreate(context) }
+
 
     /**
      * Write permissions for types this HC install supports.
@@ -355,18 +357,25 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         val clean = HealthDataNormalizer.normalizeWorkouts(sessions)
         if (clean.isEmpty()) return
         val factory = AndroidWorkoutRecordFactory()
-        val batch = clean.flatMap { factory.buildRecords(it) }
         // Record versions are content hashes, so a richer re-sync (e.g. per-second HR found later) can carry a
         // LOWER version than what Health Connect holds, and Health Connect then silently keeps the old record.
-        // Workouts are few: drop the previous copies by client id first, so the current content always lands.
-        batch.groupBy { it::class }.forEach { (type, records) ->
-            records.mapNotNull { it.metadata.clientRecordId }.chunked(100).forEach { ids ->
-                runCatching { client.deleteRecords(type, emptyList(), ids) }
+        // Workouts are few: drop the previous copy of each workout by client id right before inserting its
+        // replacement, so the current content always lands and a failed insert only affects that one workout.
+        clean.forEach { session ->
+            val records = factory.buildRecords(session)
+            records.groupBy { it::class }.forEach { (type, typed) ->
+                typed.mapNotNull { it.metadata.clientRecordId }.chunked(100).forEach { ids ->
+                    runCatching { client.deleteRecords(type, emptyList(), ids) }
+                        .onFailure { e ->
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            Log.w(TAG, "could not delete previous workout records before re-insert", e)
+                        }
+                }
             }
-        }
-        // Insert in chunks to avoid binder limits on large routes/HR
-        batch.chunked(50).forEach { chunk ->
-            client.insertRecords(chunk)
+            // Insert in chunks to avoid binder limits on large routes/HR
+            records.chunked(50).forEach { chunk ->
+                client.insertRecords(chunk)
+            }
         }
     }
 
@@ -660,6 +669,8 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     }
 
     companion object {
+        private const val TAG = "HealthWriter"
+
         /** Transport batch size for Health Connect inserts (workouts use 50 for route-heavy batches). */
         const val HEALTH_WRITE_CHUNK_SIZE = 300
     }

@@ -268,15 +268,19 @@ object SportRecordBinary {
 
     /**
      * Indoor record with one sample per active second, as strength training on Xiaomi Smart Band 10 writes it
-     * (proto 8, version 3). Header (19 bytes): start time u32, a flag byte, version, proto, 0, marker `FF BB`,
-     * sample count u32, start time u32, `7F`. Then 4 bytes per second: heart rate, calorie tick (1 = one more
-     * kcal), 0, 0. Paused seconds are not stored, so times after a pause run a little early.
+     * (proto 8, version 3). Header (19 bytes): start time u32, timezone (signed, 15-minute units), version,
+     * proto, 0, the 2-byte data-validity bitmap `FF BB` (all four sample dimensions present), sample count u32,
+     * segment start time u32, and the IT-summary state byte `7F`. Then 4 bytes per second: heart rate, calorie
+     * tick (1 = one more kcal), SpO2, stress. Paused seconds are not stored, so times after a pause run a
+     * little early.
      *
-     * Taken only when the marker and the count match the file size exactly, so no other layout lands here.
+     * Taken only for proto 8 / version 3 when the bitmap and the count match the file size exactly, so no other
+     * layout lands here; other versions and multi-segment (paused) files fall back to the generic parsing.
      * Checked on 17 real workouts: average, max and min heart rate and the calorie ticks equal the cloud summary.
      */
     fun parseIndoorSecondSamples(data: ByteArray): List<TimedValue>? {
         if (data.size < INDOOR_HEADER) return null
+        if ((data[5].toInt() and 0xFF) != 3 || (data[6].toInt() and 0xFF) != 8) return null
         if ((data[8].toInt() and 0xFF) != 0xFF || (data[9].toInt() and 0xFF) != 0xBB) return null
         val count = u32(data, 10)
         if (count <= 0 || INDOOR_HEADER + count * 4 != data.size.toLong()) return null
