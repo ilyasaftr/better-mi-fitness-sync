@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -242,7 +243,13 @@ private fun AppearanceCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = dynamicColor, onCheckedChange = onDynamicColorChange)
+                Switch(
+                    checked = dynamicColor,
+                    onCheckedChange = onDynamicColorChange,
+                    modifier = Modifier.semantics {
+                        contentDescription = L10n.text(L10n.settingsDynamicColor)
+                    },
+                )
             }
         }
         if (showDynamicColor && showLanguage) {

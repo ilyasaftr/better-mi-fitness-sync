@@ -35,9 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -53,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.sync.SyncOutcome
 import com.bettermifitness.sync.theme.BrandColors
 import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
@@ -89,26 +88,34 @@ fun HomeScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
-    var wasSyncing by remember { mutableStateOf(false) }
-    // Transient result feedback for a sync that finishes while Home is visible
-    // (foreground auto-sync); the persistent status stays in Activity below.
-    LaunchedEffect(state.isSyncing) {
-        if (wasSyncing && !state.isSyncing) {
-            val message = when {
-                state.lastSyncIsError -> state.lastSyncDetail
-                state.lastSyncIsWarning -> state.lastSyncDetail
-                else -> L10n.text(L10n.syncAllMetricsSynced)
+    // Transient feedback for a sync that finishes while Home is visible,
+    // using that run's own outcome (a background failure must not announce
+    // the previous foreground success). Persistent status stays in Activity.
+    LaunchedEffect(viewModel) {
+        viewModel.completedOutcomes.collect { completed ->
+            val outcome = completed.outcome
+            // Background no-ops (auto-sync off, nothing enabled) stay silent.
+            if (completed.recordAsBackground && outcome is SyncOutcome.Skipped) {
+                return@collect
             }
+            val message = when (outcome) {
+                SyncOutcome.Success -> L10n.text(L10n.syncAllMetricsSynced)
+                SyncOutcome.Skipped -> L10n.text(L10n.syncNothingToSync)
+                is SyncOutcome.PartialSuccess -> outcome.summary
+                is SyncOutcome.Failed -> outcome.message ?: L10n.text(L10n.syncFailed)
+                SyncOutcome.NotLoggedIn -> L10n.text(L10n.syncNotLoggedIn)
+                SyncOutcome.HealthUnavailable ->
+                    L10n.textFmt(L10n.syncHealthUnavailable, state.healthServiceName)
+                SyncOutcome.AlreadyRunning -> return@collect
+            }
+            val failed = outcome is SyncOutcome.Failed ||
+                outcome is SyncOutcome.NotLoggedIn ||
+                outcome is SyncOutcome.HealthUnavailable
             haptics.performHapticFeedback(
-                if (state.lastSyncIsError) {
-                    HapticFeedbackType.LongPress
-                } else {
-                    HapticFeedbackType.Confirm
-                },
+                if (failed) HapticFeedbackType.LongPress else HapticFeedbackType.Confirm,
             )
             snackbarHostState.showSnackbar(message)
         }
-        wasSyncing = state.isSyncing
     }
 
     val healthName = state.healthServiceName.ifBlank { L10n.string(L10n.healthFallback) }

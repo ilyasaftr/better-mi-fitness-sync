@@ -69,9 +69,14 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
     // so they are not duplicated in a snackbar.
     LaunchedEffect(state.outcomeMessage, state.outcomeIsWarning) {
         val message = state.outcomeMessage
-        if (message != null && !state.outcomeIsWarning) {
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            snackbarHostState.showSnackbar(message)
+        if (message != null) {
+            if (state.outcomeIsWarning) {
+                // Partial result: banner stays inline, haptic still reports it.
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            } else {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                snackbarHostState.showSnackbar(message)
+            }
         }
     }
     LaunchedEffect(state.permissionError) {

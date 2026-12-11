@@ -77,7 +77,7 @@
         <!-- "Sync now" launcher shortcut target: enqueues one-time sync, opens app. -->
         <activity
             android:name=".SyncShortcutActivity"
-            android:exported="true"
+            android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
@@ -92,9 +92,6 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
-            <meta-data
-                android:name="android.service.quicksettings.ACTIVE_TILE"
-                android:value="true" />
         </service>
 
         <!-- Required so Health Connect can show this app in App permissions -->

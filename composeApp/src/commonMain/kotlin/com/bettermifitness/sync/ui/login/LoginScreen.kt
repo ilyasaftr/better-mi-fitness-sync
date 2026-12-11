@@ -84,11 +84,15 @@ import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
 import kotlinx.coroutines.launch
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.koin.mp.KoinPlatform
 
 @Composable
 fun LoginScreen(onLoginSuccess: () -> Unit) {
-    val viewModel = remember {
+    // Retained in the activity ViewModelStore so rotation keeps the login
+    // step and its OTP/captcha challenge instead of restarting at
+    // credentials. (Process death still loses the challenge; see below.)
+    val viewModel: LoginViewModel = viewModel {
         KoinPlatform.getKoin().get<LoginViewModel>()
     }
     val state by viewModel.uiState.collectAsState()
@@ -104,6 +108,19 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
     }
     LaunchedEffect(state.email) {
         if (state.email.isNotBlank()) savedEmail = state.email
+    }
+    // Remember that a challenge was in progress. After process death the
+    // challenge itself is gone, so surface that instead of a silent reset.
+    var savedStep by rememberSaveable { mutableStateOf(LoginStep.Credentials.name) }
+    LaunchedEffect(Unit) {
+        if (savedStep != LoginStep.Credentials.name &&
+            state.step == LoginStep.Credentials
+        ) {
+            viewModel.onChallengeLost()
+        }
+    }
+    LaunchedEffect(state.step) {
+        savedStep = state.step.name
     }
 
     // Leave login before clearing the flag so Back cannot land on OTP/browser again.

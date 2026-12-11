@@ -11,6 +11,7 @@ import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
+import com.bettermifitness.sync.sync.CompletedSync
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.ui.SyncMetric
@@ -18,6 +19,7 @@ import com.bettermifitness.sync.util.RelativeTime
 import com.mifitness.miclient.api.MiApiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -60,6 +62,9 @@ class HomeViewModel(
     private val syncCoordinator: SyncCoordinator,
     syncPreferences: SyncPreferences,
 ) : ViewModel() {
+    /** Finished runs from any entry point, for transient Home feedback. */
+    val completedOutcomes: SharedFlow<CompletedSync> = syncCoordinator.completedOutcomes
+
     /** Hot snapshot: single DataStore subscription, shared with all screens. */
     private val prefsSnapshot: StateFlow<UserPrefsSnapshot> = syncPreferences.snapshot
 

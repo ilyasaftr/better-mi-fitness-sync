@@ -66,6 +66,19 @@ class LoginViewModel(
      */
     private var browserBackGoesToOtp: Boolean = false
 
+    /**
+     * Process death mid-challenge: the OTP/captcha challenge objects hold
+     * live HTTP state and cannot be restored, so say so instead of silently
+     * dropping back to credentials as if nothing happened.
+     */
+    fun onChallengeLost() {
+        if (uiState.value.step == LoginStep.Credentials) {
+            uiState.update {
+                it.copy(errorMessage = L10n.text(L10n.loginVerificationFailed))
+            }
+        }
+    }
+
     fun onEmailChange(value: String) {
         uiState.update { it.copy(email = value) }
     }
