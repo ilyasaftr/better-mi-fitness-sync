@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">Đồng bộ nền lần cuối</string>
     <string name="settings_shortcuts_help">Dùng App Intent "Sync Better Mi Fitness" hoặc Shortcuts để chạy đồng bộ nền thủ công.</string>
     <string name="settings_log_out">Đăng xuất</string>
+    <string name="settings_log_out_confirm">Bạn sẽ cần đăng nhập lại để đồng bộ. Dữ liệu sức khỏe đã đồng bộ vẫn được giữ nguyên.</string>
+    <string name="common_cancel">Hủy</string>
+    <string name="settings_section_appearance">Giao diện</string>
+    <string name="settings_dynamic_color">Màu động</string>
+    <string name="settings_dynamic_color_detail">Sử dụng màu từ hình nền của bạn (Android 12+)</string>
+    <string name="settings_language">Ngôn ngữ ứng dụng</string>
+    <string name="settings_language_detail">Chọn ngôn ngữ cho ứng dụng này</string>
     <string name="settings_version">Phiên bản</string>
     <string name="settings_credit">Tác giả</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

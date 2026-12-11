@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">ซิงค์พื้นหลังล่าสุด</string>
     <string name="settings_shortcuts_help">ใช้ App Intent "Sync Better Mi Fitness" หรือ Shortcuts เพื่อรันการซิงค์พื้นหลังด้วยตนเอง</string>
     <string name="settings_log_out">ออกจากระบบ</string>
+    <string name="settings_log_out_confirm">คุณจะต้องลงชื่อเข้าใช้อีกครั้งเพื่อซิงค์ ข้อมูลสุขภาพที่ซิงค์แล้วจะยังคงอยู่</string>
+    <string name="common_cancel">ยกเลิก</string>
+    <string name="settings_section_appearance">ลักษณะที่ปรากฏ</string>
+    <string name="settings_dynamic_color">สีแบบไดนามิก</string>
+    <string name="settings_dynamic_color_detail">ใช้สีจากวอลเปเปอร์ของคุณ (Android 12+)</string>
+    <string name="settings_language">ภาษาของแอป</string>
+    <string name="settings_language_detail">เลือกภาษาสำหรับแอปนี้</string>
     <string name="settings_version">เวอร์ชัน</string>
     <string name="settings_credit">เครดิต</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

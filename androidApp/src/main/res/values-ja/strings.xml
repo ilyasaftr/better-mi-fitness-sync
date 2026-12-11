@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">今すぐ同期</string>
+    <string name="sync_now_shortcut_long">Mi Fitnessデータを今すぐ同期</string>
+    <string name="sync_now_tile">今すぐ同期</string>
+    <string name="sync_now_tile_syncing">同期中…</string>
+</resources>

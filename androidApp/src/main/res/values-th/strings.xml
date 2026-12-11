@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">ซิงค์ตอนนี้</string>
+    <string name="sync_now_shortcut_long">ซิงค์ข้อมูล Mi Fitness ตอนนี้</string>
+    <string name="sync_now_tile">ซิงค์ตอนนี้</string>
+    <string name="sync_now_tile_syncing">กำลังซิงค์…</string>
+</resources>

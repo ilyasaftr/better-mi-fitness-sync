@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">সর্বশেষ ব্যাকগ্রাউন্ড সিংক</string>
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App Intent বা Shortcuts ম্যানুয়াল ব্যাকগ্রাউন্ড রানের জন্য ব্যবহার করুন।</string>
     <string name="settings_log_out">লগ আউট</string>
+    <string name="settings_log_out_confirm">সিংক করতে আবার সাইন ইন করতে হবে। সিংক করা স্বাস্থ্য ডেটা আগের মতোই থাকবে।</string>
+    <string name="common_cancel">বাতিল</string>
+    <string name="settings_section_appearance">চেহারা</string>
+    <string name="settings_dynamic_color">ডায়নামিক রঙ</string>
+    <string name="settings_dynamic_color_detail">ওয়ালপেপার থেকে রঙ ব্যবহার করুন (Android 12+)</string>
+    <string name="settings_language">অ্যাপের ভাষা</string>
+    <string name="settings_language_detail">এই অ্যাপের জন্য একটি ভাষা বেছে নিন</string>
     <string name="settings_version">সংস্করণ</string>
     <string name="settings_credit">কৃতিত্ব</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

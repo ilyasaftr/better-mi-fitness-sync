@@ -196,6 +196,13 @@
     <string name="settings_last_background_sync">마지막 백그라운드 동기화</string>
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App Intent 또는 단축어를 사용하여 수동 백그라운드 실행이 가능합니다.</string>
     <string name="settings_log_out">로그아웃</string>
+    <string name="settings_log_out_confirm">동기화하려면 다시 로그인해야 합니다. 동기화된 건강 데이터는 그대로 유지됩니다.</string>
+    <string name="common_cancel">취소</string>
+    <string name="settings_section_appearance">모양</string>
+    <string name="settings_dynamic_color">동적 색상</string>
+    <string name="settings_dynamic_color_detail">배경화면 색상 사용 (Android 12+)</string>
+    <string name="settings_language">앱 언어</string>
+    <string name="settings_language_detail">이 앱의 언어 선택</string>
     <string name="settings_version">버전</string>
     <string name="settings_credit">크레딧</string>
     <string name="settings_credit_name">Ilyasa Fathur Rahman (ilyasaftr)</string>

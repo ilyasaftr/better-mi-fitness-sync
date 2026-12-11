@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">지금 동기화</string>
+    <string name="sync_now_shortcut_long">지금 Mi Fitness 데이터 동기화</string>
+    <string name="sync_now_tile">지금 동기화</string>
+    <string name="sync_now_tile_syncing">동기화 중…</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">همگام‌سازی الان</string>
+    <string name="sync_now_shortcut_long">همگام‌سازی داده‌های Mi Fitness الان</string>
+    <string name="sync_now_tile">همگام‌سازی الان</string>
+    <string name="sync_now_tile_syncing">در حال همگام‌سازی…</string>
+</resources>

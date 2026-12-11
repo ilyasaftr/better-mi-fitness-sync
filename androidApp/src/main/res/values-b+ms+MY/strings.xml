@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Sync sekarang</string>
+    <string name="sync_now_shortcut_long">Sync data Mi Fitness sekarang</string>
+    <string name="sync_now_tile">Sync sekarang</string>
+    <string name="sync_now_tile_syncing">Sedang sync…</string>
+</resources>

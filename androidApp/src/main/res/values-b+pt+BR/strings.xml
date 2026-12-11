@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Sincronizar agora</string>
+    <string name="sync_now_shortcut_long">Sincronizar os dados do Mi Fitness agora</string>
+    <string name="sync_now_tile">Sincronizar agora</string>
+    <string name="sync_now_tile_syncing">Sincronizando…</string>
+</resources>
