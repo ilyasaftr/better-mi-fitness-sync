@@ -152,12 +152,24 @@ class SettingsViewModel(
         scope = viewModelScope,
         // Eager so prefs load as soon as Settings opens (avoids all-on placeholder flash).
         started = SharingStarted.Eagerly,
-        initialValue = SettingsUiState(
-            prefsReady = false,
-            canTestBgRefresh = localState.value.canTestBgRefresh,
-            showShortcutsHelp = showShortcutsHelp,
-            healthServiceName = healthAvailability.healthServiceName(),
-        ),
+        // Seed from the hot snapshot so the config cards render settled on
+        // open instead of a loading card being replaced and pushing the
+        // rest of the screen down. The placeholder only shows on a true
+        // cold start, before the first DataStore emission.
+        initialValue = prefsSnapshot.value.let { snap ->
+            SettingsUiState(
+                enabledMetrics = snap.enabledMetrics,
+                prefsReady = snap.ready,
+                rangeDays = snap.syncRangeDays,
+                autoSync = snap.autoSync,
+                dynamicColor = snap.dynamicColor,
+                lastSyncLabel = RelativeTime.format(snap.lastSyncTime),
+                lastBackgroundSyncLabel = RelativeTime.format(snap.lastBackgroundSyncTime),
+                canTestBgRefresh = localState.value.canTestBgRefresh,
+                showShortcutsHelp = showShortcutsHelp,
+                healthServiceName = healthAvailability.healthServiceName(),
+            )
+        },
     )
 
     init {
