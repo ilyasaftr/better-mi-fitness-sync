@@ -173,8 +173,9 @@ class MiDirectApi(private val client: MiDataClient) {
                 if (points.size >= 2) out = out.copy(route = points)
             } catch (_: Exception) { /* optional */ }
 
-            // Skip record download when cloud HR is already dense — saves a file fetch.
-            val cloudDense = out.heartRateSeries.size >= DENSE_CLOUD_HR_SERIES
+            // Skip record download when cloud HR is already dense for the workout length — saves a file
+            // fetch. A long workout can hold 60+ sparse cloud readings and still need the per-second record.
+            val cloudDense = isCloudHrDense(out.heartRateSeries.size, base.startTime, base.endTime)
             if (!cloudDense) {
                 // In-workout record series
                 try {
@@ -256,8 +257,16 @@ class MiDirectApi(private val client: MiDataClient) {
     }
 
     companion object {
-        /** Cloud HR at/above this size skips the FDS record download (already dense). */
+        /** Cloud HR needs at least this many readings before it can count as dense. */
         const val DENSE_CLOUD_HR_SERIES = 60
+
+        /** Cloud HR counts as dense at one reading per this many seconds of workout. */
+        const val DENSE_CLOUD_HR_INTERVAL_SEC = 15L
+
+        internal fun isCloudHrDense(count: Int, startTime: Long, endTime: Long): Boolean {
+            val durationSec = (endTime - startTime).coerceAtLeast(0)
+            return count >= DENSE_CLOUD_HR_SERIES && count * DENSE_CLOUD_HR_INTERVAL_SEC >= durationSec
+        }
     }
 
     /**
