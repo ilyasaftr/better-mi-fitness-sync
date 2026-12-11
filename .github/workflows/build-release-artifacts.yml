@@ -539,7 +539,7 @@ jobs:
             echo "### Install"
             echo ""
             echo "- **Android:** [BetterMiFitnessSync.apk](https://github.com/${{ github.repository }}/releases/latest/download/BetterMiFitnessSync.apk) — enable install from unknown sources, then install."
-            echo "- **iOS:** [BetterMiFitnessSync.ipa](https://github.com/${{ github.repository }}/releases/latest/download/BetterMiFitnessSync.ipa) — **unsigned**; re-sign with a **paid Apple Developer** team that includes the **HealthKit** entitlement (free Apple ID sideloading is **not** enough)."
+            echo "- **iOS:** [BetterMiFitnessSync.ipa](https://github.com/${{ github.repository }}/releases/latest/download/BetterMiFitnessSync.ipa) — **unsigned**; re-sign with a certificate that includes the **HealthKit** entitlement (free Apple ID sideloading is **not** enough). No developer account? [RustSign](https://rustsign.com/) certificates include HealthKit, starting from £4.56 one-time for one year — see the [README](https://github.com/${{ github.repository }}#install-on-ios) for the setup steps. Thanks to RustSign for sponsoring the certificate used to test the iOS build."
             echo ""
             if [ -n "$PREV" ]; then
               echo "### Changes since \`$PREV\`"

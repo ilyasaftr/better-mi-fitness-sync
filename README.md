@@ -24,13 +24,13 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
 ## Install on iOS
 
 1. Download the IPA above.
-2. Re-sign and install on your iPhone. You need a signing certificate with **HealthKit** enabled, since Apple Health sync is the core feature of the app. A free Apple ID is not enough, because free accounts cannot use HealthKit.
-   - If you have a paid Apple Developer account, sign the IPA with your own certificate (e.g. with [Sideloadly](https://sideloadly.io/) or Xcode) and enable HealthKit for the app ID.
-   - If you do not have a paid Apple Developer account, you can get a certificate from [RustSign](https://rustsign.com/), starting from £3.99 one-time for a one year certificate. Their certificates include HealthKit, and this is the certificate I use to test the iOS build on a real device. The setup is done on the phone, no computer needed:
-     1. Buy a certificate plan on [rustsign.com](https://rustsign.com/) and join their Discord.
-     2. Open a ticket, paste your receipt number, and enter your device UDID. Their bot registers your device and delivers your certificate files in the ticket.
-     3. In the same ticket, tap one of the installer buttons (Feather, LCSign, or Mango) to install the signing app, already signed with your certificate.
-     4. Open the signing app, import your certificate files (.p12 and .mobileprovision) from the zip in your ticket, then sign the Better Mi Fitness Sync IPA and install it.
+2. Re-sign and install on your iPhone. You need a certificate with **HealthKit** enabled, since Apple Health sync is the core feature of the app. A free Apple ID cannot use HealthKit.
+   - **Paid Apple Developer account:** sign the IPA with your own certificate (e.g. [Sideloadly](https://sideloadly.io/) or Xcode) and enable HealthKit for the app ID.
+   - **No developer account:** get a certificate from [RustSign](https://rustsign.com/), starting from £4.56 one-time for one year. Their certificates include HealthKit, and I use one to test the iOS build on a real device. Setup is on the phone, no computer needed:
+     1. Buy a plan on [rustsign.com](https://rustsign.com/) and join their Discord.
+     2. Open a ticket, paste your receipt number, and enter your UDID. Their bot delivers your certificate files in the ticket.
+     3. Tap an installer button in the ticket (Feather, LCSign, or Mango) to install the signing app.
+     4. Import your certificate files (.p12 and .mobileprovision) into the signing app, then sign and install the IPA.
 3. Allow **Health** access, sign in with your Mi account, then sync.
 
 ## What it does
