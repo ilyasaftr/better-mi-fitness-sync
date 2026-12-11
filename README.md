@@ -34,14 +34,14 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
 
 ## Features
 
-- **Metrics:** steps, distance, calories, heart rate (including resting heart rate and HRV), sleep with stages, SpO₂, weight, stress, and workouts with GPS routes when available
+- **Metrics:** steps, distance, calories, heart rate (including resting heart rate and HRV), sleep with stages, SpO₂, weight, and workouts with GPS routes when available
 - **Destinations:** Health Connect on Android, Apple Health on iOS
-- **Auto-sync:** optional scheduled sync in the background, with a configurable sync range
+- **Auto-sync:** optional scheduled sync in the background; the sync range is configurable for manual sync
 - **Languages:** 23 languages, follows your phone's language
 
 ## Privacy
 
-- Your Mi account login is stored only on your phone, in encrypted storage. It is never sent anywhere except to Mi Fitness itself to fetch your data.
+- Your Mi account password is stored only on your phone, in encrypted storage. Your Mi session tokens are stored only on your phone, in the app's data store, without app-level encryption. They are never sent anywhere except to Mi Fitness itself to fetch your data.
 - Health data moves in one direction: from Mi Fitness to your phone's health app. It is not uploaded to any other server, and there is no analytics or tracking in the app.
 
 ## Sponsors
