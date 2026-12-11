@@ -49,4 +49,10 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
 
 ## Sponsors
 
-<a href="https://rustsign.com/"><img src="branding/rustsign.png" alt="RustSign" width="40" height="40" align="absmiddle" /></a> Thanks to [RustSign](https://rustsign.com/) for sponsoring the certificate used to test the iOS build on a real device.
+<p align="center">
+  <a href="https://rustsign.com/"><img src="branding/rustsign.png" alt="RustSign" width="80" height="80" /></a>
+  <br />
+  <a href="https://rustsign.com/"><b>RustSign</b></a>
+  <br />
+  Certificate sponsor for testing the iOS build on a real device.
+</p>
