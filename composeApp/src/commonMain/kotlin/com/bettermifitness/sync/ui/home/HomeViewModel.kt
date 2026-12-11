@@ -2,6 +2,7 @@ package com.bettermifitness.sync.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.bettermifitness.sync.AutoSyncPlatform
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.api.MeResponse
@@ -253,6 +254,7 @@ class HomeViewModel(
                 session.clear()
             }
             if (committed) {
+                AutoSyncPlatform.cancelManualSync()
                 loggedOutState.value = true
             } else {
                 // Stored credentials are still restorable: stay signed in

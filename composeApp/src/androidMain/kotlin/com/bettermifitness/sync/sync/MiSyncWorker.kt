@@ -47,6 +47,7 @@ class MiSyncWorker(
                 resetProgress = false,
                 userInitiated = userInitiated,
                 expectedUserId = if (userInitiated) expectedUserId else null,
+                waitForLock = userInitiated,
             )
             Log.i(TAG, "background sync finished: $outcome")
             when (outcome) {

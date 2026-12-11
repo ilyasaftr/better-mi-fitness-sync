@@ -83,8 +83,14 @@ class SyncCoordinator(
         resetProgress: Boolean = false,
         userInitiated: Boolean = true,
         expectedUserId: String? = null,
+        waitForLock: Boolean = false,
     ): SyncOutcome {
-        if (!runMutex.tryLock()) {
+        // Tile/shortcut work waits its turn: dropping it as AlreadyRunning
+        // would silently lose the tap when a 1-day background run (or a
+        // stale-account retry) happens to hold the lock.
+        if (waitForLock) {
+            runMutex.lock()
+        } else if (!runMutex.tryLock()) {
             return SyncOutcome.AlreadyRunning
         }
         isRunning.value = true

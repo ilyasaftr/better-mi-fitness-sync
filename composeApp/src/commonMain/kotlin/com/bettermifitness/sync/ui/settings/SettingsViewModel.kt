@@ -257,6 +257,7 @@ class SettingsViewModel(
                 session.clear()
             }
             if (committed) {
+                AutoSyncPlatform.cancelManualSync()
                 localState.update { it.copy(loggedOut = true) }
             } else {
                 // Stored credentials are still restorable: stay signed in

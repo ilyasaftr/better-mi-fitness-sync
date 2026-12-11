@@ -50,6 +50,16 @@ class SyncTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        // A tap on the locked shade must not queue a sync for whoever is
+        // signed in; require unlock first.
+        if (isLocked) {
+            unlockAndRun { enqueueSync() }
+            return
+        }
+        enqueueSync()
+    }
+
+    private fun enqueueSync() {
         updateTile(running = true)
         ManualSyncWork.enqueue(this) { queued ->
             // Logged out: nothing was queued, do not stay on "Syncing...".

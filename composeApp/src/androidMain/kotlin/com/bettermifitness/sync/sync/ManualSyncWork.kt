@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.TokenStore
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -35,8 +36,17 @@ object ManualSyncWork {
 
     fun enqueue(context: Context, onQueued: (Boolean) -> Unit = {}) {
         val appContext = context.applicationContext
+        // Capture the account at tap time when the session is already live,
+        // so a sign-in committing during the async credential load below
+        // cannot become the account this tap runs against. Cold process
+        // (tile tap, session not restored yet) falls back to stored creds.
+        val tappedUserId = try {
+            KoinPlatform.getKoin().get<MiSessionManager>().activeUserIdOrNull
+        } catch (_: Exception) {
+            null
+        }
         scope.launch {
-            val userId = try {
+            val userId = tappedUserId ?: try {
                 KoinPlatform.getKoin().get<TokenStore>().loadCredentials()?.userId
             } catch (_: Exception) {
                 null
@@ -75,5 +85,10 @@ object ManualSyncWork {
             )
             onQueued(true)
         }
+    }
+
+    /** Logout ends manual-sync authorization: drop queued/backed-off taps. */
+    fun cancelAll(context: Context) {
+        WorkManager.getInstance(context.applicationContext).cancelAllWorkByTag(WORK_TAG)
     }
 }
