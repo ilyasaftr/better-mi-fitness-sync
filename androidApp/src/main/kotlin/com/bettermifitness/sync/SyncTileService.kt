@@ -1,6 +1,8 @@
 package com.bettermifitness.sync
 
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.work.WorkInfo
@@ -48,8 +50,11 @@ class SyncTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        ManualSyncWork.enqueue(this)
         updateTile(running = true)
+        ManualSyncWork.enqueue(this) { queued ->
+            // Logged out: nothing was queued, do not stay on "Syncing...".
+            if (!queued) Handler(Looper.getMainLooper()).post { updateTile(running = false) }
+        }
     }
 
     private fun updateTile(running: Boolean) {

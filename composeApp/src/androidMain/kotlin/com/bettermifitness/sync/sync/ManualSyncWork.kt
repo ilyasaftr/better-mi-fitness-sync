@@ -33,7 +33,7 @@ object ManualSyncWork {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    fun enqueue(context: Context) {
+    fun enqueue(context: Context, onQueued: (Boolean) -> Unit = {}) {
         val appContext = context.applicationContext
         scope.launch {
             val userId = try {
@@ -41,7 +41,10 @@ object ManualSyncWork {
             } catch (_: Exception) {
                 null
             }
-            if (userId.isNullOrBlank()) return@launch
+            if (userId.isNullOrBlank()) {
+                onQueued(false)
+                return@launch
+            }
             val builder = OneTimeWorkRequestBuilder<MiSyncWorker>()
                 .setInputData(
                     workDataOf(
@@ -70,6 +73,7 @@ object ManualSyncWork {
                 ExistingWorkPolicy.KEEP,
                 builder.build(),
             )
+            onQueued(true)
         }
     }
 }
