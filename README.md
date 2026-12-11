@@ -28,9 +28,10 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
    - **Paid Apple Developer account:** sign the IPA with your own certificate (e.g. [Sideloadly](https://sideloadly.io/) or Xcode) and enable HealthKit for the app ID.
    - **No developer account:** get a certificate from [RustSign](https://rustsign.com/), starting from £4.56 one-time for one year. Their certificates include HealthKit. Setup is on the phone, no computer needed:
      1. Buy a plan on [rustsign.com](https://rustsign.com/) and join their Discord.
-     2. Open a ticket, paste your receipt number, and enter your UDID. Their bot delivers your certificate files in the ticket.
-     3. Tap an installer button in the ticket (Feather, LCSign, or Mango) to install the signing app.
-     4. Import your certificate files (.p12 and .mobileprovision) into the signing app, then sign and install the IPA.
+     2. Open a ticket, paste your receipt number, and enter your UDID. Their bot delivers your certificate in the ticket.
+     3. Tap one of the signing app links in the ticket (Feather, LCSign, or Mango). The app installs signed with your certificate, and the certificate is already imported, so there is nothing to set up.
+     4. In the signing app, sign and install the Better Mi Fitness Sync IPA.
+     5. Enable Developer Mode if iOS asks (Settings > Privacy & Security > Developer Mode). This is a one-time setting.
 3. Allow **Health** access, sign in with your Mi account, then sync.
 
 ## What it does
