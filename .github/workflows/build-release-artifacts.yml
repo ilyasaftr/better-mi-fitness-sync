@@ -507,6 +507,7 @@ jobs:
           set -euo pipefail
           source scripts/resolve-version.sh
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
           echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Download APK
@@ -522,14 +523,18 @@ jobs:
           path: dist
 
       # Artifacts carry only the stable-named file; releases also get a
-      # versioned copy of each.
+      # second copy of each. Semver tags get the versioned name, other
+      # v* tags keep the run-number-and-commit name they had before.
       - name: Stage versioned release assets
         run: |
           set -euo pipefail
-          cp "dist/BetterMiFitnessSync.apk" \
-            "dist/BetterMiFitnessSync-${{ steps.version.outputs.version_name }}.apk"
-          cp "dist/BetterMiFitnessSync.ipa" \
-            "dist/BetterMiFitnessSync-${{ steps.version.outputs.version_name }}.ipa"
+          if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
+            SUFFIX="${{ steps.version.outputs.version_name }}"
+          else
+            SUFFIX="${{ github.run_number }}-${{ github.sha }}"
+          fi
+          cp "dist/BetterMiFitnessSync.apk" "dist/BetterMiFitnessSync-${SUFFIX}.apk"
+          cp "dist/BetterMiFitnessSync.ipa" "dist/BetterMiFitnessSync-${SUFFIX}.ipa"
           ls -lh dist/
 
       - name: Changelog since previous tag
