@@ -67,7 +67,7 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
     // Success / nothing-to-sync is transient: snackbar + haptic. Failures and
     // partial results keep their persistent inline banner (live region below),
     // so they are not duplicated in a snackbar.
-    LaunchedEffect(state.outcomeMessage, state.outcomeIsWarning) {
+    LaunchedEffect(state.outcomeSequence) {
         val message = state.outcomeMessage
         if (message != null) {
             if (state.outcomeIsWarning) {
@@ -79,8 +79,8 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
             }
         }
     }
-    LaunchedEffect(state.permissionError) {
-        if (state.permissionError != null) {
+    LaunchedEffect(state.outcomeSequence) {
+        if (state.outcomeSequence > 0 && state.permissionError != null) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }

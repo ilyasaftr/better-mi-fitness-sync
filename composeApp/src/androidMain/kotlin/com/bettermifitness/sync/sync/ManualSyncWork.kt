@@ -29,6 +29,7 @@ import org.koin.mp.KoinPlatform
  */
 object ManualSyncWork {
     const val UNIQUE_WORK_NAME = "mi_fitness_manual_sync"
+    const val WORK_TAG = "mi_fitness_manual_sync_tag"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -53,6 +54,7 @@ object ManualSyncWork {
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build(),
                 )
+                .addTag(WORK_TAG)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
             // Expedited work on API 28-30 runs as a foreground service and
             // WorkManager asks the worker for foreground info (a notification)
@@ -61,8 +63,10 @@ object ManualSyncWork {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             }
+            // Unique per account: a stale request still in backoff for the
+            // previous account must not swallow this account's tap (KEEP).
             WorkManager.getInstance(appContext).enqueueUniqueWork(
-                UNIQUE_WORK_NAME,
+                UNIQUE_WORK_NAME + "_" + userId,
                 ExistingWorkPolicy.KEEP,
                 builder.build(),
             )

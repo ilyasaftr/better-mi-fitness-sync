@@ -27,7 +27,7 @@ class SyncTileService : TileService() {
         scope = tileScope
         observeJob = tileScope.launch {
             WorkManager.getInstance(applicationContext)
-                .getWorkInfosForUniqueWorkFlow(ManualSyncWork.UNIQUE_WORK_NAME)
+                .getWorkInfosByTagFlow(ManualSyncWork.WORK_TAG)
                 .collect { infos ->
                     val running = infos.any {
                         it.state == WorkInfo.State.RUNNING ||

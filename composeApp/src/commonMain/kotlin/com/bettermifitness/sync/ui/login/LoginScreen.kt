@@ -316,8 +316,10 @@ private fun OtpStep(
     val focusRequester = remember { FocusRequester() }
 
     val currentIsLoading by rememberUpdatedState(isLoading)
+    // Survives rotation with the restored code, so a code that already
+    // failed verification is not auto-submitted again after rotating.
+    var submittedCode by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(codeState) {
-        var submittedCode: String? = null
         snapshotFlow { codeState.text.toString() }.collect { raw ->
             val digits = raw.filter { it.isDigit() }.take(OTP_LENGTH)
             if (digits != raw) {

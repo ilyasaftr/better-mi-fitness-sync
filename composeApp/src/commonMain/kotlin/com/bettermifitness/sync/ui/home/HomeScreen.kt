@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.sync.SyncOutcome
+import kotlinx.coroutines.launch
 import com.bettermifitness.sync.theme.BrandColors
 import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
@@ -87,6 +89,7 @@ fun HomeScreen(
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     // Transient feedback for a sync that finishes while Home is visible,
     // using that run's own outcome (a background failure must not announce
@@ -114,7 +117,9 @@ fun HomeScreen(
             haptics.performHapticFeedback(
                 if (failed) HapticFeedbackType.LongPress else HapticFeedbackType.Confirm,
             )
-            snackbarHostState.showSnackbar(message)
+            // Don't suspend the collector on the snackbar: completions
+            // arriving meanwhile must still be received.
+            snackbarScope.launch { snackbarHostState.showSnackbar(message) }
         }
     }
 

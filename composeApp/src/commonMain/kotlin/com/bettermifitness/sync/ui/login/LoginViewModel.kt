@@ -556,6 +556,10 @@ class LoginViewModel(
         } catch (_: Exception) {
             // Keep STS provisional region if probing fails entirely.
         }
+        // The retained model outlives login/logout in the same activity:
+        // never keep the password or challenge state around after success.
+        otpChallenge = null
+        captchaChallenge = null
         uiState.update {
             it.copy(
                 isLoading = false,
@@ -564,6 +568,10 @@ class LoginViewModel(
                 // Drop OTP/browser step so Back cannot reopen them after success.
                 step = LoginStep.Credentials,
                 browserLoginUrl = "",
+                password = "",
+                otpMaskedTarget = "",
+                captchaImage = null,
+                captchaIck = "",
             )
         }
     }

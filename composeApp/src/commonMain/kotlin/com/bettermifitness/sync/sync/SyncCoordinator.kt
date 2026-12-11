@@ -65,7 +65,7 @@ class SyncCoordinator(
      * background result is never confused with the previous foreground one.
      */
     val completedOutcomes: SharedFlow<CompletedSync>
-        field = MutableSharedFlow(extraBufferCapacity = 1)
+        field = MutableSharedFlow(extraBufferCapacity = 16)
 
     /**
      * @param rangeDaysOverride when > 0, overrides user range (e.g. BG 1-day refresh)

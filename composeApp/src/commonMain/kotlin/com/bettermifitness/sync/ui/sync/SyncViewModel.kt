@@ -28,6 +28,8 @@ data class SyncUiState(
     /** Non-fatal banner after a run (success / partial). */
     val outcomeMessage: String? = null,
     val outcomeIsWarning: Boolean = false,
+    /** Increments per completed run so repeated identical results still report. */
+    val outcomeSequence: Long = 0,
     val healthServiceName: String = "",
     val rangeDays: Int = 7,
     /** Empty until prefs load — rows render only once. */
@@ -71,6 +73,7 @@ class SyncViewModel(
             permissionError = local.permissionError,
             outcomeMessage = local.outcomeMessage,
             outcomeIsWarning = local.outcomeIsWarning,
+            outcomeSequence = local.outcomeSequence,
             healthServiceName = local.healthServiceName,
             rangeDays = snap.syncRangeDays,
             enabledMetrics = snap.enabledMetrics,
@@ -106,6 +109,9 @@ class SyncViewModel(
     }
 
     private fun applyOutcome(outcome: SyncOutcome) {
+        if (outcome !is SyncOutcome.AlreadyRunning) {
+            local.update { it.copy(outcomeSequence = it.outcomeSequence + 1) }
+        }
         when (outcome) {
             SyncOutcome.AlreadyRunning -> Unit
             is SyncOutcome.Failed ->
@@ -113,6 +119,7 @@ class SyncViewModel(
                     it.copy(
                         permissionError = outcome.message ?: L10n.text(L10n.syncFailed),
                         outcomeMessage = null,
+                        outcomeIsWarning = false,
                     )
                 }
             SyncOutcome.HealthUnavailable ->
@@ -123,19 +130,32 @@ class SyncViewModel(
                             L10n.syncHealthUnavailable,
                             it.healthServiceName,
                         ),
+                        outcomeMessage = null,
+                        outcomeIsWarning = false,
                     )
                 }
             SyncOutcome.NotLoggedIn ->
-                local.update { it.copy(permissionError = L10n.text(L10n.syncNotLoggedIn)) }
+                local.update {
+                    it.copy(
+                        permissionError = L10n.text(L10n.syncNotLoggedIn),
+                        outcomeMessage = null,
+                        outcomeIsWarning = false,
+                    )
+                }
             SyncOutcome.Skipped ->
                 local.update {
-                    it.copy(outcomeMessage = L10n.text(L10n.syncNothingToSync))
+                    it.copy(
+                        outcomeMessage = L10n.text(L10n.syncNothingToSync),
+                        outcomeIsWarning = false,
+                        permissionError = null,
+                    )
                 }
             SyncOutcome.Success ->
                 local.update {
                     it.copy(
                         outcomeMessage = L10n.text(L10n.syncAllMetricsSynced),
                         outcomeIsWarning = false,
+                        permissionError = null,
                     )
                 }
             is SyncOutcome.PartialSuccess ->
@@ -143,6 +163,7 @@ class SyncViewModel(
                     it.copy(
                         outcomeMessage = outcome.summary,
                         outcomeIsWarning = true,
+                        permissionError = null,
                     )
                 }
         }
@@ -268,6 +289,7 @@ class SyncViewModel(
         val permissionError: String? = null,
         val outcomeMessage: String? = null,
         val outcomeIsWarning: Boolean = false,
+        val outcomeSequence: Long = 0,
         val healthServiceName: String = "",
         val readinessChecked: Boolean = false,
     )
