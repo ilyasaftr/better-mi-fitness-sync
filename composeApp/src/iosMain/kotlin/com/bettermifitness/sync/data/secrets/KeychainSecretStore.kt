@@ -29,6 +29,7 @@ import platform.Foundation.dataUsingEncoding
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
+import platform.Security.SecItemUpdate
 import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessible
@@ -56,15 +57,53 @@ class KeychainSecretStore(
 
     @Suppress("CAST_NEVER_SUCCEEDS")
     override suspend fun put(key: String, value: String) {
-        remove(key)
         val data = (value as NSString).dataUsingEncoding(NSUTF8StringEncoding)
             ?: error("Secret is not valid UTF-8")
-        val status = withQuery(
+        // Update in place so a failed replacement cannot delete the old Keychain value.
+        val status = withQuery(key) { query ->
+            memScoped {
+                val retainedData = CFBridgingRetain(data)
+                try {
+                    val updates = cfDictionaryOf(mapOf(kSecValueData to retainedData))
+                    try {
+                        SecItemUpdate(query, updates)
+                    } finally {
+                        CFBridgingRelease(updates)
+                    }
+                } finally {
+                    CFBridgingRelease(retainedData)
+                }
+            }
+        }
+        when (status) {
+            errSecSuccess -> Unit
+            errSecItemNotFound -> addNew(key, data)
+            else -> error("Keychain update failed: $status")
+        }
+    }
+
+    /**
+     * Returns null only when the item is absent. Device identity resolution must not
+     * mistake an unavailable Keychain for a fresh install and replace its trusted ID.
+     */
+    @Suppress("CAST_NEVER_SUCCEEDS")
+    suspend fun getStrict(key: String): String? {
+        val data = withQuery(
             key,
-            constants = mapOf(kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
-            kSecValueData to data,
-        ) { SecItemAdd(it, null) }
-        check(status == errSecSuccess) { "Keychain add failed: $status" }
+            constants = mapOf(kSecReturnData to kCFBooleanTrue, kSecMatchLimit to kSecMatchLimitOne),
+        ) { query ->
+            memScoped {
+                val result = alloc<CFTypeRefVar>()
+                when (val status = SecItemCopyMatching(query, result.ptr)) {
+                    errSecSuccess -> CFBridgingRelease(result.value) as? NSData
+                        ?: error("Keychain returned a non-data value")
+                    errSecItemNotFound -> null
+                    else -> error("Keychain read failed: $status")
+                }
+            }
+        } ?: return null
+        return NSString.create(data, NSUTF8StringEncoding)?.let { it as String }
+            ?: error("Keychain value is not valid UTF-8")
     }
 
     @Suppress("CAST_NEVER_SUCCEEDS")
@@ -92,6 +131,15 @@ class KeychainSecretStore(
         check(status == errSecSuccess || status == errSecItemNotFound) {
             "Keychain delete failed: $status"
         }
+    }
+
+    private fun addNew(key: String, data: NSData) {
+        val status = withQuery(
+            key,
+            constants = mapOf(kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+            kSecValueData to data,
+        ) { SecItemAdd(it, null) }
+        check(status == errSecSuccess) { "Keychain add failed: $status" }
     }
 
     /**

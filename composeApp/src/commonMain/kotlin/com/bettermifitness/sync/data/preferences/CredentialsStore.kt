@@ -10,6 +10,7 @@ import com.mifitness.miclient.auth.MiCredentials
 import com.mifitness.miclient.auth.MiRegion
 import com.mifitness.miclient.auth.PassportAuthUtils
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -191,7 +192,7 @@ class CredentialsStore(
             val stored = dataStore.data.first()[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() }
             if (stored != null) {
                 // Existing IDs remain authoritative; this also restores legacy iOS IDs to Keychain.
-                platformDeviceIdStore.saveDeviceId(stored)
+                savePlatformDeviceIdBestEffort(stored)
                 return@withLock stored
             }
 
@@ -202,10 +203,20 @@ class CredentialsStore(
             dataStore.edit { it[DEVICE_ID_KEY] = deviceId }
             if (stable == null) {
                 // Cache a trusted browser ID or random fallback when no platform ID is available.
-                platformDeviceIdStore.saveDeviceId(deviceId)
+                savePlatformDeviceIdBestEffort(deviceId)
             }
             deviceId
         }
+
+    private suspend fun savePlatformDeviceIdBestEffort(deviceId: String) {
+        try {
+            platformDeviceIdStore.saveDeviceId(deviceId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // DataStore remains usable; a later ensure retries the platform backfill.
+        }
+    }
 
     /** Current stored device identity, or empty when never generated. */
     override suspend fun loadDeviceId(): String = dataStore.data.first()[DEVICE_ID_KEY] ?: ""
@@ -252,9 +263,6 @@ class CredentialsStore(
         remove(PASS_TOKEN_KEY)
         remove(C_USER_ID_KEY)
         remove(SESSION_REFRESHED_AT_KEY)
-        if (this[DEVICE_ID_KEY].isNullOrBlank()) {
-            this[DEVICE_ID_KEY] = PassportAuthUtils.generateDeviceId()
-        }
     }
 
     companion object {

@@ -379,7 +379,6 @@ class LoginViewModel(
                 }
                 return@launch
             }
-            val effectiveDeviceId = tokenStore.credentials.restoreDeviceId(trustedDeviceId)
             if (email.isBlank() || password.isBlank()) {
                 uiState.update {
                     it.copy(
@@ -390,6 +389,7 @@ class LoginViewModel(
                 return@launch
             }
             try {
+                val effectiveDeviceId = tokenStore.credentials.restoreDeviceId(trustedDeviceId)
                 when (
                     val result = miAuth.login(
                         email = email,

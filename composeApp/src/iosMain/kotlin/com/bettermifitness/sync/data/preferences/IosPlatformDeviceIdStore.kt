@@ -1,17 +1,15 @@
 package com.bettermifitness.sync.data.preferences
 
 import com.bettermifitness.sync.data.secrets.KeychainSecretStore
-import com.bettermifitness.sync.data.secrets.SecretStore
 
-class IosPlatformDeviceIdStore(
-    private val keychain: SecretStore = KeychainSecretStore(service = KEYCHAIN_SERVICE),
-) : PlatformDeviceIdStore {
+class IosPlatformDeviceIdStore : PlatformDeviceIdStore {
+    private val keychain = KeychainSecretStore(service = KEYCHAIN_SERVICE)
 
     override suspend fun loadStableDeviceId(): String? =
-        keychain.get(KEYCHAIN_ACCOUNT)?.takeIf { it.isNotBlank() }
+        keychain.getStrict(KEYCHAIN_ACCOUNT)?.takeIf { it.isNotBlank() }
 
     override suspend fun saveDeviceId(deviceId: String) {
-        if (keychain.get(KEYCHAIN_ACCOUNT) != deviceId) {
+        if (keychain.getStrict(KEYCHAIN_ACCOUNT) != deviceId) {
             keychain.put(KEYCHAIN_ACCOUNT, deviceId)
         }
     }

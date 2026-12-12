@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.mifitness.miclient.auth.MiCredentials
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -39,14 +40,18 @@ class CredentialsStoreDeviceIdTest {
         var stableDeviceId: String? = null,
     ) : PlatformDeviceIdStore {
         var loadCount = 0
+        var loadFailure: Throwable? = null
+        var saveFailure: Throwable? = null
         val savedDeviceIds = mutableListOf<String>()
 
         override suspend fun loadStableDeviceId(): String? {
+            loadFailure?.let { throw it }
             loadCount++
             return stableDeviceId
         }
 
         override suspend fun saveDeviceId(deviceId: String) {
+            saveFailure?.let { throw it }
             savedDeviceIds += deviceId
             stableDeviceId = deviceId
         }
@@ -138,6 +143,76 @@ class CredentialsStoreDeviceIdTest {
         assertEquals(browserId, deviceId)
         assertEquals(browserId, dataStore.deviceId())
         assertEquals(listOf(browserId), platformStore.savedDeviceIds)
+    }
+
+    @Test
+    fun signedOutBootstrapLeavesMissingIdForPlatformResolution() = runTest {
+        val stable = "wb_platform-device-id"
+        val dataStore = FakeDataStore()
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = stable)
+        val credentials = CredentialsStore(dataStore, platformStore)
+
+        assertTrue(TokenStore(dataStore, credentials = credentials).clear())
+        assertEquals(null, dataStore.deviceId())
+        assertEquals(stable, credentials.ensureDeviceId())
+        assertEquals(stable, dataStore.deviceId())
+        assertEquals(1, platformStore.loadCount)
+    }
+
+    @Test
+    fun platformSaveFailureDoesNotBlockStoredOrCommittedDeviceIds() = runTest {
+        val existing = "wb_existing-device-id"
+        val existingStore = FakePlatformDeviceIdStore().apply {
+            saveFailure = IllegalStateException("Keychain unavailable")
+        }
+        val existingCredentials = CredentialsStore(FakeDataStore(existing), existingStore)
+
+        assertEquals(existing, existingCredentials.ensureDeviceId())
+
+        val newDataStore = FakeDataStore()
+        val newPlatformStore = FakePlatformDeviceIdStore().apply {
+            saveFailure = IllegalStateException("Keychain unavailable")
+        }
+        val generated = CredentialsStore(newDataStore, newPlatformStore).ensureDeviceId()
+
+        assertNotNull(Regex("^wb_[0-9a-f]{32}$").matchEntire(generated))
+        assertEquals(generated, newDataStore.deviceId())
+    }
+
+    @Test
+    fun platformSaveCancellationIsNotSwallowed() = runTest {
+        val platformStore = FakePlatformDeviceIdStore().apply {
+            saveFailure = CancellationException("cancelled")
+        }
+        val credentials = CredentialsStore(FakeDataStore("wb_existing-device-id"), platformStore)
+        var cancellation: CancellationException? = null
+
+        try {
+            credentials.ensureDeviceId()
+        } catch (e: CancellationException) {
+            cancellation = e
+        }
+
+        assertNotNull(cancellation)
+    }
+
+    @Test
+    fun unavailablePlatformReadDoesNotCommitFallbackId() = runTest {
+        val dataStore = FakeDataStore()
+        val platformStore = FakePlatformDeviceIdStore().apply {
+            loadFailure = IllegalStateException("Keychain unavailable")
+        }
+        val credentials = CredentialsStore(dataStore, platformStore)
+        var failure: IllegalStateException? = null
+
+        try {
+            credentials.ensureDeviceId()
+        } catch (e: IllegalStateException) {
+            failure = e
+        }
+
+        assertNotNull(failure)
+        assertEquals(null, dataStore.deviceId())
     }
 
     @Test
