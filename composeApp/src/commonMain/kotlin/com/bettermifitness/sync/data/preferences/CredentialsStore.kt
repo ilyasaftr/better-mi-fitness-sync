@@ -220,7 +220,13 @@ class CredentialsStore(
 
     /** Backfills an existing ID without generating or restoring one during auth bootstrap. */
     suspend fun backfillPlatformDeviceIdIfPresent() {
-        val stored = dataStore.data.first()[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() } ?: return
+        val stored = try {
+            dataStore.data.first()[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        } ?: return
         savePlatformDeviceIdBestEffort(stored)
     }
 

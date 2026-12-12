@@ -61,14 +61,15 @@ object IosAppBridge : KoinComponent {
 
     /**
      * Restores credentials from disk if needed.
-     * [onResult] is invoked on main with "loading" already done → "logged_in" | "logged_out".
+    * [onResult] is invoked on main with "loading" already done → "logged_in" | "logged_out".
      */
     fun restoreAuth(onResult: (String) -> Unit) {
-        if (sessionManager.isActive) {
-            onResult("logged_in")
-            return
-        }
         scope.launch {
+            tokenStore.credentials.backfillPlatformDeviceIdIfPresent()
+            if (sessionManager.isActive) {
+                onResult("logged_in")
+                return@launch
+            }
             // Restoration, not a new sign-in: ensureActive is generation-
             // guarded and does not invalidate an in-flight refresh.
             if (sessionManager.ensureActive()) {
