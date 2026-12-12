@@ -46,9 +46,11 @@ import platform.HealthKit.HKQuantityTypeIdentifierOxygenSaturation
 import platform.HealthKit.HKQuantityTypeIdentifierRestingHeartRate
 import platform.HealthKit.HKQuantityTypeIdentifierStepCount
 import platform.HealthKit.HKQuantityTypeIdentifierVO2Max
+import platform.HealthKit.HKQueryOptionNone
 import platform.HealthKit.HKMetadataKeySyncIdentifier
 import platform.HealthKit.HKMetadataKeySyncVersion
 import platform.HealthKit.HKUnit
+import platform.HealthKit.predicateForSamplesWithStartDate
 import platform.HealthKit.HKCategorySample
 import platform.HealthKit.HKCategoryType
 import platform.HealthKit.HKCategoryValueSleepAnalysisAsleepDeep
@@ -297,44 +299,47 @@ actual class HealthWriter : HealthStore {
     actual override suspend fun writeWeight(measurements: List<WeightMeasurement>) {
         val clean = HealthDataNormalizer.normalizeWeight(measurements)
         if (clean.isEmpty()) return
-        val massType = HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyMass)
-            ?: return
         val kg = HKUnit.unitFromString("kg")
-        val massSamples = clean.map { m ->
-            val date = NSDate.dateWithTimeIntervalSince1970(m.timestamp.toDouble())
-            HKQuantitySample.quantitySampleWithType(
-                quantityType = massType,
-                quantity = HKQuantity.quantityWithUnit(kg, m.weightKg),
-                startDate = date,
-                endDate = date,
-                metadata = mapOf<Any?, Any?>(
-                    HKMetadataKeySyncIdentifier to HealthRecordIds.weight(m.timestamp),
-                    HKMetadataKeySyncVersion to HealthRecordIds.version(m.timestamp, m.weightKg),
-                ),
-            )
+        val massType = HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyMass)
+        if (massType != null) {
+            val massSamples = clean.map { m ->
+                val date = NSDate.dateWithTimeIntervalSince1970(m.timestamp.toDouble())
+                HKQuantitySample.quantitySampleWithType(
+                    quantityType = massType,
+                    quantity = HKQuantity.quantityWithUnit(kg, m.weightKg),
+                    startDate = date,
+                    endDate = date,
+                    metadata = mapOf<Any?, Any?>(
+                        HKMetadataKeySyncIdentifier to HealthRecordIds.weight(m.timestamp),
+                        HKMetadataKeySyncVersion to HealthRecordIds.version(m.timestamp, m.weightKg),
+                    ),
+                )
+            }
+            saveSamples(massSamples)
         }
-        saveSamples(massSamples)
 
         val fatType = HKQuantityType.quantityTypeForIdentifier(
             HKQuantityTypeIdentifierBodyFatPercentage,
-        ) ?: return
-        val percent = HKUnit.unitFromString("%")
-        val fatSamples = clean.mapNotNull { m ->
-            val fat = m.bodyFatPercent ?: return@mapNotNull null
-            val date = NSDate.dateWithTimeIntervalSince1970(m.timestamp.toDouble())
-            // bodyFatPercentage uses percent unit as 0–1 fraction.
-            HKQuantitySample.quantitySampleWithType(
-                quantityType = fatType,
-                quantity = HKQuantity.quantityWithUnit(percent, fat / 100.0),
-                startDate = date,
-                endDate = date,
-                metadata = mapOf<Any?, Any?>(
-                    HKMetadataKeySyncIdentifier to HealthRecordIds.bodyFat(m.timestamp),
-                    HKMetadataKeySyncVersion to HealthRecordIds.version(m.timestamp, fat),
-                ),
-            )
         }
-        if (fatSamples.isNotEmpty()) saveSamples(fatSamples)
+        if (fatType != null) {
+            val percent = HKUnit.unitFromString("%")
+            val fatSamples = clean.mapNotNull { m ->
+                val fat = m.bodyFatPercent ?: return@mapNotNull null
+                val date = NSDate.dateWithTimeIntervalSince1970(m.timestamp.toDouble())
+                // bodyFatPercentage uses percent unit as 0–1 fraction.
+                HKQuantitySample.quantitySampleWithType(
+                    quantityType = fatType,
+                    quantity = HKQuantity.quantityWithUnit(percent, fat / 100.0),
+                    startDate = date,
+                    endDate = date,
+                    metadata = mapOf<Any?, Any?>(
+                        HKMetadataKeySyncIdentifier to HealthRecordIds.bodyFat(m.timestamp),
+                        HKMetadataKeySyncVersion to HealthRecordIds.version(m.timestamp, fat),
+                    ),
+                )
+            }
+            if (fatSamples.isNotEmpty()) saveSamples(fatSamples)
+        }
 
         val leanMassType = HKQuantityType.quantityTypeForIdentifier(
             HKQuantityTypeIdentifierLeanBodyMass,
@@ -524,16 +529,31 @@ actual class HealthWriter : HealthStore {
         val timestamp = latestWeight.timestampSec
         val bodyFat = WeightCompositionMatcher.nearest(
             timestamp,
-            readQuantityValues(HKQuantityTypeIdentifierBodyFatPercentage, "%")
+            readQuantityValues(
+                HKQuantityTypeIdentifierBodyFatPercentage,
+                "%",
+                aroundTimestampSec = timestamp,
+            )
                 .map { it.copy(value = it.value * 100.0) },
+            includeSelfWritten = true,
         )
         val leanMass = WeightCompositionMatcher.nearest(
             timestamp,
-            readQuantityValues(HKQuantityTypeIdentifierLeanBodyMass, "kg"),
+            readQuantityValues(
+                HKQuantityTypeIdentifierLeanBodyMass,
+                "kg",
+                aroundTimestampSec = timestamp,
+            ),
+            includeSelfWritten = true,
         )
         val bmi = WeightCompositionMatcher.nearest(
             timestamp,
-            readQuantityValues(HKQuantityTypeIdentifierBodyMassIndex, "count"),
+            readQuantityValues(
+                HKQuantityTypeIdentifierBodyMassIndex,
+                "count",
+                aroundTimestampSec = timestamp,
+            ),
+            includeSelfWritten = true,
         )
         return HealthDataNormalizer.normalizeWeight(
             listOf(
@@ -548,20 +568,35 @@ actual class HealthWriter : HealthStore {
         ).firstOrNull()
     }
 
+    actual override fun supportedWeightCompositionFields(): Set<WeightCompositionField> = setOf(
+        WeightCompositionField.BODY_FAT_PERCENT,
+        WeightCompositionField.LEAN_BODY_MASS,
+        WeightCompositionField.BMI,
+    )
+
     @OptIn(ExperimentalForeignApi::class)
     private suspend fun readQuantityValues(
         identifier: String?,
         unit: String,
+        aroundTimestampSec: Long? = null,
     ): List<TimedHealthValue<Double>> {
         if (!HKHealthStore.isHealthDataAvailable()) return emptyList()
         val resolvedIdentifier = identifier ?: return emptyList()
         val type = HKQuantityType.quantityTypeForIdentifier(resolvedIdentifier) ?: return emptyList()
+        val predicate = aroundTimestampSec?.let { timestamp ->
+            val window = WeightCompositionMatcher.WINDOW_SECONDS
+            HKQuery.predicateForSamplesWithStartDate(
+                NSDate.dateWithTimeIntervalSince1970((timestamp - window).toDouble()),
+                NSDate.dateWithTimeIntervalSince1970((timestamp + window).toDouble()),
+                HKQueryOptionNone,
+            )
+        }
         return suspendCoroutine { continuation ->
             val sort = NSSortDescriptor.sortDescriptorWithKey("startDate", ascending = false)
             val query = HKSampleQuery(
                 sampleType = type,
-                predicate = null,
-                limit = 50UL,
+                predicate = predicate,
+                limit = if (aroundTimestampSec == null) 50UL else 0UL,
                 sortDescriptors = listOf(sort),
             ) { _, results, error ->
                 if (error != null) {

@@ -499,6 +499,14 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         return weightHealthStore.readLatestWeight()
     }
 
+    actual override fun supportedWeightCompositionFields(): Set<WeightCompositionField> = setOf(
+        WeightCompositionField.BODY_FAT_PERCENT,
+        WeightCompositionField.LEAN_BODY_MASS,
+        WeightCompositionField.BODY_WATER_MASS,
+        WeightCompositionField.BONE_MASS,
+        WeightCompositionField.BASAL_METABOLISM,
+    )
+
     actual override suspend fun isAvailable(): Boolean {
         return HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
     }

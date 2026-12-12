@@ -45,6 +45,40 @@ class WeightCompositionSyncTest {
     }
 
     @Test
+    fun nearestCompanion_includesSelfWrittenValuesOnlyAsBackfillFallback() {
+        val timestamp = 1_700_000_000L
+        assertEquals(
+            21.0,
+            WeightCompositionMatcher.nearest(
+                timestamp,
+                listOf(
+                    TimedHealthValue(timestamp, 20.0, selfWritten = true),
+                    TimedHealthValue(timestamp + 10, 21.0),
+                ),
+                includeSelfWritten = true,
+            ),
+        )
+        assertEquals(
+            21.0,
+            WeightCompositionMatcher.nearest(
+                timestamp,
+                listOf(
+                    TimedHealthValue(timestamp, 20.0, selfWritten = true),
+                    TimedHealthValue(timestamp + 10, 21.0),
+                ),
+            ),
+        )
+        assertEquals(
+            20.0,
+            WeightCompositionMatcher.nearest(
+                timestamp,
+                listOf(TimedHealthValue(timestamp, 20.0, selfWritten = true)),
+                includeSelfWritten = true,
+            ),
+        )
+    }
+
+    @Test
     fun equalWeightAndTime_prefersHealthCompositionForMiUpload() {
         val mi = WeightMeasurement(
             timestamp = 1_700_000_000L,
@@ -84,6 +118,75 @@ class WeightCompositionSyncTest {
         assertEquals(
             WeightSyncDirection.MI_TO_HEALTH,
             WeightCompositionSync.direction(newerMi, olderHealth),
+        )
+    }
+
+    @Test
+    fun sameMeasurementMiCompositionBackfillsHealthAndSelfReadbackStopsRepeatWrites() {
+        val mi = WeightMeasurement(
+            timestamp = 1_700_000_000L,
+            weightKg = 70.0,
+            bodyFatPercent = 20.0,
+            leanBodyMassKg = 54.0,
+            bmi = 23.0,
+        )
+        val weightOnlyHealth = WeightMeasurement(mi.timestamp, mi.weightKg)
+        val iosFields = setOf(
+            WeightCompositionField.BODY_FAT_PERCENT,
+            WeightCompositionField.LEAN_BODY_MASS,
+            WeightCompositionField.BMI,
+        )
+
+        assertEquals(
+            WeightSyncDirection.MI_TO_HEALTH,
+            WeightCompositionSync.direction(mi, weightOnlyHealth, iosFields),
+        )
+
+        val selfBodyFat = WeightCompositionMatcher.nearest(
+            mi.timestamp,
+            listOf(TimedHealthValue(mi.timestamp, 20.0, selfWritten = true)),
+            includeSelfWritten = true,
+        )
+        val healthAfterBackfill = weightOnlyHealth.copy(
+            bodyFatPercent = selfBodyFat,
+            leanBodyMassKg = 54.0,
+            bmi = 23.0,
+        )
+        assertEquals(
+            WeightSyncDirection.NONE,
+            WeightCompositionSync.direction(mi, healthAfterBackfill, iosFields),
+        )
+    }
+
+    @Test
+    fun sameMeasurementBackfillIgnoresCompositionUnsupportedByPlatform() {
+        val mi = WeightMeasurement(
+            timestamp = 1_700_000_000L,
+            weightKg = 70.0,
+            bodyWaterMassKg = 40.0,
+            basalMetabolismKcal = 1_600.0,
+        )
+        val health = WeightMeasurement(mi.timestamp, mi.weightKg)
+        val iosFields = setOf(
+            WeightCompositionField.BODY_FAT_PERCENT,
+            WeightCompositionField.LEAN_BODY_MASS,
+            WeightCompositionField.BMI,
+        )
+
+        assertEquals(
+            WeightSyncDirection.NONE,
+            WeightCompositionSync.direction(mi, health, iosFields),
+        )
+        assertEquals(
+            WeightSyncDirection.MI_TO_HEALTH,
+            WeightCompositionSync.direction(
+                mi,
+                health,
+                setOf(
+                    WeightCompositionField.BODY_WATER_MASS,
+                    WeightCompositionField.BASAL_METABOLISM,
+                ),
+            ),
         )
     }
 

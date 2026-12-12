@@ -32,6 +32,7 @@ expect class HealthWriter : HealthStore {
     override suspend fun writeVo2Max(samples: List<Vo2MaxSample>)
     override suspend fun writeHrv(samples: List<HrvSample>)
     override suspend fun readLatestWeight(): WeightMeasurement?
+    override fun supportedWeightCompositionFields(): Set<WeightCompositionField>
     override suspend fun isAvailable(): Boolean
     override suspend fun hasWritePermissions(): Boolean
     override suspend fun requestPermissions()

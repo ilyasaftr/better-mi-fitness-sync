@@ -50,12 +50,22 @@ internal object WeightUploadPayload {
                     "basal_metabolism" to measurement.basalMetabolismKcal,
                     "fat_mass" to fatMass,
                 ).forEach { (key, value) ->
-                    value?.let { append(""","$key":$it""") }
+                    value?.let {
+                        val serialized = if (key == "basal_metabolism") {
+                            formatIntegralIfWhole(it)
+                        } else {
+                            it.toString()
+                        }
+                        append(""","$key":$serialized""")
+                    }
                 }
             }
             append("}")
         }
     }
+
+    private fun formatIntegralIfWhole(value: Double): String =
+        if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
 
     fun shouldRetryWithoutComposition(result: JsonElement): Boolean = !isAccepted(result)
 

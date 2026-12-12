@@ -12,19 +12,38 @@ data class TimedHealthValue<T>(
 object WeightCompositionMatcher {
     const val WINDOW_SECONDS = 5 * 60L
 
+    /** External samples win; self-written samples can mark completed backfills when no external value exists. */
     fun <T> nearest(
         weightTimestampSec: Long,
         candidates: List<TimedHealthValue<T>>,
-    ): T? = candidates.asSequence()
-        .filterNot { it.selfWritten }
-        .filter { abs(it.timestampSec - weightTimestampSec) <= WINDOW_SECONDS }
-        .minWithOrNull(
+        includeSelfWritten: Boolean = false,
+    ): T? {
+        val inWindow = candidates.filter {
+            abs(it.timestampSec - weightTimestampSec) <= WINDOW_SECONDS
+        }
+        val external = inWindow.filterNot { it.selfWritten }
+        val eligible = when {
+            external.isNotEmpty() -> external
+            includeSelfWritten -> inWindow
+            else -> return null
+        }
+        return eligible.minWithOrNull(
             compareBy<TimedHealthValue<T>>(
                 { abs(it.timestampSec - weightTimestampSec) },
                 { it.timestampSec },
             ),
         )
         ?.value
+    }
+}
+
+enum class WeightCompositionField {
+    BODY_FAT_PERCENT,
+    BMI,
+    LEAN_BODY_MASS,
+    BODY_WATER_MASS,
+    BONE_MASS,
+    BASAL_METABOLISM,
 }
 
 enum class WeightSyncDirection {
@@ -37,9 +56,12 @@ object WeightCompositionSync {
     const val SAME_MEASUREMENT_WINDOW_SECONDS = 60L
     const val WEIGHT_TOLERANCE_KG = 0.05
 
+    private val allFields = WeightCompositionField.entries.toSet()
+
     fun direction(
         mi: WeightMeasurement?,
         health: WeightMeasurement?,
+        supportedFields: Set<WeightCompositionField> = allFields,
     ): WeightSyncDirection {
         if (mi == null) {
             return if (health == null) WeightSyncDirection.NONE else WeightSyncDirection.HEALTH_TO_MI
@@ -49,10 +71,12 @@ object WeightCompositionSync {
         val deltaSec = health.timestamp - mi.timestamp
         val sameWeight = abs(health.weightKg - mi.weightKg) < WEIGHT_TOLERANCE_KG
         if (abs(deltaSec) < SAME_MEASUREMENT_WINDOW_SECONDS && sameWeight) {
-            return if (hasHealthCompositionDifference(mi, health)) {
-                WeightSyncDirection.HEALTH_TO_MI
-            } else {
-                WeightSyncDirection.NONE
+            return when {
+                hasHealthCompositionDifference(mi, health, supportedFields) ->
+                    WeightSyncDirection.HEALTH_TO_MI
+                hasMiCompositionDifference(mi, health, supportedFields) ->
+                    WeightSyncDirection.MI_TO_HEALTH
+                else -> WeightSyncDirection.NONE
             }
         }
 
@@ -91,16 +115,39 @@ object WeightCompositionSync {
     private fun hasHealthCompositionDifference(
         mi: WeightMeasurement,
         health: WeightMeasurement,
+        supportedFields: Set<WeightCompositionField>,
     ): Boolean =
-        differs(health.bodyFatPercent, mi.bodyFatPercent, 0.1) ||
+        WeightCompositionField.BODY_FAT_PERCENT in supportedFields &&
+            differs(health.bodyFatPercent, mi.bodyFatPercent, 0.1) ||
+            WeightCompositionField.BMI in supportedFields &&
             differs(health.bmi, mi.bmi, 0.1) ||
+            WeightCompositionField.LEAN_BODY_MASS in supportedFields &&
             differs(health.leanBodyMassKg, mi.leanBodyMassKg, 0.05) ||
+            WeightCompositionField.BODY_WATER_MASS in supportedFields &&
             differs(health.bodyWaterMassKg, mi.bodyWaterMassKg, 0.05) ||
-            differs(health.bodyWaterPercent, mi.bodyWaterPercent, 0.1) ||
+            WeightCompositionField.BONE_MASS in supportedFields &&
             differs(health.boneMassKg, mi.boneMassKg, 0.05) ||
-            differs(health.basalMetabolismKcal, mi.basalMetabolismKcal, 1.0) ||
-            differs(health.fatMassKg, mi.fatMassKg, 0.05)
+            WeightCompositionField.BASAL_METABOLISM in supportedFields &&
+            differs(health.basalMetabolismKcal, mi.basalMetabolismKcal, 1.0)
 
-    private fun differs(healthValue: Double?, miValue: Double?, tolerance: Double): Boolean =
-        healthValue != null && (miValue == null || abs(healthValue - miValue) > tolerance)
+    private fun hasMiCompositionDifference(
+        mi: WeightMeasurement,
+        health: WeightMeasurement,
+        supportedFields: Set<WeightCompositionField>,
+    ): Boolean =
+        WeightCompositionField.BODY_FAT_PERCENT in supportedFields &&
+            differs(mi.bodyFatPercent, health.bodyFatPercent, 0.1) ||
+            WeightCompositionField.BMI in supportedFields &&
+            differs(mi.bmi, health.bmi, 0.1) ||
+            WeightCompositionField.LEAN_BODY_MASS in supportedFields &&
+            differs(mi.leanBodyMassKg, health.leanBodyMassKg, 0.05) ||
+            WeightCompositionField.BODY_WATER_MASS in supportedFields &&
+            differs(mi.bodyWaterMassKg, health.bodyWaterMassKg, 0.05) ||
+            WeightCompositionField.BONE_MASS in supportedFields &&
+            differs(mi.boneMassKg, health.boneMassKg, 0.05) ||
+            WeightCompositionField.BASAL_METABOLISM in supportedFields &&
+            differs(mi.basalMetabolismKcal, health.basalMetabolismKcal, 1.0)
+
+    private fun differs(sourceValue: Double?, targetValue: Double?, tolerance: Double): Boolean =
+        sourceValue != null && (targetValue == null || abs(sourceValue - targetValue) > tolerance)
 }

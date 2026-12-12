@@ -33,10 +33,17 @@ class MiDirectApiWeightUploadTest {
             "\"body_moisture_mass\":39.2",
             "\"moisture_rate\":56.0",
             "\"bone_mass\":2.8",
-            "\"basal_metabolism\":1600.0",
+            "\"basal_metabolism\":1600",
             "\"fat_mass\":14.0",
         ).forEach { assertTrue(it in payload, "missing $it in $payload") }
+        assertTrue("\"basal_metabolism\":1600," in payload)
+        assertFalse("\"basal_metabolism\":1600.0" in payload)
         assertTrue(Json.parseToJsonElement(payload).toString().startsWith("{"))
+
+        val fractionalBasal = WeightUploadPayload.valueJson(
+            WeightMeasurement(1_700_000_000L, 70.0, basalMetabolismKcal = 1_600.5),
+        )
+        assertTrue("\"basal_metabolism\":1600.5" in fractionalBasal)
     }
 
     @Test

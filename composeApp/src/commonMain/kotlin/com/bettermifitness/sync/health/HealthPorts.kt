@@ -108,8 +108,11 @@ interface HealthPermissionRequester {
  * Returns the latest sample regardless of sync window (sparse monthly weigh-ins).
  */
 interface HealthWeightReader {
-    /** Latest weight from Health Connect / HealthKit, or null if none. Loop-filtered (excludes mifit-*). */
+    /** Latest external weight, joined to nearby supported composition values (including self-written companions). */
     suspend fun readLatestWeight(): WeightMeasurement?
+
+    /** Composition fields this platform can read and write for a weight sample. */
+    fun supportedWeightCompositionFields(): Set<WeightCompositionField>
 }
 
 /** Full platform health façade (writes + availability + permissions + weight reads). */

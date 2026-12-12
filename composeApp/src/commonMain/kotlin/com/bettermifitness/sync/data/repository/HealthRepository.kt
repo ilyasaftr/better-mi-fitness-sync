@@ -558,8 +558,20 @@ class HealthRepository(
     private suspend fun syncWeightBidirectional() {
         runMetric("weight") {
             val miLatest = getMiLatestWeight()
-            val hcLatest = try { healthWriter.readLatestWeight() } catch (_: Exception) { null }
-            when (WeightCompositionSync.direction(miLatest, hcLatest)) {
+            val hcLatest = try {
+                healthWriter.readLatestWeight()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            when (
+                WeightCompositionSync.direction(
+                    miLatest,
+                    hcLatest,
+                    healthWriter.supportedWeightCompositionFields(),
+                )
+            ) {
                 WeightSyncDirection.NONE -> 0
                 WeightSyncDirection.MI_TO_HEALTH -> {
                     healthWriter.writeWeight(listOfNotNull(miLatest))

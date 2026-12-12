@@ -17,6 +17,7 @@ import androidx.health.connect.client.units.Percentage
 import androidx.health.connect.client.units.Power
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.time.MiTimezone
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 
 internal class AndroidWeightHealthStore(
@@ -176,6 +177,7 @@ internal class AndroidWeightHealthStore(
                         isSelfWritten(record.metadata.clientRecordId, record.metadata.dataOrigin.packageName),
                     )
                 },
+                includeSelfWritten = true,
             )
             val leanMass = WeightCompositionMatcher.nearest(
                 timestamp,
@@ -186,6 +188,7 @@ internal class AndroidWeightHealthStore(
                         isSelfWritten(record.metadata.clientRecordId, record.metadata.dataOrigin.packageName),
                     )
                 },
+                includeSelfWritten = true,
             )
             val waterMass = WeightCompositionMatcher.nearest(
                 timestamp,
@@ -196,6 +199,7 @@ internal class AndroidWeightHealthStore(
                         isSelfWritten(record.metadata.clientRecordId, record.metadata.dataOrigin.packageName),
                     )
                 },
+                includeSelfWritten = true,
             )
             val boneMass = WeightCompositionMatcher.nearest(
                 timestamp,
@@ -206,6 +210,7 @@ internal class AndroidWeightHealthStore(
                         isSelfWritten(record.metadata.clientRecordId, record.metadata.dataOrigin.packageName),
                     )
                 },
+                includeSelfWritten = true,
             )
             val basalMetabolism = WeightCompositionMatcher.nearest(
                 timestamp,
@@ -216,6 +221,7 @@ internal class AndroidWeightHealthStore(
                         isSelfWritten(record.metadata.clientRecordId, record.metadata.dataOrigin.packageName),
                     )
                 },
+                includeSelfWritten = true,
             )
 
             HealthDataNormalizer.normalizeWeight(
@@ -233,6 +239,8 @@ internal class AndroidWeightHealthStore(
                     ),
                 ),
             ).firstOrNull()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }
@@ -256,6 +264,8 @@ internal class AndroidWeightHealthStore(
                 records += response.records
                 pageToken = response.pageToken
             } while (pageToken != null)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             // A missing companion permission must not hide the weight sample.
         }
