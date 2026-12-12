@@ -128,6 +128,18 @@ object WorkoutWritePlanner {
         session.route.lastOrNull()?.timeSec,
     )
 
+    /**
+     * True only when a synced-mark snapshot captured for
+     * [capturedUserId] still belongs to the active session.
+     * Marks may suppress an import (skip) only for the account
+     * they were captured from: if logout or a successor sign-in
+     * changed the session since capture, the snapshot is stale
+     * and must not skip the successor's workouts, even though
+     * the generation check would reject new mark mutations.
+     */
+    fun isMarkSnapshotCurrent(capturedUserId: String?, activeUserId: String?): Boolean =
+        capturedUserId == activeUserId
+
     /** True when [session] matches a previously written workout and can be skipped. */
     fun isUnchanged(session: WorkoutSession, stored: Map<String, SyncedEntry>): Boolean =
         stored[identity(session)]?.summaryFingerprint == summaryFingerprint(session)

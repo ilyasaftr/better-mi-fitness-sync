@@ -119,12 +119,19 @@ class HealthRepository(
         enabled: Set<String>,
         expectedUserId: String?,
     ): SyncRunResult {
-        // Bind every fetch in this run to the captured account's client;
-        // a successor sign-in cannot redirect the producer mid-run.
-        if (expectedUserId != null) {
-            boundApi = session.apiFor(expectedUserId)
+        // Bind every fetch in this run to one account's client,
+        // even when the caller did not name the account: an
+        // unbound run would read the live client, so a successor
+        // sign-in mid-run could redirect fetches to the new
+        // account while the mark snapshot still belongs to the
+        // old one, and its marks could skip the successor's
+        // workouts. Binding both to the account active at start
+        // keeps snapshot and data source on the same session.
+        val runUserId = expectedUserId ?: session.activeUserIdOrNull
+        if (runUserId != null) {
+            boundApi = session.apiFor(runUserId)
                 ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
-            boundUserId = expectedUserId
+            boundUserId = runUserId
         }
         // Bind the synced-workout marks to the account generation
         // before any fetch starts, alongside the account client:
@@ -134,7 +141,7 @@ class HealthRepository(
         // to the workouts metric, which stops before any
         // destructive rewrite; other metrics still run.
         val syncedState = if ("workouts" in enabled) {
-            captureSyncedWorkoutState()
+            captureSyncedWorkoutState(runUserId)
         } else {
             null
         }
@@ -150,7 +157,7 @@ class HealthRepository(
         from: String,
         to: String,
         enabled: Set<String>,
-        syncedState: Result<SyncedWorkoutState>?,
+        syncedState: Result<BoundSyncedWorkoutState>?,
     ): SyncRunResult {
         sharedRefresh.reset()
         sawAuthFailure = false
@@ -623,7 +630,7 @@ class HealthRepository(
 
     suspend fun syncWorkouts(from: String, to: String) {
         runMetric("workouts") {
-            val syncedState = captureSyncedWorkoutState()
+            val syncedState = captureSyncedWorkoutState(session.activeUserIdOrNull)
             val parsed = MiFitnessParsers.parseWorkouts(
                 api.getSportRecordsByTime(activityFrom(from), to),
             )
@@ -649,7 +656,7 @@ class HealthRepository(
         to: String,
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
-        syncedState: Result<SyncedWorkoutState>,
+        syncedState: Result<BoundSyncedWorkoutState>,
     ) {
         runMetric("workouts") {
             val parsed = MiFitnessParsers.parseWorkouts(
@@ -663,16 +670,42 @@ class HealthRepository(
         }
     }
 
+    /** Synced-mark snapshot bound to the account it was captured for. */
+    private data class BoundSyncedWorkoutState(
+        val state: SyncedWorkoutState,
+        val userId: String?,
+    )
+
     /**
      * Reads the synced-workout marks with their account generation.
-     * Captured before fetching account data so the generation
-     * belongs to the account the data came from. Failures are
-     * returned, not thrown, so other metrics still run; the
-     * workouts metric rethrows before writing anything.
+     * Captured before fetching account data, for [userId], so the
+     * snapshot and the bound data source belong to the same
+     * session. If the active session is not [userId] before or
+     * after the read, the snapshot could belong to another
+     * account and is rejected. Failures are returned, not
+     * thrown, so other metrics still run; the workouts metric
+     * rethrows before writing or skipping anything.
      */
-    private suspend fun captureSyncedWorkoutState(): Result<SyncedWorkoutState> =
+    private suspend fun captureSyncedWorkoutState(
+        userId: String?,
+    ): Result<BoundSyncedWorkoutState> =
         try {
-            Result.success(syncedWorkouts.syncedWorkoutState())
+            if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
+                    userId,
+                    session.activeUserIdOrNull,
+                )
+            ) {
+                throw IllegalStateException("Account changed during sync")
+            }
+            val state = syncedWorkouts.syncedWorkoutState()
+            if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
+                    userId,
+                    session.activeUserIdOrNull,
+                )
+            ) {
+                throw IllegalStateException("Account changed during sync")
+            }
+            Result.success(BoundSyncedWorkoutState(state, userId))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -689,7 +722,7 @@ class HealthRepository(
     private suspend fun processWorkouts(
         parsed: List<WorkoutSession>,
         hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
-        syncedState: Result<SyncedWorkoutState>,
+        syncedState: Result<BoundSyncedWorkoutState>,
     ): Int {
         if (parsed.isEmpty()) return 0
         // Marks and generation were captured before fetching: if
@@ -700,7 +733,20 @@ class HealthRepository(
         // rewrite: without the marks I cannot invalidate them
         // first, and a failed replacement could leave a stale mark
         // skipping the restore.
-        val storedState = syncedState.getOrThrow()
+        val boundState = syncedState.getOrThrow()
+        // The generation check guards mark mutations, not the
+        // skip path: re-verify the snapshot still belongs to the
+        // active session before letting it suppress an import.
+        // A stale snapshot fails the metric; the next sync, bound
+        // to the successor, imports without the old marks.
+        if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
+                boundState.userId,
+                session.activeUserIdOrNull,
+            )
+        ) {
+            throw IllegalStateException("Account changed during sync")
+        }
+        val storedState = boundState.state
         val stored = storedState.entries
         // Destination ids are keyed by start alone; collapse
         // same-start workouts to the batch winner first so a

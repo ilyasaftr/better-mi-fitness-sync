@@ -214,6 +214,38 @@ class WorkoutWritePlannerTest {
     }
 
     @Test
+    fun staleSessionSnapshotCannotSkip() {
+        // Snapshot captured for one account, successor now active:
+        // the old marks must not suppress the successor's import.
+        assertFalse(
+            WorkoutWritePlanner.isMarkSnapshotCurrent(
+                capturedUserId = "old-account",
+                activeUserId = "successor-account",
+            ),
+        )
+        // Logout since capture is stale too.
+        assertFalse(
+            WorkoutWritePlanner.isMarkSnapshotCurrent(
+                capturedUserId = "old-account",
+                activeUserId = null,
+            ),
+        )
+        // No account at capture, successor signed in meanwhile.
+        assertFalse(
+            WorkoutWritePlanner.isMarkSnapshotCurrent(
+                capturedUserId = null,
+                activeUserId = "successor-account",
+            ),
+        )
+        assertTrue(
+            WorkoutWritePlanner.isMarkSnapshotCurrent(
+                capturedUserId = "same-account",
+                activeUserId = "same-account",
+            ),
+        )
+    }
+
+    @Test
     fun timeClampedWorkoutIsDetected() {
         val now = 1_700_000_000L
         // Ends 180s in the future: normalization clamps to now + 120.
