@@ -797,6 +797,17 @@ class HealthRepository(
                     written[WorkoutWritePlanner.identity(session)] =
                         WorkoutWritePlanner.entryFor(pending[index], session)
                 }
+                if (!writeComplete) {
+                    // Partial write: core workout saved, part of it
+                    // (route, recover HR, or a confirmed replacement)
+                    // did not land. Stay unmarked for retry, and
+                    // report the run as a partial failure instead
+                    // of success. Remaining workouts still run and
+                    // successful marks flush below before throwing.
+                    failures += IllegalStateException(
+                        "Workout write incomplete; will retry on next sync",
+                    )
+                }
             } catch (e: TimeoutCancellationException) {
                 failures += IllegalStateException(
                     "Workout write timed out after " +
