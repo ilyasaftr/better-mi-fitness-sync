@@ -140,6 +140,20 @@ object WorkoutWritePlanner {
     fun isMarkSnapshotCurrent(capturedUserId: String?, activeUserId: String?): Boolean =
         capturedUserId == activeUserId
 
+    /**
+     * As above, plus the marks generation: logout advances it
+     * when clearing marks, so a same-account sign-out/sign-in
+     * during a run also makes the captured snapshot stale even
+     * though the user id matches again.
+     */
+    fun isMarkSnapshotCurrent(
+        capturedUserId: String?,
+        activeUserId: String?,
+        capturedGeneration: Long,
+        currentGeneration: Long,
+    ): Boolean =
+        capturedUserId == activeUserId && capturedGeneration == currentGeneration
+
     /** True when [session] matches a previously written workout and can be skipped. */
     fun isUnchanged(session: WorkoutSession, stored: Map<String, SyncedEntry>): Boolean =
         stored[identity(session)]?.summaryFingerprint == summaryFingerprint(session)
@@ -174,7 +188,13 @@ object WorkoutWritePlanner {
      */
     fun isTimeClamped(session: WorkoutSession, nowSec: Long): Boolean {
         val maxAllowed = nowSec + HealthTimePolicy.CLOCK_SKEW_SECONDS
-        return session.startTime > maxAllowed || session.endTime > maxAllowed
+        // Writers normalize millisecond timestamps to epoch
+        // seconds; compare in the same unit or every
+        // millisecond-timestamped workout looks clamped and is
+        // rewritten on each sync.
+        val start = HealthDataNormalizer.toEpochSeconds(session.startTime)
+        val end = HealthDataNormalizer.toEpochSeconds(session.endTime)
+        return start > maxAllowed || end > maxAllowed
     }
 
     /** Cloud HR needs at least this many readings before it can count as dense. */
@@ -193,12 +213,25 @@ object WorkoutWritePlanner {
             session.activityType.lowercase() in INDOOR_ACTIVITY_TYPES
 
     private fun seriesChecksum(series: List<WorkoutTimedSample>): Long {
-        var hash = series.size.toLong()
-        for (sample in series) {
-            hash = hash * 31 + sample.timeSec
-            hash = hash * 31 + sample.value.toBits()
+        // FNV-1a style mixing: the previous polynomial checksum
+        // let timestamp revisions cancel out exactly, so changed
+        // cloud HR could keep the same fingerprint and be skipped.
+        var hash = 0xcbf29ce484222325uL
+        val prime = 0x100000001b3uL
+        fun mix(value: Long) {
+            var v = value.toULong()
+            repeat(8) {
+                hash = hash xor (v and 0xFFuL)
+                hash *= prime
+                v = v shr 8
+            }
         }
-        return hash
+        mix(series.size.toLong())
+        for (sample in series) {
+            mix(sample.timeSec)
+            mix(sample.value.toBits().toLong())
+        }
+        return (hash and 0x7FFFFFFFFFFFFFFFuL).toLong()
     }
 
     private const val PROTO_FREE_TRAINING = 8

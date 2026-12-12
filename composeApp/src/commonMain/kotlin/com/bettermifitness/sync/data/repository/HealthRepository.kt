@@ -739,9 +739,16 @@ class HealthRepository(
         // active session before letting it suppress an import.
         // A stale snapshot fails the metric; the next sync, bound
         // to the successor, imports without the old marks.
+        // Re-read the generation too: logout clears marks and
+        // advances it, so a same-account sign-out/sign-in during
+        // the fetch makes this snapshot stale even though the
+        // user id matches again.
+        val currentGeneration = syncedWorkouts.syncedWorkoutState().generation
         if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
                 boundState.userId,
                 session.activeUserIdOrNull,
+                boundState.state.generation,
+                currentGeneration,
             )
         ) {
             throw IllegalStateException("Account changed during sync")
@@ -772,7 +779,6 @@ class HealthRepository(
 
         val enriched = enrichWorkouts(pending, hrSamples)
         val failures = mutableListOf<Exception>()
-        val written = mutableMapOf<String, WorkoutWritePlanner.SyncedEntry>()
         enriched.forEachIndexed { index, enrichment ->
             val session = enrichment.session
             setState("workouts", SyncState.Progress(index, enriched.size))
@@ -794,8 +800,25 @@ class HealthRepository(
                 if (enrichment.complete && writeComplete &&
                     !WorkoutWritePlanner.isTimeClamped(session, writeStartedSec)
                 ) {
-                    written[WorkoutWritePlanner.identity(session)] =
-                        WorkoutWritePlanner.entryFor(pending[index], session)
+                    // Persist each confirmed mark before the next
+                    // write: cancelling during a later workout
+                    // must not lose marks for workouts Health
+                    // already confirmed.
+                    try {
+                        syncedWorkouts.markWorkoutsSynced(
+                            mapOf(
+                                WorkoutWritePlanner.identity(session) to
+                                    WorkoutWritePlanner.entryFor(pending[index], session),
+                            ),
+                            storedState.generation,
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Marks are an optimization; failing to
+                        // persist one only means the next sync
+                        // rewrites this workout.
+                    }
                 }
                 if (!writeComplete) {
                     // Partial write: core workout saved, part of it
@@ -820,16 +843,6 @@ class HealthRepository(
             }
         }
         setState("workouts", SyncState.Progress(enriched.size, enriched.size))
-        if (written.isNotEmpty()) {
-            try {
-                syncedWorkouts.markWorkoutsSynced(written, storedState.generation)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Marks are an optimization; failing to persist them only
-                // means the next sync rewrites these workouts.
-            }
-        }
         if (failures.isNotEmpty()) {
             throw IllegalStateException(
                 "${failures.size} of ${enriched.size} workout writes failed: " +

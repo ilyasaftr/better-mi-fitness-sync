@@ -246,6 +246,67 @@ class WorkoutWritePlannerTest {
     }
 
     @Test
+    fun sameAccountReloginMakesSnapshotStale() {
+        // Logout advances the marks generation; signing back into
+        // the same account does not revive the old snapshot.
+        assertFalse(
+            WorkoutWritePlanner.isMarkSnapshotCurrent(
+                capturedUserId = "same-account",
+                activeUserId = "same-account",
+                capturedGeneration = 3,
+                currentGeneration = 4,
+            ),
+        )
+        assertTrue(
+            WorkoutWritePlanner.isMarkSnapshotCurrent(
+                capturedUserId = "same-account",
+                activeUserId = "same-account",
+                capturedGeneration = 3,
+                currentGeneration = 3,
+            ),
+        )
+    }
+
+    @Test
+    fun revisedCloudHeartRateTimestampsChangeFingerprint() {
+        // These timestamp pairs cancelled exactly in the old
+        // polynomial checksum.
+        val start = 1_700_000_000L
+        val first = session(
+            endTime = start + 1800,
+            heartRateSeries = listOf(
+                WorkoutTimedSample(start + 10, 100.0),
+                WorkoutTimedSample(start + 1010, 100.0),
+            ),
+        )
+        val revised = session(
+            endTime = start + 1800,
+            heartRateSeries = listOf(
+                WorkoutTimedSample(start + 11, 100.0),
+                WorkoutTimedSample(start + 49, 100.0),
+            ),
+        )
+        assertNotEquals(
+            WorkoutWritePlanner.summaryFingerprint(first),
+            WorkoutWritePlanner.summaryFingerprint(revised),
+        )
+    }
+
+    @Test
+    fun millisecondTimestampsAreNotTimeClamped() {
+        val now = 1_700_000_000L
+        assertFalse(
+            WorkoutWritePlanner.isTimeClamped(
+                session(
+                    startTime = (now - 3600) * 1000,
+                    endTime = (now - 1800) * 1000,
+                ),
+                now,
+            ),
+        )
+    }
+
+    @Test
     fun timeClampedWorkoutIsDetected() {
         val now = 1_700_000_000L
         // Ends 180s in the future: normalization clamps to now + 120.
