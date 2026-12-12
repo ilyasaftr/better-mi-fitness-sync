@@ -390,6 +390,19 @@ class LoginViewModel(
             }
             try {
                 val effectiveDeviceId = tokenStore.credentials.restoreDeviceId(trustedDeviceId)
+                if (effectiveDeviceId != trustedDeviceId) {
+                    val freshLoginUrl = browserLoginUrl()
+                    uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            step = LoginStep.BrowserFallback,
+                            browserLoginUrl = freshLoginUrl,
+                            errorMessage = "That redirect is for a different device. " +
+                                "Open the sign-in link shown here, then paste its new redirect URL.",
+                        )
+                    }
+                    return@launch
+                }
                 when (
                     val result = miAuth.login(
                         email = email,
