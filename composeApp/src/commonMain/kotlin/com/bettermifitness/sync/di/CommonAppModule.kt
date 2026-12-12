@@ -60,7 +60,7 @@ fun commonAppModule(): Module = module {
             },
             silentRelogin = get<SilentRelogin>(),
             fetchAvatarIcon = { credentials, onRotated ->
-                com.mifitness.miclient.auth.MiAccountAvatar.fetchIconUrl(auth, credentials, onRotated)
+                com.mifitness.miclient.auth.MiAccountAvatar.fetchIconUrl(credentials, onRotated)
             },
         )
     }
