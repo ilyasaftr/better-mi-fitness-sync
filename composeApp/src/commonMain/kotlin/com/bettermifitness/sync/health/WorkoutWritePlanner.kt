@@ -6,8 +6,11 @@ import com.bettermifitness.sync.data.api.WorkoutTimedSample
 /**
  * Decides which workouts still need a Health write.
  *
- * A workout is identified by start time + activity type (the sport report
- * carries no stable per-workout id into [WorkoutSession]). Two fingerprints
+ * A workout is identified by its normalized start time alone, matching
+ * the destination ids in Health Connect and HealthKit (the sport report
+ * carries no stable per-workout id into [WorkoutSession]); activity type
+ * stays in the fingerprint so a type change still triggers replacement.
+ * Two fingerprints
  * are kept per workout: a summary fingerprint computed before FDS
  * enrichment, so an unchanged workout skips both the file downloads and the
  * Health write, and a content fingerprint of the enriched session that was
@@ -22,7 +25,7 @@ object WorkoutWritePlanner {
     )
 
     fun identity(session: WorkoutSession): String =
-        "${session.startTime}:${session.activityType}"
+        HealthDataNormalizer.toEpochSeconds(session.startTime).toString()
 
     /**
      * Collapses workouts that share a destination identity.
@@ -39,11 +42,24 @@ object WorkoutWritePlanner {
      */
     fun dedupeByDestination(sessions: List<WorkoutSession>): List<WorkoutSession> {
         val byStart = LinkedHashMap<Long, WorkoutSession>(sessions.size)
+        val nowSec = HealthTimePolicy.nowEpochSeconds()
         for (session in sessions) {
-            byStart[HealthDataNormalizer.toEpochSeconds(session.startTime)] = session
+            // Apply the platform normalization eligibility rules
+            // before selecting the winner: an ineligible later
+            // workout (over 24 hours, or not yet started) must not
+            // discard an eligible earlier one at the same start.
+            val start = HealthDataNormalizer.toEpochSeconds(session.startTime)
+            val end = HealthDataNormalizer.toEpochSeconds(session.endTime)
+            val clamped = HealthTimePolicy.clampInterval(start, end, nowSec)
+                ?: continue
+            if (clamped.second - clamped.first > MAX_WORKOUT_DURATION_SEC) continue
+            byStart[start] = session
         }
         return byStart.values.sortedBy { it.startTime }
     }
+
+    /** Matches the platform normalization cap on workout length. */
+    private const val MAX_WORKOUT_DURATION_SEC = 24 * 3600L
 
     /**
      * Fingerprint of the summary fields plus the cloud HR series attached

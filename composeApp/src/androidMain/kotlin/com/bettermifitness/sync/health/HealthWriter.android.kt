@@ -355,7 +355,13 @@ actual class HealthWriter(private val context: Context) : HealthStore {
 
     actual override suspend fun writeWorkouts(sessions: List<WorkoutSession>): Boolean {
         val clean = HealthDataNormalizer.normalizeWorkouts(sessions)
-        if (clean.isEmpty()) return true
+        // Normalization-rejected sessions (e.g. over 24 hours)
+        // were not written; report incomplete instead of letting
+        // the caller mark them synced.
+        var complete = clean.size >= sessions
+            .map { HealthDataNormalizer.toEpochSeconds(it.startTime) }
+            .distinct().size
+        if (clean.isEmpty()) return complete
         val factory = AndroidWorkoutRecordFactory()
         // Record versions are content hashes, so a richer re-sync (e.g. per-second HR found later) can carry a
         // LOWER version than what Health Connect holds, and Health Connect then silently keeps the old record.
@@ -369,6 +375,13 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                         .onFailure { e ->
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             Log.w(TAG, "could not delete previous workout records before re-insert", e)
+                            // The insert below can be ignored when
+                            // its content version is lower than the
+                            // record that failed to delete, so the
+                            // replacement is unconfirmed: report
+                            // incomplete and let the next sync retry
+                            // instead of marking it synced.
+                            complete = false
                         }
                 }
             }
@@ -377,9 +390,9 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 client.insertRecords(chunk)
             }
         }
-        // Insert failures throw; a failed pre-delete only logs and
-        // the insert still lands the current content.
-        return true
+        // Insert failures throw. A failed pre-delete still lets
+        // the insert attempt land, but reports incomplete above.
+        return complete
     }
 
     actual override suspend fun writeSpO2(samples: List<SpO2Sample>) {

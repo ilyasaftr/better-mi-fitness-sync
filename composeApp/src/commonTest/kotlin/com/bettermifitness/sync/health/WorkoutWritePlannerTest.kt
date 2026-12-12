@@ -184,6 +184,36 @@ class WorkoutWritePlannerTest {
     }
 
     @Test
+    fun identityIsDestinationStartAlone() {
+        // Marks keyed by start alone: a type change at the same
+        // start replaces the mark instead of leaving both, while
+        // the fingerprint still detects the change.
+        val running = session(activityType = "outdoor_running")
+        val cycling = session(activityType = "outdoor_riding")
+        assertEquals(
+            WorkoutWritePlanner.identity(running),
+            WorkoutWritePlanner.identity(cycling),
+        )
+        assertNotEquals(
+            WorkoutWritePlanner.summaryFingerprint(running),
+            WorkoutWritePlanner.summaryFingerprint(cycling),
+        )
+    }
+
+    @Test
+    fun ineligibleWorkoutDoesNotDiscardEligibleSameStart() {
+        val eligible = session(activityType = "outdoor_running")
+        val tooLong = session(
+            activityType = "outdoor_riding",
+            endTime = 1_700_000_000 + 25 * 3600,
+        )
+        assertEquals(
+            listOf(eligible),
+            WorkoutWritePlanner.dedupeByDestination(listOf(eligible, tooLong)),
+        )
+    }
+
+    @Test
     fun timeClampedWorkoutIsDetected() {
         val now = 1_700_000_000L
         // Ends 180s in the future: normalization clamps to now + 120.

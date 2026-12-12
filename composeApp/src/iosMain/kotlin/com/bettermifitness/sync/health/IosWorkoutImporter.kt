@@ -43,7 +43,12 @@ class IosWorkoutImporter(
      */
     suspend fun importAll(sessions: List<WorkoutSession>): Boolean {
         val clean = HealthDataNormalizer.normalizeWorkouts(sessions)
-        var complete = true
+        // Normalization-rejected sessions (e.g. over 24 hours)
+        // were not written; report incomplete instead of letting
+        // the caller mark them synced.
+        var complete = clean.size >= sessions
+            .map { HealthDataNormalizer.toEpochSeconds(it.startTime) }
+            .distinct().size
         for (session in clean) {
             val sessionComplete = try {
                 importWithBuilder(session)
