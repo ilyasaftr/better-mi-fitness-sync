@@ -197,7 +197,7 @@
     <string name="settings_shortcuts_help">Használja a “Sync Better Mi Fitness” alkalmazás cél vagy gyorsbillentyűjét a kézi háttérben futtatáshoz.</string>
     <string name="settings_log_out">Kijelentkezés</string>
     <string name="settings_log_out_confirm">A szinkronizáláshoz újbóli bejelentkezés szükséges. A szinkronizált egészségügyi adatok megmaradnak.</string>
-    <string name="common_cancel">Mégse</string>
+    <string name="common_cancel">Mégsem</string>
     <string name="settings_section_appearance">Megjelenés</string>
     <string name="settings_dynamic_color">Dinamikus szín</string>
     <string name="settings_dynamic_color_detail">Színek használata a háttérképből (Android 12+)</string>
