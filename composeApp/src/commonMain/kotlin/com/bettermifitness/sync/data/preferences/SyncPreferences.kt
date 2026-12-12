@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.bettermifitness.sync.health.WorkoutWritePlanner
@@ -147,22 +148,33 @@ class SyncPreferences(
         dataStore.edit { it[SYNC_RANGE_DAYS_KEY] = days }
     }
 
-    override suspend fun syncedWorkouts(): Map<String, WorkoutWritePlanner.SyncedEntry> {
-        val raw = dataStore.data.first()[SYNCED_WORKOUTS_KEY].orEmpty()
-        return raw.mapNotNull { entry ->
+    override suspend fun syncedWorkoutState(): SyncedWorkoutState {
+        val prefs = dataStore.data.first()
+        val raw = prefs[SYNCED_WORKOUTS_KEY].orEmpty()
+        val entries = raw.mapNotNull { entry ->
             val parts = entry.split("=")
             if (parts.size != 3) return@mapNotNull null
             val summary = parts[1].toLongOrNull() ?: return@mapNotNull null
             val content = parts[2].toLongOrNull() ?: return@mapNotNull null
             parts[0] to WorkoutWritePlanner.SyncedEntry(summary, content)
         }.toMap()
+        return SyncedWorkoutState(
+            generation = prefs[SYNCED_WORKOUTS_GENERATION_KEY] ?: 0L,
+            entries = entries,
+        )
     }
 
     override suspend fun markWorkoutsSynced(
         entries: Map<String, WorkoutWritePlanner.SyncedEntry>,
+        generation: Long,
     ) {
         if (entries.isEmpty()) return
         dataStore.edit { prefs ->
+            // Reject marks from a sync that started before logout or an
+            // account change advanced the generation.
+            if ((prefs[SYNCED_WORKOUTS_GENERATION_KEY] ?: 0L) != generation) {
+                return@edit
+            }
             val merged = (prefs[SYNCED_WORKOUTS_KEY].orEmpty()
                 .associateBy { it.substringBefore("=") } +
                 entries.mapValues { (id, entry) ->
@@ -177,8 +189,31 @@ class SyncPreferences(
         }
     }
 
+    override suspend fun removeSyncedWorkouts(
+        identities: Set<String>,
+        generation: Long,
+    ) {
+        if (identities.isEmpty()) return
+        dataStore.edit { prefs ->
+            if ((prefs[SYNCED_WORKOUTS_GENERATION_KEY] ?: 0L) != generation) {
+                return@edit
+            }
+            val kept = prefs[SYNCED_WORKOUTS_KEY].orEmpty()
+                .filterNot { it.substringBefore("=") in identities }
+            if (kept.isEmpty()) {
+                prefs.remove(SYNCED_WORKOUTS_KEY)
+            } else {
+                prefs[SYNCED_WORKOUTS_KEY] = kept.toSet()
+            }
+        }
+    }
+
     override suspend fun clearSyncedWorkouts() {
-        dataStore.edit { it.remove(SYNCED_WORKOUTS_KEY) }
+        dataStore.edit { prefs ->
+            prefs[SYNCED_WORKOUTS_GENERATION_KEY] =
+                (prefs[SYNCED_WORKOUTS_GENERATION_KEY] ?: 0L) + 1
+            prefs.remove(SYNCED_WORKOUTS_KEY)
+        }
     }
 
     /**
@@ -207,7 +242,11 @@ class SyncPreferences(
         remove(LAST_BACKGROUND_SYNC_MESSAGE_KEY)
         // Synced-workout marks belong to the previous account; clearing
         // them on logout is also the escape hatch that forces workouts
-        // to be rewritten on the next sync.
+        // to be rewritten on the next sync. Advancing the generation in
+        // the same transaction stops a sync still finishing after
+        // logout from recreating the previous account's marks.
+        this[SYNCED_WORKOUTS_GENERATION_KEY] =
+            (this[SYNCED_WORKOUTS_GENERATION_KEY] ?: 0L) + 1
         remove(SYNCED_WORKOUTS_KEY)
     }
 
@@ -241,6 +280,8 @@ class SyncPreferences(
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
         private val DYNAMIC_COLOR_KEY = stringPreferencesKey("dynamic_color")
         private val SYNCED_WORKOUTS_KEY = stringSetPreferencesKey("synced_workouts")
+        private val SYNCED_WORKOUTS_GENERATION_KEY =
+            longPreferencesKey("synced_workouts_generation")
         private const val MAX_SYNCED_WORKOUTS = 1000
     }
 }

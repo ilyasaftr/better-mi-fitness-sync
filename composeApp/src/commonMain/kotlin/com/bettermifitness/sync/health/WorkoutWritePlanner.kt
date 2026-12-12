@@ -42,6 +42,12 @@ object WorkoutWritePlanner {
         session.avgPaceSecPerKm,
         session.avgCadenceSpm,
         session.trainLoad,
+        session.elevationGainM,
+        session.elevationLossM,
+        session.maxElevationM,
+        session.minElevationM,
+        session.avgElevationM,
+        session.vo2Max,
         seriesChecksum(session.heartRateSeries),
     )
 
@@ -72,19 +78,37 @@ object WorkoutWritePlanner {
         )
 
     /**
-     * Whether enrichment produced the detail a later sync could still add.
-     * A workout whose record file failed to download keeps sparse HR; it is
-     * written now but not marked synced, so the next sync retries enrichment
-     * instead of skipping a permanently sparse copy.
+     * Cloud HR counts as dense enough to skip the per-second record
+     * download: at least [DENSE_CLOUD_HR_SERIES] readings and roughly
+     * one reading per [DENSE_CLOUD_HR_INTERVAL_SEC] seconds. This is
+     * the single condition both the download decision and the
+     * completeness check use, so a failed record download for a
+     * workout under the threshold stays retryable instead of being
+     * marked synced with sparse HR.
      */
-    fun isEnrichmentComplete(session: WorkoutSession): Boolean {
-        if (session.gpsDeviceSid.isNullOrBlank()) return true
-        val durationSec = (session.endTime - session.startTime).coerceAtLeast(0)
-        if (durationSec == 0L) return true
-        // Per-second record HR, or cloud HR at roughly one reading per
-        // 15 seconds, means the record file was not needed or arrived.
-        return session.heartRateSeries.size * 15L >= durationSec
+    fun isCloudHrDense(count: Int, startTime: Long, endTime: Long): Boolean {
+        val durationSec = (endTime - startTime).coerceAtLeast(0)
+        return count >= DENSE_CLOUD_HR_SERIES &&
+            count * DENSE_CLOUD_HR_INTERVAL_SEC >= durationSec
     }
+
+    /**
+     * True when platform normalization would clamp or drop this
+     * session's interval at [nowSec] (end beyond the clock-skew
+     * allowance, or start still in the future). Such a write stores a
+     * shortened interval, so the workout must not be marked synced;
+     * a later sync rewrites it in full once time catches up.
+     */
+    fun isTimeClamped(session: WorkoutSession, nowSec: Long): Boolean {
+        val maxAllowed = nowSec + HealthTimePolicy.CLOCK_SKEW_SECONDS
+        return session.startTime > maxAllowed || session.endTime > maxAllowed
+    }
+
+    /** Cloud HR needs at least this many readings before it can count as dense. */
+    const val DENSE_CLOUD_HR_SERIES = 60
+
+    /** Cloud HR counts as dense at one reading per this many seconds of workout. */
+    const val DENSE_CLOUD_HR_INTERVAL_SEC = 15L
 
     /**
      * Indoor workouts have no GPS file on the server; requesting one only

@@ -12,19 +12,24 @@ class WorkoutWritePlannerTest {
 
     private fun session(
         startTime: Long = 1_700_000_000,
+        endTime: Long = startTime + 3600,
         activityType: String = "dumbbell_training",
         caloriesKcal: Double? = 300.0,
         heartRateSeries: List<WorkoutTimedSample> = emptyList(),
         gpsDeviceSid: String? = "sid",
         gpsProtoType: Int? = 8,
+        elevationGainM: Double? = null,
+        vo2Max: Double? = null,
     ) = WorkoutSession(
         startTime = startTime,
-        endTime = startTime + 3600,
+        endTime = endTime,
         activityType = activityType,
         caloriesKcal = caloriesKcal,
         heartRateSeries = heartRateSeries,
         gpsDeviceSid = gpsDeviceSid,
         gpsProtoType = gpsProtoType,
+        elevationGainM = elevationGainM,
+        vo2Max = vo2Max,
     )
 
     @Test
@@ -90,23 +95,75 @@ class WorkoutWritePlannerTest {
     }
 
     @Test
-    fun sparseEnrichmentIsNotMarkedComplete() {
-        // One hour, only cloud HR once a minute: record file likely failed.
-        val sparse = session(
-            heartRateSeries = (0 until 60).map {
-                WorkoutTimedSample(1_700_000_000 + it * 60L, 120.0)
-            },
+    fun cloudHeartRateDensityNeedsMinimumCount() {
+        // 300-second workout, 20 cloud samples: one per 15 seconds but
+        // under the 60-sample floor, so the record download is still
+        // needed and a failure stays retryable.
+        assertFalse(
+            WorkoutWritePlanner.isCloudHrDense(
+                count = 20,
+                startTime = 1_700_000_000,
+                endTime = 1_700_000_300,
+            ),
         )
-        assertFalse(WorkoutWritePlanner.isEnrichmentComplete(sparse))
-
-        val dense = session(
-            heartRateSeries = (0 until 3600).map {
-                WorkoutTimedSample(1_700_000_000L + it, 120.0)
-            },
+        assertFalse(
+            WorkoutWritePlanner.isCloudHrDense(
+                count = 59,
+                startTime = 1_700_000_000,
+                endTime = 1_700_000_600,
+            ),
         )
-        assertTrue(WorkoutWritePlanner.isEnrichmentComplete(dense))
         assertTrue(
-            WorkoutWritePlanner.isEnrichmentComplete(session(gpsDeviceSid = null)),
+            WorkoutWritePlanner.isCloudHrDense(
+                count = 240,
+                startTime = 1_700_000_000,
+                endTime = 1_700_003_600,
+            ),
+        )
+    }
+
+    @Test
+    fun elevationAndVo2MaxChangesInvalidateSkip() {
+        val workout = session(elevationGainM = 100.0, vo2Max = 40.0)
+        val stored = mapOf(
+            WorkoutWritePlanner.identity(workout) to
+                WorkoutWritePlanner.entryFor(workout, workout),
+        )
+        assertFalse(
+            WorkoutWritePlanner.isUnchanged(
+                session(elevationGainM = 120.0, vo2Max = 40.0),
+                stored,
+            ),
+        )
+        assertFalse(
+            WorkoutWritePlanner.isUnchanged(
+                session(elevationGainM = 100.0, vo2Max = 42.0),
+                stored,
+            ),
+        )
+    }
+
+    @Test
+    fun timeClampedWorkoutIsDetected() {
+        val now = 1_700_000_000L
+        // Ends 180s in the future: normalization clamps to now + 120.
+        assertTrue(
+            WorkoutWritePlanner.isTimeClamped(
+                session(startTime = now - 3600, endTime = now + 180),
+                now,
+            ),
+        )
+        assertTrue(
+            WorkoutWritePlanner.isTimeClamped(
+                session(startTime = now + 180, endTime = now + 3600),
+                now,
+            ),
+        )
+        assertFalse(
+            WorkoutWritePlanner.isTimeClamped(
+                session(startTime = now - 3600, endTime = now + 60),
+                now,
+            ),
         )
     }
 

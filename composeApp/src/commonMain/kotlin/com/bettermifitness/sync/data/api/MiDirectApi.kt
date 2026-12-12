@@ -2,6 +2,7 @@ package com.bettermifitness.sync.data.api
 
 import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.mifitness.miclient.api.MiDataClient
+import com.mifitness.miclient.api.MiApiException
 import com.mifitness.miclient.fds.FdsClient
 import com.mifitness.miclient.fds.FdsKeys
 import com.mifitness.miclient.gps.GpsPoint
@@ -151,21 +152,37 @@ class MiDirectApi(private val client: MiDataClient) {
     }
 
     /**
+     * Outcome of [enrichWorkoutDetails]: the enriched [session] and
+     * whether enrichment is [complete]. Incomplete means a GPS, record,
+     * or recover download failed in a way a later sync could succeed
+     * at, so the workout must not be marked synced yet. A file that
+     * definitively does not exist on the server (never uploaded) does
+     * not make enrichment incomplete.
+     */
+    data class WorkoutEnrichment(
+        val session: WorkoutSession,
+        val complete: Boolean,
+    )
+
+    /**
      * Downloads FDS sport files (GPS + record + recover) and merges into [base].
-     * Failures are non-fatal — returns [base] with whatever could be filled.
+     * Failures are non-fatal — returns [base] with whatever could be filled,
+     * flagged incomplete when a retryable download failed.
      * Reuses one [FdsClient] for all three files so engine/TLS setup happens once.
      */
     suspend fun enrichWorkoutDetails(
         base: WorkoutSession,
         fds: FdsClient = FdsClient(client),
         closeFds: Boolean = true,
-    ): WorkoutSession {
-        val sid = base.gpsDeviceSid ?: return base
-        val ts = base.gpsTimestampSec ?: return base
-        val tz = base.gpsTzIn15Min ?: base.tzIn15Min ?: return base
-        val proto = base.gpsProtoType ?: return base
+    ): WorkoutEnrichment {
+        val sid = base.gpsDeviceSid ?: return WorkoutEnrichment(base, complete = true)
+        val ts = base.gpsTimestampSec ?: return WorkoutEnrichment(base, complete = true)
+        val tz = base.gpsTzIn15Min ?: base.tzIn15Min
+            ?: return WorkoutEnrichment(base, complete = true)
+        val proto = base.gpsProtoType ?: return WorkoutEnrichment(base, complete = true)
         return try {
             var out = base
+            var retryableFailure = false
             // GPS route (indoor workouts have no GPS file; skip the
             // guaranteed-failing request)
             if (!WorkoutWritePlanner.shouldSkipGpsFile(base)) try {
@@ -176,7 +193,9 @@ class MiDirectApi(private val client: MiDataClient) {
                 if (points.size >= 2) out = out.copy(route = points)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) { /* optional */ }
+            } catch (e: Exception) {
+                if (e !is MiApiException.NotFound) retryableFailure = true
+            }
 
             // Skip record download when cloud HR is already dense for the workout length — saves a file
             // fetch. A long workout can hold 60+ sparse cloud readings and still need the per-second record.
@@ -201,8 +220,10 @@ class MiDirectApi(private val client: MiDataClient) {
                         },
                     )
                 } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) { /* optional */ }
+                    throw e
+                } catch (e: Exception) {
+                    if (e !is MiApiException.NotFound) retryableFailure = true
+                }
             }
 
             // Recover HR after workout
@@ -215,9 +236,11 @@ class MiDirectApi(private val client: MiDataClient) {
                 if (recover.isNotEmpty()) out = out.copy(recoverHeartRateSeries = recover)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) { /* optional */ }
+            } catch (e: Exception) {
+                if (e !is MiApiException.NotFound) retryableFailure = true
+            }
 
-            out
+            WorkoutEnrichment(out, complete = !retryableFailure)
         } finally {
             if (closeFds) fds.close()
         }
@@ -268,16 +291,8 @@ class MiDirectApi(private val client: MiDataClient) {
     }
 
     companion object {
-        /** Cloud HR needs at least this many readings before it can count as dense. */
-        const val DENSE_CLOUD_HR_SERIES = 60
-
-        /** Cloud HR counts as dense at one reading per this many seconds of workout. */
-        const val DENSE_CLOUD_HR_INTERVAL_SEC = 15L
-
-        internal fun isCloudHrDense(count: Int, startTime: Long, endTime: Long): Boolean {
-            val durationSec = (endTime - startTime).coerceAtLeast(0)
-            return count >= DENSE_CLOUD_HR_SERIES && count * DENSE_CLOUD_HR_INTERVAL_SEC >= durationSec
-        }
+        internal fun isCloudHrDense(count: Int, startTime: Long, endTime: Long): Boolean =
+            WorkoutWritePlanner.isCloudHrDense(count, startTime, endTime)
     }
 
     /**

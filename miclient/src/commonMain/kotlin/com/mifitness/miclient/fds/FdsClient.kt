@@ -72,11 +72,11 @@ class FdsClient(
         val key = FdsKeys.serverKey(suffix, timeSec)
         val entry = result[key]?.jsonObject
             ?: result.values.firstOrNull()?.jsonObject
-            ?: throw MiApiException.Unexpected("gen_download_url: no entry for $key (keys=${result.keys})")
+            ?: throw MiApiException.NotFound("gen_download_url: no entry for $key (keys=${result.keys})")
         val url = entry["url"]?.jsonPrimitive?.contentOrNull
             ?: throw MiApiException.Unexpected("gen_download_url: missing url")
         val objectKey = entry["obj_key"]?.jsonPrimitive?.contentOrNull
-            ?: throw MiApiException.Unexpected("gen_download_url: missing obj_key")
+            ?: throw MiApiException.NotFound("gen_download_url: missing obj_key")
         return DownloadMeta(
             url = url,
             objectName = entry["obj_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),

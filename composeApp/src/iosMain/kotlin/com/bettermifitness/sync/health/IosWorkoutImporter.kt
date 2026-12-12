@@ -4,6 +4,7 @@ import com.bettermifitness.sync.data.api.WorkoutRoutePoint
 import com.bettermifitness.sync.data.api.WorkoutSession
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.Foundation.NSDate
@@ -22,7 +23,6 @@ import platform.HealthKit.HKWorkoutSessionLocationTypeIndoor
 import platform.HealthKit.HKWorkoutSessionLocationTypeOutdoor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.suspendCoroutine
 
 /**
  * Imports a single Mi workout into HealthKit (SRP: orchestration only).
@@ -83,6 +83,8 @@ class IosWorkoutImporter(
             try {
                 addSamples(builder, list)
                 formAdded += list.size
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 NSLog("BetterMi: skip form type $typeId: ${e.message}")
             }
@@ -99,6 +101,8 @@ class IosWorkoutImporter(
         if (session.route.size >= 2) {
             try {
                 saveRoute(workout, session.route)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 NSLog("BetterMi: route failed: ${e.message}")
             }
@@ -125,15 +129,30 @@ class IosWorkoutImporter(
         if (session.route.size >= 2) {
             try {
                 saveRoute(workout, session.route)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) { /* best-effort */ }
         }
         // HealthKit accepts large sample arrays; small chunks turn one
-        // workout into hundreds of sequential saves.
-        samples.allSamples(session, version).chunked(HEALTHKIT_SAVE_CHUNK_SIZE).forEach { chunk ->
-            try {
-                saveObjects(chunk)
-            } catch (_: Exception) { /* optional */ }
-        }
+        // workout into hundreds of sequential saves. Core-sample
+        // failures propagate so the caller does not mark the workout
+        // synced with its heart rate missing; form metrics stay
+        // optional per type, matching the builder path.
+        samples.coreSamples(session, version)
+            .chunked(HEALTHKIT_SAVE_CHUNK_SIZE)
+            .forEach { chunk -> saveObjects(chunk) }
+        samples.formSamples(session, version)
+            .groupBy { it.quantityType.identifier }
+            .forEach { (typeId, list) ->
+                try {
+                    list.chunked(HEALTHKIT_SAVE_CHUNK_SIZE)
+                        .forEach { chunk -> saveObjects(chunk) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    NSLog("BetterMi: skip form type $typeId: ${e.message}")
+                }
+            }
         saveRecoverHr(session, version)
     }
 
@@ -142,12 +161,15 @@ class IosWorkoutImporter(
         if (list.isEmpty()) return
         try {
             saveObjects(list)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) { /* optional */ }
     }
 
     private suspend fun beginCollection(builder: HKWorkoutBuilder, start: NSDate) {
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             builder.beginCollectionWithStartDate(start) { ok, error ->
+                if (!cont.isActive) return@beginCollectionWithStartDate
                 if (ok) cont.resume(Unit)
                 else cont.resumeWithException(
                     Exception(error?.localizedDescription ?: "beginCollection failed"),
@@ -157,7 +179,7 @@ class IosWorkoutImporter(
     }
 
     private suspend fun addMetadata(builder: HKWorkoutBuilder, meta: Map<Any?, Any?>) {
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             builder.addMetadata(meta) { ok, error ->
                 if (ok) cont.resume(Unit)
                 else cont.resumeWithException(
@@ -170,7 +192,7 @@ class IosWorkoutImporter(
     private suspend fun addSamples(builder: HKWorkoutBuilder, list: List<HKQuantitySample>) {
         if (list.isEmpty()) return
         list.chunked(HEALTHKIT_SAVE_CHUNK_SIZE).forEach { chunk ->
-            suspendCoroutine { cont ->
+            suspendCancellableCoroutine { cont ->
                 @Suppress("UNCHECKED_CAST")
                 builder.addSamples(chunk as List<HKSample>) { ok, error ->
                     if (ok) cont.resume(Unit)
@@ -183,7 +205,7 @@ class IosWorkoutImporter(
     }
 
     private suspend fun endCollection(builder: HKWorkoutBuilder, end: NSDate) {
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             builder.endCollectionWithEndDate(end) { ok, error ->
                 if (ok) cont.resume(Unit)
                 else cont.resumeWithException(
@@ -194,7 +216,7 @@ class IosWorkoutImporter(
     }
 
     private suspend fun finishWorkout(builder: HKWorkoutBuilder): HKWorkout =
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             builder.finishWorkoutWithCompletion { finished, error ->
                 if (finished != null) cont.resume(finished)
                 else cont.resumeWithException(
@@ -215,7 +237,7 @@ class IosWorkoutImporter(
             )
         }
         val routeBuilder = HKWorkoutRouteBuilder(healthStore = healthStore, device = null)
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             routeBuilder.insertRouteData(locations) { success, error ->
                 if (!success) {
                     cont.resumeWithException(
