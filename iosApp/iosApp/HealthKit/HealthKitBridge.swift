@@ -31,6 +31,7 @@ import HealthKit
         let ids: [HKQuantityTypeIdentifier] = [
             .heartRate, .restingHeartRate, .stepCount, .distanceWalkingRunning,
             .activeEnergyBurned, .oxygenSaturation, .bodyMass, .bodyFatPercentage,
+            .leanBodyMass, .bodyMassIndex,
             .bodyTemperature, .bloodPressureSystolic, .bloodPressureDiastolic, .vo2Max,
             // Running form (iOS 16+) — no RunningCadence in public HealthKit
             .runningSpeed, .runningStrideLength, .runningPower,
@@ -60,7 +61,16 @@ import HealthKit
         typesToShare.insert(HKObjectType.workoutType())
         typesToShare.insert(HKSeriesType.workoutRoute())
 
-        healthStore.requestAuthorization(toShare: typesToShare, read: []) { success, error in
+        let readIdentifiers: [HKQuantityTypeIdentifier] = [
+            .bodyMass, .bodyFatPercentage, .leanBodyMass, .bodyMassIndex,
+        ]
+        var typesToRead = Set<HKObjectType>()
+        for identifier in readIdentifiers {
+            if let type = HKQuantityType.quantityType(forIdentifier: identifier) {
+                typesToRead.insert(type)
+            }
+        }
+        healthStore.requestAuthorization(toShare: typesToShare, read: typesToRead) { success, error in
             completion(success, error)
         }
     }

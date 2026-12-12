@@ -18,6 +18,67 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
+internal object WeightUploadPayload {
+    fun hasComposition(measurement: WeightMeasurement): Boolean =
+        measurement.bodyFatPercent != null ||
+            measurement.leanBodyMassKg != null ||
+            measurement.bmi != null ||
+            measurement.bodyWaterMassKg != null ||
+            measurement.bodyWaterPercent != null ||
+            measurement.boneMassKg != null ||
+            measurement.basalMetabolismKcal != null ||
+            measurement.fatMassKg != null
+
+    fun valueJson(measurement: WeightMeasurement, includeComposition: Boolean = true): String {
+        val waterPercent = measurement.bodyWaterPercent
+            ?: measurement.bodyWaterMassKg?.let { mass ->
+                measurement.weightKg.takeIf { it > 0.0 }?.let { mass / it * 100.0 }
+            }
+        val fatMass = measurement.fatMassKg
+            ?: measurement.bodyFatPercent?.let { measurement.weightKg * it / 100.0 }
+        return buildString {
+            append("""{"weight":${measurement.weightKg},"time":${measurement.timestamp}""")
+            measurement.tzIn15Min?.let { append(""","timezone":$it""") }
+            if (includeComposition) {
+                listOf(
+                    "body_fat_rate" to measurement.bodyFatPercent,
+                    "fat_free_body" to measurement.leanBodyMassKg,
+                    "bmi" to measurement.bmi,
+                    "body_moisture_mass" to measurement.bodyWaterMassKg,
+                    "moisture_rate" to waterPercent,
+                    "bone_mass" to measurement.boneMassKg,
+                    "basal_metabolism" to measurement.basalMetabolismKcal,
+                    "fat_mass" to fatMass,
+                ).forEach { (key, value) ->
+                    value?.let {
+                        val serialized = if (key == "basal_metabolism") {
+                            formatIntegralIfWhole(it)
+                        } else {
+                            it.toString()
+                        }
+                        append(""","$key":$serialized""")
+                    }
+                }
+            }
+            append("}")
+        }
+    }
+
+    private fun formatIntegralIfWhole(value: Double): String =
+        if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+
+    fun shouldRetryWithoutComposition(result: JsonElement): Boolean = !isAccepted(result)
+
+    fun isAccepted(result: JsonElement): Boolean {
+        val code = try {
+            result.jsonObject["code"]?.jsonPrimitive?.content?.toIntOrNull()
+        } catch (_: Exception) {
+            null
+        }
+        return code == null || code == 0
+    }
+}
+
 /**
  * Direct-to-Mi implementation of the data API. Uses [MiDataClient] to make
  * encrypted calls to Mi's health endpoints — no Go proxy needed.
@@ -324,41 +385,48 @@ class MiDirectApi(private val client: MiDataClient) {
         phoneIdOverride: String? = null,
     ): Boolean {
         val phoneId = phoneIdOverride?.takeIf { it.isNotBlank() } ?: client.phoneId
-        val sid = "xiaomiwear_app_manually"
         val tzUnits = measurement.tzIn15Min
         val offsetSec = tzUnits?.let {
             com.bettermifitness.sync.data.time.MiTimezone.fromPayloadOrNull(it)?.offsetSeconds()
         } ?: 0
-        val valueJson = buildString {
-            append("{")
-            append("\"weight\":${measurement.weightKg}")
-            append(",\"time\":${measurement.timestamp}")
-            tzUnits?.let { append(",\"timezone\":$it") }
-            // Body-fat is not uploaded via weight-only sync (Mi has no standalone body-fat input);
-            // keep payload minimal weight + time + timezone.
-            append("}")
+        val hasComposition = WeightUploadPayload.hasComposition(measurement)
+        val result = try {
+            postWeight(phoneId, measurement, offsetSec, includeComposition = true)
+        } catch (e: MiApiException.Server) {
+            if (!hasComposition || e.httpOrBusinessCode !in 400..499) throw e
+            return WeightUploadPayload.isAccepted(
+                postWeight(phoneId, measurement, offsetSec, includeComposition = false),
+            )
         }
-        val dataList = listOf(
-            mapOf(
-                "sid" to sid,
-                "key" to "weight",
-                "time" to measurement.timestamp,
-                "value" to valueJson,
-                "zone_offset" to offsetSec,
-                "zone_name" to "",
-            ),
-        )
-        val result = client.post(
-            path = "/app/v1/data/up_fitness_data",
-            payload = mapOf(
-                "phone_id" to phoneId,
-                "data_list" to dataList,
-            ),
-        )
-        val obj = result.jsonObject
-        val code = obj["code"]?.jsonPrimitive?.content?.toIntOrNull()
-        return code == null || code == 0
+        if (hasComposition && WeightUploadPayload.shouldRetryWithoutComposition(result)) {
+            return WeightUploadPayload.isAccepted(
+                postWeight(phoneId, measurement, offsetSec, includeComposition = false),
+            )
+        }
+        return WeightUploadPayload.isAccepted(result)
     }
+
+    private suspend fun postWeight(
+        phoneId: String,
+        measurement: WeightMeasurement,
+        offsetSec: Int,
+        includeComposition: Boolean,
+    ): JsonElement = client.post(
+        path = "/app/v1/data/up_fitness_data",
+        payload = mapOf(
+            "phone_id" to phoneId,
+            "data_list" to listOf(
+                mapOf(
+                    "sid" to "xiaomiwear_app_manually",
+                    "key" to "weight",
+                    "time" to measurement.timestamp,
+                    "value" to WeightUploadPayload.valueJson(measurement, includeComposition),
+                    "zone_offset" to offsetSec,
+                    "zone_name" to "",
+                ),
+            ),
+        ),
+    )
 
     /**
      * Fetches user profile (decrypted from Mi's endpoint).

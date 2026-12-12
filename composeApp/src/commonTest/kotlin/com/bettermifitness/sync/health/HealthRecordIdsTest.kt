@@ -12,6 +12,11 @@ class HealthRecordIdsTest {
         assertEquals("mifit-steps-1700000000", HealthRecordIds.steps(1_700_000_000L))
         assertEquals("mifit-hr-1700000000", HealthRecordIds.heartRateSample(1_700_000_000L))
         assertEquals("mifit-workout-1700000000", HealthRecordIds.workout(1_700_000_000L))
+        assertEquals("mifit-bodyfat-1700000000", HealthRecordIds.bodyFat(1_700_000_000L))
+        assertEquals("mifit-lean-mass-1700000000", HealthRecordIds.leanBodyMass(1_700_000_000L))
+        assertEquals("mifit-water-mass-1700000000", HealthRecordIds.bodyWaterMass(1_700_000_000L))
+        assertEquals("mifit-bone-mass-1700000000", HealthRecordIds.boneMass(1_700_000_000L))
+        assertEquals("mifit-bmi-1700000000", HealthRecordIds.bodyMassIndex(1_700_000_000L))
         assertTrue(HealthRecordIds.sleepSession(1L).startsWith("mifit-"))
     }
 
