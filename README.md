@@ -1,8 +1,10 @@
-# <img src="branding/app-icon.svg" alt="" width="40" height="40" align="absmiddle" /> Better Mi Fitness Sync
+<p align="center">
+  <img src="branding/banner.png" alt="Better Mi Fitness Sync" width="100%" />
+</p>
 
 Sync your **Mi Fitness** data to **Health Connect** (Android) or **Apple Health** (iOS): steps, heart rate, sleep, workouts, and more.
 
-## Download
+## 📥 Download
 
 [![Download Android APK](https://img.shields.io/github/v/release/ilyasaftr/better-mi-fitness-sync?label=Download%20APK&logo=android&color=3DDC84)](https://github.com/ilyasaftr/better-mi-fitness-sync/releases/latest/download/BetterMiFitnessSync.apk)
 [![Download iOS IPA](https://img.shields.io/github/v/release/ilyasaftr/better-mi-fitness-sync?label=Download%20IPA&logo=apple&color=000000)](https://github.com/ilyasaftr/better-mi-fitness-sync/releases/latest/download/BetterMiFitnessSync.ipa)
@@ -13,7 +15,7 @@ Sync your **Mi Fitness** data to **Health Connect** (Android) or **Apple Health*
 | **Android** | [BetterMiFitnessSync.apk](https://github.com/ilyasaftr/better-mi-fitness-sync/releases/latest/download/BetterMiFitnessSync.apk) |
 | **iOS** | [BetterMiFitnessSync.ipa](https://github.com/ilyasaftr/better-mi-fitness-sync/releases/latest/download/BetterMiFitnessSync.ipa) |
 
-## Install on Android
+## 🤖 Install on Android
 
 1. Download the APK above.
 2. Install it (allow **Install unknown apps** if asked).
@@ -21,7 +23,7 @@ Sync your **Mi Fitness** data to **Health Connect** (Android) or **Apple Health*
 
 Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata) (or the built-in version on newer phones).
 
-## Install on iOS
+## 🍎 Install on iOS
 
 1. Download the IPA above.
 2. Re-sign and install on your iPhone. You need a certificate with **HealthKit** enabled, since Apple Health sync is the core feature of the app. A free Apple ID cannot use HealthKit.
@@ -34,19 +36,19 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
      5. Enable Developer Mode if iOS asks (Settings > Privacy & Security > Developer Mode). This is a one-time setting.
 3. Allow **Health** access, sign in with your Mi account, then sync.
 
-## Features
+## ✨ Features
 
 - **Metrics:** steps, distance, calories, heart rate (including resting heart rate and HRV), sleep with stages, SpO₂, weight, and workouts with GPS routes when available
 - **Destinations:** Health Connect on Android, Apple Health on iOS
 - **Auto-sync:** optional scheduled sync in the background; the sync range is configurable for manual sync
 - **Languages:** 23 languages, follows your phone's language
 
-## Privacy
+## 🔒 Privacy
 
 - Your Mi account password is stored only on your phone, in encrypted storage. Your Mi session tokens are stored only on your phone, in the app's data store, without app-level encryption. They are never sent anywhere except to Mi Fitness itself to fetch your data.
 - Health data moves in one direction: from Mi Fitness to your phone's health app. It is not uploaded to any other server, and there is no analytics or tracking in the app.
 
-## Sponsors
+## ❤️ Sponsors
 
 <p align="center">
   <a href="https://rustsign.com/"><img src="branding/rustsign.png" alt="RustSign" width="80" height="80" /></a>
