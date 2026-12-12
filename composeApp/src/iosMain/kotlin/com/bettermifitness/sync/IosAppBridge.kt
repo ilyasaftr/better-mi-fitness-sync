@@ -100,6 +100,8 @@ object IosAppBridge : KoinComponent {
     fun watchSettings(vm: SettingsViewModel, onEach: (SettingsUiState) -> Unit): FlowWatcher =
         watchStateFlow(vm.uiState, onEach)
 
+    fun currentSettingsState(vm: SettingsViewModel): SettingsUiState = vm.uiState.value
+
     fun watchSync(vm: SyncViewModel, onEach: (SyncUiState) -> Unit): FlowWatcher =
         watchStateFlow(vm.uiState, onEach)
 
