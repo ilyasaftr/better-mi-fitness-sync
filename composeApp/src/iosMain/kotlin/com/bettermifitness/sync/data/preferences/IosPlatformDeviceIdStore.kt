@@ -6,13 +6,15 @@ import com.bettermifitness.sync.data.secrets.KeychainSecretStore
 class IosPlatformDeviceIdStore : PlatformDeviceIdStore {
     private val keychain = KeychainSecretStore(service = KEYCHAIN_SERVICE)
 
-    override suspend fun loadStableDeviceId(): String? =
+    override suspend fun loadStableDeviceId(): PlatformDeviceIdResult =
         try {
-            keychain.getStrict(KEYCHAIN_ACCOUNT)?.takeIf { it.isNotBlank() }
+            keychain.getStrict(KEYCHAIN_ACCOUNT)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { PlatformDeviceIdResult.Available(it) }
+                ?: PlatformDeviceIdResult.Missing
         } catch (_: KeychainAccessException) {
-            // Keychain access may be unavailable under a re-signer; the resolver falls back
-            // to a browser candidate or generated ID, and KeychainSecretStore logs the OSStatus.
-            null
+            // Keep sign-in usable, but let the resolver mark its fallback provisional.
+            PlatformDeviceIdResult.Unavailable
         }
 
     override suspend fun saveDeviceId(deviceId: String) {

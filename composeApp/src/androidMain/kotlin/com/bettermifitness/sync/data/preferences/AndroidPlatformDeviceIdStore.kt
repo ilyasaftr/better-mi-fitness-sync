@@ -7,12 +7,14 @@ import java.security.MessageDigest
 class AndroidPlatformDeviceIdStore(
     private val context: Context,
 ) : PlatformDeviceIdStore {
-    override suspend fun loadStableDeviceId(): String? {
+    override suspend fun loadStableDeviceId(): PlatformDeviceIdResult {
         val androidId = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ANDROID_ID,
         )
         return AndroidDeviceIdDerivation.fromAndroidId(androidId)
+            ?.let { PlatformDeviceIdResult.Available(it) }
+            ?: PlatformDeviceIdResult.Missing
     }
 
     override suspend fun saveDeviceId(deviceId: String) = Unit

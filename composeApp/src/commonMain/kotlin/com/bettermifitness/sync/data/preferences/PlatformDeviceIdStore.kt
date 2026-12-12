@@ -8,16 +8,24 @@ package com.bettermifitness.sync.data.preferences
  */
 interface PlatformDeviceIdStore {
     /**
-     * Returns null when the platform cannot provide a stable ID. Log access failures before
-     * returning null so common resolution can continue with its persisted fallback.
+     * Distinguishes a confirmed missing ID from a failed read. An unavailable result lets
+     * common resolution continue with a provisional local fallback without mirroring it.
      */
-    suspend fun loadStableDeviceId(): String?
+    suspend fun loadStableDeviceId(): PlatformDeviceIdResult
 
     suspend fun saveDeviceId(deviceId: String)
 }
 
+sealed interface PlatformDeviceIdResult {
+    data class Available(val deviceId: String) : PlatformDeviceIdResult
+
+    data object Missing : PlatformDeviceIdResult
+
+    data object Unavailable : PlatformDeviceIdResult
+}
+
 internal object NoPlatformDeviceIdStore : PlatformDeviceIdStore {
-    override suspend fun loadStableDeviceId(): String? = null
+    override suspend fun loadStableDeviceId(): PlatformDeviceIdResult = PlatformDeviceIdResult.Missing
 
     override suspend fun saveDeviceId(deviceId: String) = Unit
 }

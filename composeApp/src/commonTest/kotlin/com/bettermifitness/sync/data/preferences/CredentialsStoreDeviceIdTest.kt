@@ -2,6 +2,7 @@ package com.bettermifitness.sync.data.preferences
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.mifitness.miclient.auth.MiCredentials
@@ -11,15 +12,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class CredentialsStoreDeviceIdTest {
-    private class FakeDataStore(initialDeviceId: String? = null) : DataStore<Preferences> {
+    private class FakeDataStore(
+        initialDeviceId: String? = null,
+        initialDeviceIdPendingPlatform: Boolean = false,
+    ) : DataStore<Preferences> {
         private val deviceIdKey = stringPreferencesKey("device_id")
+        private val deviceIdPendingPlatformKey = booleanPreferencesKey("device_id_pending_platform")
         private val state: MutableStateFlow<Preferences> = MutableStateFlow(
             mutablePreferencesOf().apply {
                 initialDeviceId?.let { this[deviceIdKey] = it }
+                if (initialDeviceIdPendingPlatform) {
+                    this[deviceIdPendingPlatformKey] = true
+                }
             },
         )
 
@@ -34,6 +43,8 @@ class CredentialsStoreDeviceIdTest {
         }
 
         fun deviceId(): String? = state.value[deviceIdKey]
+
+        fun deviceIdPendingPlatform(): Boolean = state.value[deviceIdPendingPlatformKey] == true
     }
 
     private class FakePlatformDeviceIdStore(
@@ -45,10 +56,13 @@ class CredentialsStoreDeviceIdTest {
         var saveFailure: Throwable? = null
         val savedDeviceIds = mutableListOf<String>()
 
-        override suspend fun loadStableDeviceId(): String? {
+        override suspend fun loadStableDeviceId(): PlatformDeviceIdResult {
             loadFailure?.let { throw it }
             loadCount++
-            return if (loadUnavailable) null else stableDeviceId
+            if (loadUnavailable) return PlatformDeviceIdResult.Unavailable
+            return stableDeviceId
+                ?.let { PlatformDeviceIdResult.Available(it) }
+                ?: PlatformDeviceIdResult.Missing
         }
 
         override suspend fun saveDeviceId(deviceId: String) {
@@ -193,10 +207,19 @@ class CredentialsStoreDeviceIdTest {
         val newPlatformStore = FakePlatformDeviceIdStore().apply {
             saveFailure = IllegalStateException("Keychain unavailable")
         }
-        val generated = CredentialsStore(newDataStore, newPlatformStore).ensureDeviceId()
+        val newCredentials = CredentialsStore(newDataStore, newPlatformStore)
+        val generated = newCredentials.ensureDeviceId()
 
         assertNotNull(Regex("^wb_[0-9a-f]{32}$").matchEntire(generated))
         assertEquals(generated, newDataStore.deviceId())
+        assertTrue(newDataStore.deviceIdPendingPlatform())
+
+        val recovered = "wb_recovered-platform-id"
+        newPlatformStore.saveFailure = null
+        newPlatformStore.stableDeviceId = recovered
+        assertEquals(recovered, newCredentials.ensureDeviceId())
+        assertEquals(recovered, newDataStore.deviceId())
+        assertFalse(newDataStore.deviceIdPendingPlatform())
     }
 
     @Test
@@ -217,11 +240,10 @@ class CredentialsStoreDeviceIdTest {
     }
 
     @Test
-    fun unavailablePlatformReadUsesAndPersistsRandomFallback() = runTest {
+    fun unavailablePlatformReadPersistsProvisionalRandomFallback() = runTest {
         val dataStore = FakeDataStore()
         val platformStore = FakePlatformDeviceIdStore().apply {
             loadUnavailable = true
-            saveFailure = IllegalStateException("Keychain unavailable")
         }
         val credentials = CredentialsStore(dataStore, platformStore)
 
@@ -229,7 +251,50 @@ class CredentialsStoreDeviceIdTest {
 
         assertNotNull(Regex("^wb_[0-9a-f]{32}$").matchEntire(deviceId))
         assertEquals(deviceId, dataStore.deviceId())
+        assertTrue(dataStore.deviceIdPendingPlatform())
         assertTrue(platformStore.savedDeviceIds.isEmpty())
+    }
+
+    @Test
+    fun pendingFallbackBackfillRecoversTrustedPlatformIdAfterTemporaryReadFailure() = runTest {
+        val provisional = "wb_provisional-fallback"
+        val trusted = "wb_previously-trusted"
+        val dataStore = FakeDataStore(
+            initialDeviceId = provisional,
+            initialDeviceIdPendingPlatform = true,
+        )
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = trusted).apply {
+            loadUnavailable = true
+        }
+        val credentials = CredentialsStore(dataStore, platformStore)
+
+        credentials.backfillPlatformDeviceIdIfPresent()
+        assertEquals(provisional, dataStore.deviceId())
+        assertTrue(dataStore.deviceIdPendingPlatform())
+        assertTrue(platformStore.savedDeviceIds.isEmpty())
+
+        platformStore.loadUnavailable = false
+        credentials.backfillPlatformDeviceIdIfPresent()
+
+        assertEquals(trusted, dataStore.deviceId())
+        assertFalse(dataStore.deviceIdPendingPlatform())
+        assertTrue(platformStore.savedDeviceIds.isEmpty())
+    }
+
+    @Test
+    fun pendingFallbackBecomesAuthoritativeWhenPlatformConfirmsMissing() = runTest {
+        val provisional = "wb_provisional-fallback"
+        val dataStore = FakeDataStore(
+            initialDeviceId = provisional,
+            initialDeviceIdPendingPlatform = true,
+        )
+        val platformStore = FakePlatformDeviceIdStore()
+
+        val deviceId = CredentialsStore(dataStore, platformStore).ensureDeviceId()
+
+        assertEquals(provisional, deviceId)
+        assertFalse(dataStore.deviceIdPendingPlatform())
+        assertEquals(listOf(provisional), platformStore.savedDeviceIds)
     }
 
     @Test
@@ -261,5 +326,6 @@ class CredentialsStoreDeviceIdTest {
         assertNotNull(Regex("^wb_[0-9a-f]{32}$").matchEntire(deviceId))
         assertEquals(deviceId, dataStore.deviceId())
         assertEquals(listOf(deviceId), platformStore.savedDeviceIds)
+        assertFalse(dataStore.deviceIdPendingPlatform())
     }
 }
