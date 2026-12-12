@@ -204,6 +204,7 @@ fun HomeScreen(
                     else -> L10n.string(L10n.homeLoadingProfile)
                 },
                 isError = state.profileError != null,
+                avatarImageBase64 = state.avatarImageBase64,
             )
 
             blockingBanner(state, healthName)?.let { banner ->
@@ -234,7 +235,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun AccountHero(name: String, subtitle: String, isError: Boolean) {
+private fun AccountHero(name: String, subtitle: String, isError: Boolean, avatarImageBase64: String?) {
     val letter = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -243,7 +244,7 @@ private fun AccountHero(name: String, subtitle: String, isError: Boolean) {
             .fillMaxWidth()
             .padding(vertical = 8.dp),
     ) {
-        LetterAvatar(letter)
+        AvatarImage(avatarImageBase64) ?: LetterAvatar(letter)
         Text(
             name,
             style = MaterialTheme.typography.titleLarge,
@@ -264,6 +265,21 @@ private fun AccountHero(name: String, subtitle: String, isError: Boolean) {
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/** Cached avatar image, or null to fall back to the letter avatar. */
+@Composable
+private fun AvatarImage(imageBase64: String?): Unit? {
+    val bytes = remember(imageBase64) {
+        imageBase64?.let { runCatching { kotlin.io.encoding.Base64.decode(it) }.getOrNull() }
+    } ?: return null
+    coil3.compose.AsyncImage(
+        model = bytes,
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.size(72.dp).clip(CircleShape),
+    )
+    return Unit
 }
 
 // Initial-letter circle.

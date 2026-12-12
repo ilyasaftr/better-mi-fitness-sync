@@ -132,6 +132,8 @@ object IosAppBridge : KoinComponent {
     fun profileName(state: HomeUiState): String =
         state.profile?.result?.name?.takeIf { it.isNotBlank() } ?: L10n.text(L10n.homeAccount)
 
+    fun avatarImageBase64(state: HomeUiState): String? = state.avatarImageBase64
+
     fun visibleMetricKeys(state: SyncUiState): List<String> =
         state.visibleMetrics.map { it.key }
 
