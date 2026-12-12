@@ -70,6 +70,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalForeignApi::class)
+// Keep the HealthKit metric adapters behind the same HealthStore implementation.
+@Suppress("LargeClass")
 actual class HealthWriter : HealthStore {
     private val healthStore = HKHealthStore()
     private val workoutImporter = IosWorkoutImporter(
@@ -320,7 +322,7 @@ actual class HealthWriter : HealthStore {
 
         val fatType = HKQuantityType.quantityTypeForIdentifier(
             HKQuantityTypeIdentifierBodyFatPercentage,
-        }
+        )
         if (fatType != null) {
             val percent = HKUnit.unitFromString("%")
             val fatSamples = clean.mapNotNull { m ->
