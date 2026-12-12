@@ -57,3 +57,5 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
   <br />
   Certificate sponsor for testing the iOS build on a real device.
 </p>
+
+This project is tested with BrowserStack.
