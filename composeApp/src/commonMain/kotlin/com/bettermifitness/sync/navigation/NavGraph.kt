@@ -115,6 +115,8 @@ fun NavGraph() {
                 composable<HomeRoute> { entry ->
                     HomeScreen(
                         viewModel = entry.sharedKoinViewModel(navController),
+                        // Guard on the current destination so rapid taps during
+                        // the transition cannot stack duplicate screens.
                         onSyncClick = {
                             if (navController.currentDestination?.hasRoute<HomeRoute>() == true) {
                                 navController.navigate(SyncRoute) { launchSingleTop = true }
