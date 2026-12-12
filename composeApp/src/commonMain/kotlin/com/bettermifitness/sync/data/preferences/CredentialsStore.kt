@@ -193,6 +193,11 @@ class CredentialsStore(
             val stored = preferences[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() }
             val platformResolutionPending =
                 stored != null && preferences[DEVICE_ID_PENDING_PLATFORM_KEY] == true
+            if (stored != null && platformResolutionPending && preferences.hasRestorableSession()) {
+                // Do not change the ID underneath a Xiaomi session; reconcile only safe copies.
+                reconcileProvisionalDeviceIdForActiveSession(stored)
+                return@withLock stored
+            }
             if (stored != null && !platformResolutionPending) {
                 // Existing IDs remain authoritative; this also restores legacy iOS IDs to Keychain.
                 savePlatformDeviceIdBestEffort(stored)
@@ -231,6 +236,34 @@ class CredentialsStore(
                 }
             }
         }
+
+    private fun Preferences.hasRestorableSession(): Boolean =
+        this[LOGOUT_PENDING_KEY] != true &&
+            this[TOKEN_KEY]?.isNotBlank() == true &&
+            this[MI_USER_ID_KEY]?.isNotBlank() == true &&
+            this[SSECURITY_KEY]?.isNotBlank() == true
+
+    private suspend fun reconcileProvisionalDeviceIdForActiveSession(deviceId: String) {
+        val platformResult = try {
+            platformDeviceIdStore.loadStableDeviceId()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        when (platformResult) {
+            is PlatformDeviceIdResult.Available -> {
+                val stable = platformResult.deviceId.takeIf { it.isNotBlank() }
+                when {
+                    stable == deviceId ->
+                        persistResolvedDeviceId(deviceId, platformResolutionPending = false)
+                    stable == null -> persistAndMirrorFallback(deviceId)
+                }
+            }
+            PlatformDeviceIdResult.Missing -> persistAndMirrorFallback(deviceId)
+            PlatformDeviceIdResult.Unavailable -> Unit
+        }
+    }
 
     private suspend fun persistAndMirrorFallback(deviceId: String) {
         persistResolvedDeviceId(deviceId, platformResolutionPending = true)

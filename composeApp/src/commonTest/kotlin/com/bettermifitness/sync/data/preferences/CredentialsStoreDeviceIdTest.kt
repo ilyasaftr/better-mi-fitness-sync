@@ -298,6 +298,69 @@ class CredentialsStoreDeviceIdTest {
     }
 
     @Test
+    fun authenticatedSessionKeepsProvisionalIdUntilLogout() = runTest {
+        val provisional = "wb_provisional-session-id"
+        val trusted = "wb_previously-trusted"
+        val dataStore = FakeDataStore(
+            initialDeviceId = provisional,
+            initialDeviceIdPendingPlatform = true,
+        )
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = trusted)
+        val credentials = CredentialsStore(dataStore, platformStore)
+        credentials.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "service-token",
+                passToken = "pass-token",
+                deviceId = provisional,
+                region = "sg",
+                cUserId = "",
+            ),
+        )
+
+        assertEquals(provisional, credentials.ensureDeviceId())
+        credentials.backfillPlatformDeviceIdIfPresent()
+        assertEquals(provisional, dataStore.deviceId())
+        assertTrue(dataStore.deviceIdPendingPlatform())
+        assertTrue(platformStore.savedDeviceIds.isEmpty())
+
+        credentials.clearCredentials()
+        assertEquals(trusted, credentials.ensureDeviceId())
+        assertEquals(trusted, dataStore.deviceId())
+        assertFalse(dataStore.deviceIdPendingPlatform())
+    }
+
+    @Test
+    fun activeSessionBackfillsItsIdOnlyWhenPlatformConfirmsMissing() = runTest {
+        val provisional = "wb_provisional-session-id"
+        val dataStore = FakeDataStore(
+            initialDeviceId = provisional,
+            initialDeviceIdPendingPlatform = true,
+        )
+        val platformStore = FakePlatformDeviceIdStore()
+        val credentials = CredentialsStore(dataStore, platformStore)
+        credentials.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "service-token",
+                passToken = "pass-token",
+                deviceId = provisional,
+                region = "sg",
+                cUserId = "",
+            ),
+        )
+
+        assertEquals(provisional, credentials.ensureDeviceId())
+
+        assertEquals(provisional, dataStore.deviceId())
+        assertEquals(provisional, credentials.loadCredentials()?.deviceId)
+        assertFalse(dataStore.deviceIdPendingPlatform())
+        assertEquals(listOf(provisional), platformStore.savedDeviceIds)
+    }
+
+    @Test
     fun unexpectedPlatformReadFailureStillPropagates() = runTest {
         val dataStore = FakeDataStore()
         val platformStore = FakePlatformDeviceIdStore().apply {
