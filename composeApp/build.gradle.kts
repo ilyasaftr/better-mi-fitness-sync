@@ -122,3 +122,16 @@ multiplatformResources {
     iosBaseLocalizationRegion.set("en")
     iosMinimalDeploymentTarget.set("16.0")
 }
+
+// Local diagnostic harness (androidHostTest source set, not shipped in the app):
+// runs the shared login/fetch/FDS/parse paths against a real account with
+// per-step timing and timeouts. See SyncHarness.kt. Read-only.
+tasks.register<JavaExec>("runSyncHarness") {
+    group = "verification"
+    description = "Runs the read-only sync diagnostic harness against a real Mi account"
+    val hostTest = kotlin.targets.getByName("android").compilations.getByName("hostTest")
+    classpath = tasks.getByName<Test>("testAndroidHostTest").classpath
+    mainClass.set("com.bettermifitness.sync.harness.SyncHarnessKt")
+    standardInput = System.`in`
+    dependsOn(hostTest.compileTaskProvider)
+}
