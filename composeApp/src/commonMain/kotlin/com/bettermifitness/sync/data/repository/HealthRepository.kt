@@ -10,14 +10,17 @@ import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.data.parse.RawFitnessEntry
 import com.bettermifitness.sync.data.parse.toRaw
-import com.bettermifitness.sync.data.preferences.SyncPreferences
+import com.bettermifitness.sync.data.preferences.NoOpSyncedWorkoutStore
+import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthTimePolicy
+import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
 
 data class SyncProgress(
     val heartRate: SyncState = SyncState.Idle,
@@ -46,6 +50,7 @@ data class SyncProgress(
 sealed class SyncState {
     data object Idle : SyncState()
     data object InProgress : SyncState()
+    data class Progress(val done: Int, val total: Int) : SyncState()
     data class Success(val count: Int) : SyncState()
     data class Error(val message: String) : SyncState()
 }
@@ -79,6 +84,7 @@ private fun SyncProgress.withMetric(metric: String, state: SyncState): SyncProgr
 class HealthRepository(
     private val session: MiSessionManager,
     private val healthWriter: HealthStore,
+    private val syncedWorkouts: SyncedWorkoutStore = NoOpSyncedWorkoutStore,
 ) : HealthSyncRunner {
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
@@ -619,9 +625,7 @@ class HealthRepository(
                 emptyList()
             }
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(hrRaw + hrManualRaw)
-            val sessions = enrichWorkouts(parsed, hrSamples)
-            if (sessions.isNotEmpty()) healthWriter.writeWorkouts(sessions)
-            sessions.size
+            processWorkouts(parsed, hrSamples)
         }
     }
 
@@ -639,10 +643,80 @@ class HealthRepository(
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(
                 hrRows.await().map { it.toRaw() } + hrManualRows.await().map { it.toRaw() },
             )
-            val sessions = enrichWorkouts(parsed, hrSamples)
-            if (sessions.isNotEmpty()) healthWriter.writeWorkouts(sessions)
-            sessions.size
+            processWorkouts(parsed, hrSamples)
         }
+    }
+
+    /**
+     * Enriches and writes only workouts that are new or changed since the
+     * last successful write. Unchanged workouts skip FDS downloads and the
+     * Health write entirely; rewriting tens of thousands of per-second
+     * samples on every sync is what made workout sync look stuck.
+     * Returns the number of workouts in range.
+     */
+    private suspend fun processWorkouts(
+        parsed: List<WorkoutSession>,
+        hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
+    ): Int {
+        if (parsed.isEmpty()) return 0
+        val stored = try {
+            syncedWorkouts.syncedWorkouts()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyMap()
+        }
+        // Attach cloud HR first: it is part of the summary fingerprint.
+        val withCloud = parsed.map { attachCloudHeartRate(it, hrSamples) }
+        val pending = withCloud.filterNot {
+            WorkoutWritePlanner.isUnchanged(it, stored)
+        }
+        if (pending.isEmpty()) return parsed.size
+
+        val enriched = enrichWorkouts(pending, hrSamples)
+        val failures = mutableListOf<Exception>()
+        val written = mutableMapOf<String, WorkoutWritePlanner.SyncedEntry>()
+        enriched.forEachIndexed { index, session ->
+            setState("workouts", SyncState.Progress(index, enriched.size))
+            try {
+                withTimeout(WORKOUT_WRITE_TIMEOUT_MS) {
+                    healthWriter.writeWorkouts(listOf(session))
+                }
+                // Only mark after a successful write, and only when
+                // enrichment got the detail a later sync could still add.
+                if (WorkoutWritePlanner.isEnrichmentComplete(session)) {
+                    written[WorkoutWritePlanner.identity(session)] =
+                        WorkoutWritePlanner.entryFor(pending[index], session)
+                }
+            } catch (e: TimeoutCancellationException) {
+                failures += IllegalStateException(
+                    "Workout write timed out after " +
+                        "${WORKOUT_WRITE_TIMEOUT_MS / 1000}s",
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += e
+            }
+        }
+        setState("workouts", SyncState.Progress(enriched.size, enriched.size))
+        if (written.isNotEmpty()) {
+            try {
+                syncedWorkouts.markWorkoutsSynced(written)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Marks are an optimization; failing to persist them only
+                // means the next sync rewrites these workouts.
+            }
+        }
+        if (failures.isNotEmpty()) {
+            throw IllegalStateException(
+                "${failures.size} of ${enriched.size} workout writes failed: " +
+                    (failures.first().message ?: "unknown error"),
+            )
+        }
+        return parsed.size
     }
 
     /**
@@ -661,6 +735,22 @@ class HealthRepository(
             }
         } finally {
             fds.close()
+        }
+    }
+
+    private fun attachCloudHeartRate(
+        session: WorkoutSession,
+        hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
+    ): WorkoutSession {
+        val fromCloud = MiFitnessParsers.heartRateInWindow(
+            hrSamples,
+            session.startTime,
+            session.endTime,
+        )
+        return if (fromCloud.size > session.heartRateSeries.size) {
+            session.copy(heartRateSeries = fromCloud)
+        } else {
+            session
         }
     }
 
@@ -683,6 +773,8 @@ class HealthRepository(
         if (!session.gpsDeviceSid.isNullOrBlank()) {
             out = try {
                 api.enrichWorkoutDetails(out, fds, closeFds = false)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 out
             }
@@ -914,6 +1006,7 @@ class HealthRepository(
     companion object {
         /** Max concurrent Mi cloud requests during parallel sync (rate-limit safety). */
         const val MAX_CONCURRENT_FETCHES = 3
+        private const val WORKOUT_WRITE_TIMEOUT_MS = 180_000L
     }
 }
 

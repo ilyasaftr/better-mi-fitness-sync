@@ -1,11 +1,13 @@
 package com.bettermifitness.sync.data.api
 
+import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.mifitness.miclient.api.MiDataClient
 import com.mifitness.miclient.fds.FdsClient
 import com.mifitness.miclient.fds.FdsKeys
 import com.mifitness.miclient.gps.GpsPoint
 import com.mifitness.miclient.gps.SportGpsBinary
 import com.mifitness.miclient.gps.SportRecordBinary
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.booleanOrNull
@@ -164,13 +166,16 @@ class MiDirectApi(private val client: MiDataClient) {
         val proto = base.gpsProtoType ?: return base
         return try {
             var out = base
-            // GPS route
-            try {
+            // GPS route (indoor workouts have no GPS file; skip the
+            // guaranteed-failing request)
+            if (!WorkoutWritePlanner.shouldSkipGpsFile(base)) try {
                 val gpsBytes = fds.downloadSportFile(
                     FdsClient.SportFileRequest(sid, ts, tz, proto, FdsKeys.FILE_TYPE_GPS),
                 )
                 val points = SportGpsBinary.parsePoints(gpsBytes).map { it.toRoutePoint() }
                 if (points.size >= 2) out = out.copy(route = points)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) { /* optional */ }
 
             // Skip record download when cloud HR is already dense for the workout length — saves a file
@@ -195,7 +200,9 @@ class MiDirectApi(private val client: MiDataClient) {
                             out.kmSplits
                         },
                     )
-                } catch (_: Exception) { /* optional */ }
+                } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { /* optional */ }
             }
 
             // Recover HR after workout
@@ -206,6 +213,8 @@ class MiDirectApi(private val client: MiDataClient) {
                 val recover = SportRecordBinary.parseRecoverHr(recovBytes, base.endTime)
                     .map { WorkoutTimedSample(it.timeSec, it.value) }
                 if (recover.isNotEmpty()) out = out.copy(recoverHeartRateSeries = recover)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) { /* optional */ }
 
             out
@@ -227,6 +236,8 @@ class MiDirectApi(private val client: MiDataClient) {
                 FdsClient.SportFileRequest(sid, timeSec, tzIn15Min, protoType, FdsKeys.FILE_TYPE_GPS),
             )
             SportGpsBinary.parsePoints(bytes).map { it.toRoutePoint() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         } finally {

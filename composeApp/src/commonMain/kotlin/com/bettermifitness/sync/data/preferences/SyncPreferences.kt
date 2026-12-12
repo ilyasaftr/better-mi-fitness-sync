@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.bettermifitness.sync.health.WorkoutWritePlanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -32,7 +34,7 @@ private val prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
  */
 class SyncPreferences(
     private val dataStore: DataStore<Preferences>,
-) : SyncPreferencesPort {
+) : SyncPreferencesPort, SyncedWorkoutStore {
     val lastSyncTime: Flow<String?> = dataStore.data.map { it[LAST_SYNC_KEY] }
 
     val lastBackgroundSyncTime: Flow<String?> = dataStore.data.map { it[LAST_BACKGROUND_SYNC_KEY] }
@@ -145,6 +147,40 @@ class SyncPreferences(
         dataStore.edit { it[SYNC_RANGE_DAYS_KEY] = days }
     }
 
+    override suspend fun syncedWorkouts(): Map<String, WorkoutWritePlanner.SyncedEntry> {
+        val raw = dataStore.data.first()[SYNCED_WORKOUTS_KEY].orEmpty()
+        return raw.mapNotNull { entry ->
+            val parts = entry.split("=")
+            if (parts.size != 3) return@mapNotNull null
+            val summary = parts[1].toLongOrNull() ?: return@mapNotNull null
+            val content = parts[2].toLongOrNull() ?: return@mapNotNull null
+            parts[0] to WorkoutWritePlanner.SyncedEntry(summary, content)
+        }.toMap()
+    }
+
+    override suspend fun markWorkoutsSynced(
+        entries: Map<String, WorkoutWritePlanner.SyncedEntry>,
+    ) {
+        if (entries.isEmpty()) return
+        dataStore.edit { prefs ->
+            val merged = (prefs[SYNCED_WORKOUTS_KEY].orEmpty()
+                .associateBy { it.substringBefore("=") } +
+                entries.mapValues { (id, entry) ->
+                    "$id=${entry.summaryFingerprint}=${entry.contentFingerprint}"
+                }).values
+            // Identity starts with the workout start time; keep the newest
+            // entries so the set cannot grow without bound.
+            prefs[SYNCED_WORKOUTS_KEY] = merged
+                .sortedByDescending { it.substringBefore(":").toLongOrNull() ?: 0L }
+                .take(MAX_SYNCED_WORKOUTS)
+                .toSet()
+        }
+    }
+
+    override suspend fun clearSyncedWorkouts() {
+        dataStore.edit { it.remove(SYNCED_WORKOUTS_KEY) }
+    }
+
     /**
      * Clears per-account sync history on logout / account change.
      *
@@ -169,6 +205,10 @@ class SyncPreferences(
         remove(LAST_SYNC_MESSAGE_KEY)
         remove(LAST_BACKGROUND_SYNC_STATUS_KEY)
         remove(LAST_BACKGROUND_SYNC_MESSAGE_KEY)
+        // Synced-workout marks belong to the previous account; clearing
+        // them on logout is also the escape hatch that forces workouts
+        // to be rewritten on the next sync.
+        remove(SYNCED_WORKOUTS_KEY)
     }
 
     companion object {
@@ -200,5 +240,7 @@ class SyncPreferences(
         private val ENABLED_METRICS_KEY = stringSetPreferencesKey("enabled_metrics")
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
         private val DYNAMIC_COLOR_KEY = stringPreferencesKey("dynamic_color")
+        private val SYNCED_WORKOUTS_KEY = stringSetPreferencesKey("synced_workouts")
+        private const val MAX_SYNCED_WORKOUTS = 1000
     }
 }

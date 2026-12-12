@@ -3,6 +3,7 @@ package com.bettermifitness.sync.health
 import com.bettermifitness.sync.data.api.WorkoutRoutePoint
 import com.bettermifitness.sync.data.api.WorkoutSession
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.CancellationException
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.Foundation.NSDate
@@ -39,13 +40,13 @@ class IosWorkoutImporter(
         for (session in clean) {
             try {
                 importWithBuilder(session)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 NSLog("BetterMi: workout builder failed (${session.startTime}): ${e.message}; legacy")
-                try {
-                    importLegacy(session)
-                } catch (e2: Exception) {
-                    NSLog("BetterMi: workout write failed (${session.startTime}): ${e2.message}")
-                }
+                // Let a total write failure propagate so the caller does
+                // not mark this workout as synced.
+                importLegacy(session)
             }
         }
     }
@@ -126,7 +127,9 @@ class IosWorkoutImporter(
                 saveRoute(workout, session.route)
             } catch (_: Exception) { /* best-effort */ }
         }
-        samples.allSamples(session, version).chunked(200).forEach { chunk ->
+        // HealthKit accepts large sample arrays; small chunks turn one
+        // workout into hundreds of sequential saves.
+        samples.allSamples(session, version).chunked(HEALTHKIT_SAVE_CHUNK_SIZE).forEach { chunk ->
             try {
                 saveObjects(chunk)
             } catch (_: Exception) { /* optional */ }
@@ -166,7 +169,7 @@ class IosWorkoutImporter(
 
     private suspend fun addSamples(builder: HKWorkoutBuilder, list: List<HKQuantitySample>) {
         if (list.isEmpty()) return
-        list.chunked(100).forEach { chunk ->
+        list.chunked(HEALTHKIT_SAVE_CHUNK_SIZE).forEach { chunk ->
             suspendCoroutine { cont ->
                 @Suppress("UNCHECKED_CAST")
                 builder.addSamples(chunk as List<HKSample>) { ok, error ->
@@ -244,4 +247,9 @@ class IosWorkoutImporter(
 
     private fun epochDate(sec: Long): NSDate =
         NSDate.dateWithTimeIntervalSince1970(sec.toDouble())
+
+    companion object {
+        /** Samples per HealthKit save; per-second HR makes small chunks dominate sync time. */
+        const val HEALTHKIT_SAVE_CHUNK_SIZE = 1000
+    }
 }
