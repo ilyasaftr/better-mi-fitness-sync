@@ -59,7 +59,7 @@ object MiAccountAvatar {
 
     private suspend fun fetchCoreInfoIcon(cred: MiCredentials): String? {
         val key = Base64.decode(cred.ssecurity)
-        val plain = sortedMapOf(
+        val plain = mapOf(
             "flags" to "9",
             "sid" to SID,
             "transId" to transId(),
@@ -94,7 +94,7 @@ object MiAccountAvatar {
     internal fun signatureInput(encrypted: Map<String, String>, ssecurity: String): String =
         buildString {
             append("GET&").append(CORE_INFO_PATH)
-            encrypted.toSortedMap().forEach { (k, v) -> append('&').append(k).append('=').append(v) }
+            encrypted.entries.sortedBy { it.key }.forEach { (k, v) -> append('&').append(k).append('=').append(v) }
             append('&').append(ssecurity)
         }
 
