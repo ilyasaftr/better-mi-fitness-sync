@@ -55,6 +55,14 @@ data class SettingsUiState(
     val logoutError: String? = null,
 )
 
+internal fun SettingsUiState.withPreferences(snapshot: UserPrefsSnapshot): SettingsUiState = copy(
+    enabledMetrics = snapshot.enabledMetrics,
+    prefsReady = snapshot.ready,
+    rangeDays = snapshot.syncRangeDays,
+    autoSync = snapshot.autoSync,
+    dynamicColor = snapshot.dynamicColor,
+)
+
 class SettingsViewModel(
     private val syncPreferences: SyncPreferences,
     private val healthAvailability: HealthAvailability,
@@ -156,20 +164,13 @@ class SettingsViewModel(
         // open instead of a loading card being replaced and pushing the
         // rest of the screen down. The placeholder only shows on a true
         // cold start, before the first DataStore emission.
-        initialValue = prefsSnapshot.value.let { snap ->
-            SettingsUiState(
-                enabledMetrics = snap.enabledMetrics,
-                prefsReady = snap.ready,
-                rangeDays = snap.syncRangeDays,
-                autoSync = snap.autoSync,
-                dynamicColor = snap.dynamicColor,
-                lastSyncLabel = RelativeTime.format(snap.lastSyncTime),
-                lastBackgroundSyncLabel = RelativeTime.format(snap.lastBackgroundSyncTime),
-                canTestBgRefresh = localState.value.canTestBgRefresh,
-                showShortcutsHelp = showShortcutsHelp,
-                healthServiceName = healthAvailability.healthServiceName(),
-            )
-        },
+        initialValue = SettingsUiState(
+            lastSyncLabel = RelativeTime.format(prefsSnapshot.value.lastSyncTime),
+            lastBackgroundSyncLabel = RelativeTime.format(prefsSnapshot.value.lastBackgroundSyncTime),
+            canTestBgRefresh = localState.value.canTestBgRefresh,
+            showShortcutsHelp = showShortcutsHelp,
+            healthServiceName = healthAvailability.healthServiceName(),
+        ).withPreferences(prefsSnapshot.value),
     )
 
     init {

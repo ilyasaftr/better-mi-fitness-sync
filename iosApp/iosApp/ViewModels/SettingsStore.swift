@@ -9,6 +9,7 @@ final class SettingsStore: ObservableObject {
     private var subscription: FlowSubscription?
 
     struct Snapshot {
+        var prefsReady: Bool = false
         var enabledMetrics: Set<String> = []
         var rangeDays: Int32 = 7
         var autoSync: Bool = false
@@ -40,6 +41,7 @@ final class SettingsStore: ObservableObject {
         self.vm = IosAppBridge.shared.createSettingsViewModel()
         self.metricKeys = IosAppBridge.shared.allMetricKeys() as? [String] ?? []
         self.metricLabels = IosAppBridge.shared.allMetricLabels() as? [String] ?? []
+        self.apply(IosAppBridge.shared.currentSettingsState(vm: vm))
         subscription = FlowSubscription(
             IosAppBridge.shared.watchSettings(vm: vm) { [weak self] s in
                 Task { @MainActor in
@@ -61,6 +63,7 @@ final class SettingsStore: ObservableObject {
         } else {
             snap.enabledMetrics = Set(metricKeys)
         }
+        snap.prefsReady = s.prefsReady
         snap.rangeDays = s.rangeDays
         snap.autoSync = s.autoSync
         snap.lastBackgroundSyncLabel = s.lastBackgroundSyncLabel

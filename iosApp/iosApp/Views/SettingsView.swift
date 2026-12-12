@@ -25,55 +25,62 @@ struct SettingsView: View {
                 }
             }
 
-            Section(L10n.settingsSectionSyncRange) {
-                Picker(L10n.settingsDaysPicker, selection: Binding(
-                    get: { Int(store.state.rangeDays) },
-                    set: { store.setRangeDays($0) }
-                )) {
-                    ForEach(rangeOptions, id: \.self) { d in
-                        Text(d == 1 ? L10n.settingsRange1Day : L10n.settingsRangeNDays(d)).tag(d)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-
-            Section(L10n.settingsSectionAutoSync) {
-                Toggle(L10n.settingsBackgroundAutoSync, isOn: Binding(
-                    get: { store.state.autoSync },
-                    set: { store.setAutoSync($0) }
-                ))
-                if store.state.canTestBgRefresh {
-                    Button {
-                        store.runBgTest()
-                    } label: {
-                        if store.state.bgTestRunning {
-                            ProgressView()
-                        } else {
-                            Text(L10n.settingsTestBackgroundRefresh)
-                        }
-                    }
-                    .disabled(!store.state.autoSync || store.state.bgTestRunning)
-                }
-                if let status = store.state.bgTestStatus {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(Brand.secondaryLabel)
-                }
-            }
-
-            Section(L10n.settingsSectionMetrics) {
-                ForEach(Array(zip(store.metricKeys, store.metricLabels)), id: \.0) { key, label in
-                    Toggle(isOn: Binding(
-                        get: { store.state.enabledMetrics.contains(key) },
-                        set: { store.setMetric(key, enabled: $0) }
+            if store.state.prefsReady {
+                Section(L10n.settingsSectionSyncRange) {
+                    Picker(L10n.settingsDaysPicker, selection: Binding(
+                        get: { Int(store.state.rangeDays) },
+                        set: { store.setRangeDays($0) }
                     )) {
-                        Label {
-                            Text(label)
-                        } icon: {
-                            Image(systemName: MetricSymbol.name(for: key))
-                                .foregroundStyle(Brand.primary)
+                        ForEach(rangeOptions, id: \.self) { d in
+                            Text(d == 1 ? L10n.settingsRange1Day : L10n.settingsRangeNDays(d)).tag(d)
                         }
                     }
+                    .pickerStyle(.segmented)
+                }
+
+                Section(L10n.settingsSectionAutoSync) {
+                    Toggle(L10n.settingsBackgroundAutoSync, isOn: Binding(
+                        get: { store.state.autoSync },
+                        set: { store.setAutoSync($0) }
+                    ))
+                    if store.state.canTestBgRefresh {
+                        Button {
+                            store.runBgTest()
+                        } label: {
+                            if store.state.bgTestRunning {
+                                ProgressView()
+                            } else {
+                                Text(L10n.settingsTestBackgroundRefresh)
+                            }
+                        }
+                        .disabled(!store.state.autoSync || store.state.bgTestRunning)
+                    }
+                    if let status = store.state.bgTestStatus {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                }
+
+                Section(L10n.settingsSectionMetrics) {
+                    ForEach(Array(zip(store.metricKeys, store.metricLabels)), id: \.0) { key, label in
+                        Toggle(isOn: Binding(
+                            get: { store.state.enabledMetrics.contains(key) },
+                            set: { store.setMetric(key, enabled: $0) }
+                        )) {
+                            Label {
+                                Text(label)
+                            } icon: {
+                                Image(systemName: MetricSymbol.name(for: key))
+                                    .foregroundStyle(Brand.primary)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Section(L10n.settingsSyncOptionsLoading) {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
                 }
             }
 
