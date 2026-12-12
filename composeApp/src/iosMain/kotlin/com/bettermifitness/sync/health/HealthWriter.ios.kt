@@ -62,6 +62,7 @@ import platform.darwin.dispatch_get_main_queue
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalForeignApi::class)
@@ -334,9 +335,9 @@ actual class HealthWriter : HealthStore {
         if (fatSamples.isNotEmpty()) saveSamples(fatSamples)
     }
 
-    actual override suspend fun writeWorkouts(sessions: List<WorkoutSession>) {
-        if (sessions.isEmpty()) return
-        workoutImporter.importAll(sessions)
+    actual override suspend fun writeWorkouts(sessions: List<WorkoutSession>): Boolean {
+        if (sessions.isEmpty()) return true
+        return workoutImporter.importAll(sessions)
     }
 
     actual override suspend fun writeBloodPressure(samples: List<BloodPressureSample>) {
@@ -619,7 +620,7 @@ actual class HealthWriter : HealthStore {
     ) {
         for (ids in HealthRecordIds.legacyActivityIds(starts, idOf).chunked(IOS_SAVE_CHUNK_SIZE)) {
             val predicate = HKQuery.predicateForObjectsWithMetadataKey(HKMetadataKeySyncIdentifier, ids)
-            suspendCoroutine { continuation ->
+            suspendCancellableCoroutine { continuation ->
                 healthStore.deleteObjectsOfType(type, predicate) { success, _, error ->
                     if (success) continuation.resume(Unit)
                     else continuation.resumeWithException(Exception(error?.localizedDescription ?: "Failed to replace hourly activity"))
@@ -634,7 +635,7 @@ actual class HealthWriter : HealthStore {
     ) {
         if (samples.isEmpty()) return
         samples.chunked(chunkSize).forEach { chunk ->
-            suspendCoroutine { continuation ->
+            suspendCancellableCoroutine { continuation ->
                 @Suppress("UNCHECKED_CAST")
                 healthStore.saveObjects(chunk as List<platform.HealthKit.HKObject>) { success, error ->
                     if (success) {

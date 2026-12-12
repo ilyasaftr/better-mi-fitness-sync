@@ -3,6 +3,8 @@ package com.bettermifitness.sync.health
 import com.bettermifitness.sync.data.api.WorkoutRoutePoint
 import com.bettermifitness.sync.data.api.WorkoutSession
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.Foundation.NSDate
@@ -21,7 +23,6 @@ import platform.HealthKit.HKWorkoutSessionLocationTypeIndoor
 import platform.HealthKit.HKWorkoutSessionLocationTypeOutdoor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.suspendCoroutine
 
 /**
  * Imports a single Mi workout into HealthKit (SRP: orchestration only).
@@ -34,27 +35,41 @@ class IosWorkoutImporter(
     private val saveObjects: suspend (List<Any>) -> Unit,
 ) {
 
-    suspend fun importAll(sessions: List<WorkoutSession>) {
+    /**
+     * Returns true only when every session landed completely,
+     * route and recover HR included. A transient route/recover
+     * failure keeps the core workout but reports incomplete so
+     * the caller withholds the synced mark and retries.
+     */
+    suspend fun importAll(sessions: List<WorkoutSession>): Boolean {
         val clean = HealthDataNormalizer.normalizeWorkouts(sessions)
+        // Normalization-rejected sessions (e.g. over 24 hours)
+        // were not written; report incomplete instead of letting
+        // the caller mark them synced.
+        var complete = clean.size >= sessions
+            .map { HealthDataNormalizer.toEpochSeconds(it.startTime) }
+            .distinct().size
         for (session in clean) {
-            try {
+            val sessionComplete = try {
                 importWithBuilder(session)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 NSLog("BetterMi: workout builder failed (${session.startTime}): ${e.message}; legacy")
-                try {
-                    importLegacy(session)
-                } catch (e2: Exception) {
-                    NSLog("BetterMi: workout write failed (${session.startTime}): ${e2.message}")
-                }
+                // Let a total write failure propagate so the caller does
+                // not mark this workout as synced.
+                importLegacy(session)
             }
+            if (!sessionComplete) complete = false
         }
+        return complete
     }
 
     /**
      * Historical import via [HKWorkoutBuilder] so form metrics associate with the workout
      * (WWDC22 / Apple docs — statistics need builder-collected samples).
      */
-    private suspend fun importWithBuilder(session: WorkoutSession) {
+    private suspend fun importWithBuilder(session: WorkoutSession): Boolean {
         val mapping = SportTypeMapper.map(session.activityType)
         val version = WorkoutFormSeries.contentVersion(session, mapping.title, "builder-v3-stride")
         val meta = samples.workoutMetadata(session, version)
@@ -78,12 +93,19 @@ class IosWorkoutImporter(
         val form = samples.formSamples(session, version)
         addSamples(builder, core)
         var formAdded = 0
+        var formComplete = true
         form.groupBy { it.quantityType.identifier }.forEach { (typeId, list) ->
             try {
                 addSamples(builder, list)
                 formAdded += list.size
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                // Authorized form samples that HealthKit rejects
+                // stay missing; report incomplete so the workout
+                // is not marked and the next sync retries them.
                 NSLog("BetterMi: skip form type $typeId: ${e.message}")
+                formComplete = false
             }
         }
         if (form.isNotEmpty()) {
@@ -95,17 +117,22 @@ class IosWorkoutImporter(
 
         endCollection(builder, end)
         val workout = finishWorkout(builder)
+        var complete = formComplete
         if (session.route.size >= 2) {
             try {
                 saveRoute(workout, session.route)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 NSLog("BetterMi: route failed: ${e.message}")
+                complete = false
             }
         }
-        saveRecoverHr(session, version)
+        if (!saveRecoverHr(session, version)) complete = false
+        return complete
     }
 
-    private suspend fun importLegacy(session: WorkoutSession) {
+    private suspend fun importLegacy(session: WorkoutSession): Boolean {
         val mapping = SportTypeMapper.map(session.activityType)
         val version = WorkoutFormSeries.contentVersion(session, mapping.title, "builder-v3-stride")
         val meta = samples.workoutMetadata(session, version)
@@ -121,30 +148,60 @@ class IosWorkoutImporter(
             metadata = meta,
         )
         saveObjects(listOf(workout))
+        var complete = true
         if (session.route.size >= 2) {
             try {
                 saveRoute(workout, session.route)
-            } catch (_: Exception) { /* best-effort */ }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Core workout is saved; report incomplete so the
+                // missing route is retried instead of marked synced.
+                complete = false
+            }
         }
-        samples.allSamples(session, version).chunked(200).forEach { chunk ->
-            try {
-                saveObjects(chunk)
-            } catch (_: Exception) { /* optional */ }
-        }
-        saveRecoverHr(session, version)
+        // HealthKit accepts large sample arrays; small chunks turn one
+        // workout into hundreds of sequential saves. Core-sample
+        // failures propagate so the caller does not mark the workout
+        // synced with its heart rate missing; form-sample failures
+        // report incomplete, matching the builder path.
+        samples.coreSamples(session, version)
+            .chunked(HEALTHKIT_SAVE_CHUNK_SIZE)
+            .forEach { chunk -> saveObjects(chunk) }
+        samples.formSamples(session, version)
+            .groupBy { it.quantityType.identifier }
+            .forEach { (typeId, list) ->
+                try {
+                    list.chunked(HEALTHKIT_SAVE_CHUNK_SIZE)
+                        .forEach { chunk -> saveObjects(chunk) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    NSLog("BetterMi: skip form type $typeId: ${e.message}")
+                    complete = false
+                }
+            }
+        if (!saveRecoverHr(session, version)) complete = false
+        return complete
     }
 
-    private suspend fun saveRecoverHr(session: WorkoutSession, version: Long) {
+    private suspend fun saveRecoverHr(session: WorkoutSession, version: Long): Boolean {
         val list = samples.recoverHeartRateSamples(session, version)
-        if (list.isEmpty()) return
-        try {
+        if (list.isEmpty()) return true
+        return try {
             saveObjects(list)
-        } catch (_: Exception) { /* optional */ }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private suspend fun beginCollection(builder: HKWorkoutBuilder, start: NSDate) {
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             builder.beginCollectionWithStartDate(start) { ok, error ->
+                if (!cont.isActive) return@beginCollectionWithStartDate
                 if (ok) cont.resume(Unit)
                 else cont.resumeWithException(
                     Exception(error?.localizedDescription ?: "beginCollection failed"),
@@ -154,7 +211,7 @@ class IosWorkoutImporter(
     }
 
     private suspend fun addMetadata(builder: HKWorkoutBuilder, meta: Map<Any?, Any?>) {
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             builder.addMetadata(meta) { ok, error ->
                 if (ok) cont.resume(Unit)
                 else cont.resumeWithException(
@@ -166,8 +223,8 @@ class IosWorkoutImporter(
 
     private suspend fun addSamples(builder: HKWorkoutBuilder, list: List<HKQuantitySample>) {
         if (list.isEmpty()) return
-        list.chunked(100).forEach { chunk ->
-            suspendCoroutine { cont ->
+        list.chunked(HEALTHKIT_SAVE_CHUNK_SIZE).forEach { chunk ->
+            suspendCancellableCoroutine { cont ->
                 @Suppress("UNCHECKED_CAST")
                 builder.addSamples(chunk as List<HKSample>) { ok, error ->
                     if (ok) cont.resume(Unit)
@@ -180,7 +237,7 @@ class IosWorkoutImporter(
     }
 
     private suspend fun endCollection(builder: HKWorkoutBuilder, end: NSDate) {
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             builder.endCollectionWithEndDate(end) { ok, error ->
                 if (ok) cont.resume(Unit)
                 else cont.resumeWithException(
@@ -191,7 +248,7 @@ class IosWorkoutImporter(
     }
 
     private suspend fun finishWorkout(builder: HKWorkoutBuilder): HKWorkout =
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             builder.finishWorkoutWithCompletion { finished, error ->
                 if (finished != null) cont.resume(finished)
                 else cont.resumeWithException(
@@ -212,8 +269,12 @@ class IosWorkoutImporter(
             )
         }
         val routeBuilder = HKWorkoutRouteBuilder(healthStore = healthStore, device = null)
-        suspendCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             routeBuilder.insertRouteData(locations) { success, error ->
+                // A timeout may have cancelled the wait while the
+                // insert was pending; do not start the finish
+                // save after the deadline.
+                if (!cont.isActive) return@insertRouteData
                 if (!success) {
                     cont.resumeWithException(
                         Exception(error?.localizedDescription ?: "insertRouteData failed"),
@@ -221,6 +282,7 @@ class IosWorkoutImporter(
                     return@insertRouteData
                 }
                 routeBuilder.finishRouteWithWorkout(workout, metadata = null) { _, finishError ->
+                    if (!cont.isActive) return@finishRouteWithWorkout
                     if (finishError != null) {
                         cont.resumeWithException(Exception(finishError.localizedDescription))
                     } else {
@@ -244,4 +306,9 @@ class IosWorkoutImporter(
 
     private fun epochDate(sec: Long): NSDate =
         NSDate.dateWithTimeIntervalSince1970(sec.toDouble())
+
+    companion object {
+        /** Samples per HealthKit save; per-second HR makes small chunks dominate sync time. */
+        const val HEALTHKIT_SAVE_CHUNK_SIZE = 1000
+    }
 }

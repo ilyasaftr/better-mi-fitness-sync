@@ -10,14 +10,18 @@ import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.data.parse.RawFitnessEntry
 import com.bettermifitness.sync.data.parse.toRaw
-import com.bettermifitness.sync.data.preferences.SyncPreferences
+import com.bettermifitness.sync.data.preferences.NoOpSyncedWorkoutStore
+import com.bettermifitness.sync.data.preferences.SyncedWorkoutState
+import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthTimePolicy
+import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
 
 data class SyncProgress(
     val heartRate: SyncState = SyncState.Idle,
@@ -46,6 +51,7 @@ data class SyncProgress(
 sealed class SyncState {
     data object Idle : SyncState()
     data object InProgress : SyncState()
+    data class Progress(val done: Int, val total: Int) : SyncState()
     data class Success(val count: Int) : SyncState()
     data class Error(val message: String) : SyncState()
 }
@@ -79,6 +85,7 @@ private fun SyncProgress.withMetric(metric: String, state: SyncState): SyncProgr
 class HealthRepository(
     private val session: MiSessionManager,
     private val healthWriter: HealthStore,
+    private val syncedWorkouts: SyncedWorkoutStore = NoOpSyncedWorkoutStore,
 ) : HealthSyncRunner {
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
@@ -112,15 +119,34 @@ class HealthRepository(
         enabled: Set<String>,
         expectedUserId: String?,
     ): SyncRunResult {
-        // Bind every fetch in this run to the captured account's client;
-        // a successor sign-in cannot redirect the producer mid-run.
-        if (expectedUserId != null) {
-            boundApi = session.apiFor(expectedUserId)
+        // Bind every fetch in this run to one account's client,
+        // even when the caller did not name the account: an
+        // unbound run would read the live client, so a successor
+        // sign-in mid-run could redirect fetches to the new
+        // account while the mark snapshot still belongs to the
+        // old one, and its marks could skip the successor's
+        // workouts. Binding both to the account active at start
+        // keeps snapshot and data source on the same session.
+        val runUserId = expectedUserId ?: session.activeUserIdOrNull
+        if (runUserId != null) {
+            boundApi = session.apiFor(runUserId)
                 ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
-            boundUserId = expectedUserId
+            boundUserId = runUserId
+        }
+        // Bind the synced-workout marks to the account generation
+        // before any fetch starts, alongside the account client:
+        // if logout commits first and a successor signs in, this
+        // run must not capture the new generation and recreate
+        // the previous account's marks. A read failure is carried
+        // to the workouts metric, which stops before any
+        // destructive rewrite; other metrics still run.
+        val syncedState = if ("workouts" in enabled) {
+            captureSyncedWorkoutState(runUserId)
+        } else {
+            null
         }
         try {
-            return syncAllBound(from, to, enabled)
+            return syncAllBound(from, to, enabled, syncedState)
         } finally {
             boundApi = null
             boundUserId = null
@@ -131,6 +157,7 @@ class HealthRepository(
         from: String,
         to: String,
         enabled: Set<String>,
+        syncedState: Result<BoundSyncedWorkoutState>?,
     ): SyncRunResult {
         sharedRefresh.reset()
         sawAuthFailure = false
@@ -233,7 +260,7 @@ class HealthRepository(
                 async { syncWeightBidirectional() }
             } else null
             val workouts = if ("workouts" in enabled) {
-                async { syncWorkouts(from, to, hrRows!!, hrManualRows!!) }
+                async { syncWorkouts(from, to, hrRows!!, hrManualRows!!, syncedState!!) }
             } else null
             val bloodPressure = if ("blood_pressure" in enabled) {
                 async { syncBloodPressure(from, to) }
@@ -603,6 +630,7 @@ class HealthRepository(
 
     suspend fun syncWorkouts(from: String, to: String) {
         runMetric("workouts") {
+            val syncedState = captureSyncedWorkoutState(session.activeUserIdOrNull)
             val parsed = MiFitnessParsers.parseWorkouts(
                 api.getSportRecordsByTime(activityFrom(from), to),
             )
@@ -619,9 +647,7 @@ class HealthRepository(
                 emptyList()
             }
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(hrRaw + hrManualRaw)
-            val sessions = enrichWorkouts(parsed, hrSamples)
-            if (sessions.isNotEmpty()) healthWriter.writeWorkouts(sessions)
-            sessions.size
+            processWorkouts(parsed, hrSamples, syncedState)
         }
     }
 
@@ -630,6 +656,7 @@ class HealthRepository(
         to: String,
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
+        syncedState: Result<BoundSyncedWorkoutState>,
     ) {
         runMetric("workouts") {
             val parsed = MiFitnessParsers.parseWorkouts(
@@ -639,10 +666,190 @@ class HealthRepository(
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(
                 hrRows.await().map { it.toRaw() } + hrManualRows.await().map { it.toRaw() },
             )
-            val sessions = enrichWorkouts(parsed, hrSamples)
-            if (sessions.isNotEmpty()) healthWriter.writeWorkouts(sessions)
-            sessions.size
+            processWorkouts(parsed, hrSamples, syncedState)
         }
+    }
+
+    /** Synced-mark snapshot bound to the account it was captured for. */
+    private data class BoundSyncedWorkoutState(
+        val state: SyncedWorkoutState,
+        val userId: String?,
+    )
+
+    /**
+     * Reads the synced-workout marks with their account generation.
+     * Captured before fetching account data, for [userId], so the
+     * snapshot and the bound data source belong to the same
+     * session. If the active session is not [userId] before or
+     * after the read, the snapshot could belong to another
+     * account and is rejected. Failures are returned, not
+     * thrown, so other metrics still run; the workouts metric
+     * rethrows before writing or skipping anything.
+     */
+    private suspend fun captureSyncedWorkoutState(
+        userId: String?,
+    ): Result<BoundSyncedWorkoutState> =
+        try {
+            if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
+                    userId,
+                    session.activeUserIdOrNull,
+                )
+            ) {
+                throw IllegalStateException("Account changed during sync")
+            }
+            val state = syncedWorkouts.syncedWorkoutState()
+            if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
+                    userId,
+                    session.activeUserIdOrNull,
+                )
+            ) {
+                throw IllegalStateException("Account changed during sync")
+            }
+            Result.success(BoundSyncedWorkoutState(state, userId))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+
+    /**
+     * Enriches and writes only workouts that are new or changed since the
+     * last successful write. Unchanged workouts skip FDS downloads and the
+     * Health write entirely; rewriting tens of thousands of per-second
+     * samples on every sync is what made workout sync look stuck.
+     * Returns the number of workouts in range.
+     */
+    private suspend fun processWorkouts(
+        parsed: List<WorkoutSession>,
+        hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
+        syncedState: Result<BoundSyncedWorkoutState>,
+    ): Int {
+        if (parsed.isEmpty()) return 0
+        // Marks and generation were captured before fetching: if
+        // logout or an account change lands mid-sync, the
+        // generation advances and this run's mark writes are
+        // rejected instead of recreating the previous account's
+        // history. If the read failed, stop before any destructive
+        // rewrite: without the marks I cannot invalidate them
+        // first, and a failed replacement could leave a stale mark
+        // skipping the restore.
+        val boundState = syncedState.getOrThrow()
+        // The generation check guards mark mutations, not the
+        // skip path: re-verify the snapshot still belongs to the
+        // active session before letting it suppress an import.
+        // A stale snapshot fails the metric; the next sync, bound
+        // to the successor, imports without the old marks.
+        // Re-read the generation too: logout clears marks and
+        // advances it, so a same-account sign-out/sign-in during
+        // the fetch makes this snapshot stale even though the
+        // user id matches again.
+        val currentGeneration = syncedWorkouts.syncedWorkoutState().generation
+        if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
+                boundState.userId,
+                session.activeUserIdOrNull,
+                boundState.state.generation,
+                currentGeneration,
+            )
+        ) {
+            throw IllegalStateException("Account changed during sync")
+        }
+        val storedState = boundState.state
+        val stored = storedState.entries
+        // Destination ids are keyed by start alone; collapse
+        // same-start workouts to the batch winner first so a
+        // displaced workout is never written or marked synced.
+        // Attach cloud HR next: it is part of the fingerprint.
+        val withCloud = WorkoutWritePlanner.dedupeByDestination(parsed)
+            .map { attachCloudHeartRate(it, hrSamples) }
+        val pending = withCloud.filterNot {
+            WorkoutWritePlanner.isUnchanged(it, stored)
+        }
+        if (pending.isEmpty()) return parsed.size
+
+        // Invalidate existing marks for pending workouts before the
+        // destructive rewrite: if the replacement write fails after
+        // deleting the old records, a stale mark would skip restoring
+        // the workout on the next sync.
+        val staleIds = pending.map { WorkoutWritePlanner.identity(it) }
+            .filter { it in stored }
+            .toSet()
+        if (staleIds.isNotEmpty()) {
+            syncedWorkouts.removeSyncedWorkouts(staleIds, storedState.generation)
+        }
+
+        val enriched = enrichWorkouts(pending, hrSamples)
+        val failures = mutableListOf<Exception>()
+        enriched.forEachIndexed { index, enrichment ->
+            val session = enrichment.session
+            setState("workouts", SyncState.Progress(index, enriched.size))
+            // Capture before the write: writers normalize (clamp) at
+            // write start, so checking the clock afterward could mark
+            // a shortened interval once time catches up during a long
+            // write.
+            val writeStartedSec = HealthTimePolicy.nowEpochSeconds()
+            try {
+                val writeComplete = withTimeout(WORKOUT_WRITE_TIMEOUT_MS) {
+                    healthWriter.writeWorkouts(listOf(session))
+                }
+                // Only mark after a complete write, only when
+                // enrichment got the detail a later sync could still
+                // add, and only when normalization did not clamp the
+                // interval to a shortened copy. A partial write
+                // (route failed transiently) stays unmarked so the
+                // next sync retries the missing part.
+                if (enrichment.complete && writeComplete &&
+                    !WorkoutWritePlanner.isTimeClamped(session, writeStartedSec)
+                ) {
+                    // Persist each confirmed mark before the next
+                    // write: cancelling during a later workout
+                    // must not lose marks for workouts Health
+                    // already confirmed.
+                    try {
+                        syncedWorkouts.markWorkoutsSynced(
+                            mapOf(
+                                WorkoutWritePlanner.identity(session) to
+                                    WorkoutWritePlanner.entryFor(pending[index], session),
+                            ),
+                            storedState.generation,
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Marks are an optimization; failing to
+                        // persist one only means the next sync
+                        // rewrites this workout.
+                    }
+                }
+                if (!writeComplete) {
+                    // Partial write: core workout saved, part of it
+                    // (route, recover HR, or a confirmed replacement)
+                    // did not land. Stay unmarked for retry, and
+                    // report the run as a partial failure instead
+                    // of success. Remaining workouts still run and
+                    // successful marks flush below before throwing.
+                    failures += IllegalStateException(
+                        "Workout write incomplete; will retry on next sync",
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                failures += IllegalStateException(
+                    "Workout write timed out after " +
+                        "${WORKOUT_WRITE_TIMEOUT_MS / 1000}s",
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += e
+            }
+        }
+        setState("workouts", SyncState.Progress(enriched.size, enriched.size))
+        if (failures.isNotEmpty()) {
+            throw IllegalStateException(
+                "${failures.size} of ${enriched.size} workout writes failed: " +
+                    (failures.first().message ?: "unknown error"),
+            )
+        }
+        return parsed.size
     }
 
     /**
@@ -652,8 +859,8 @@ class HealthRepository(
     private suspend fun enrichWorkouts(
         sessions: List<WorkoutSession>,
         hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
-    ): List<WorkoutSession> {
-        if (sessions.isEmpty()) return sessions
+    ): List<MiDirectApi.WorkoutEnrichment> {
+        if (sessions.isEmpty()) return emptyList()
         val fds = com.mifitness.miclient.fds.FdsClient(api.dataClient())
         try {
             return sessions.map { session ->
@@ -664,11 +871,27 @@ class HealthRepository(
         }
     }
 
+    private fun attachCloudHeartRate(
+        session: WorkoutSession,
+        hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
+    ): WorkoutSession {
+        val fromCloud = MiFitnessParsers.heartRateInWindow(
+            hrSamples,
+            session.startTime,
+            session.endTime,
+        )
+        return if (fromCloud.size > session.heartRateSeries.size) {
+            session.copy(heartRateSeries = fromCloud)
+        } else {
+            session
+        }
+    }
+
     private suspend fun enrichOneWorkout(
         session: WorkoutSession,
         hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
         fds: com.mifitness.miclient.fds.FdsClient,
-    ): WorkoutSession {
+    ): MiDirectApi.WorkoutEnrichment {
         var out = session
         // Cloud HR overlapping the workout window
         val fromCloud = MiFitnessParsers.heartRateInWindow(
@@ -679,19 +902,25 @@ class HealthRepository(
         if (fromCloud.size > out.heartRateSeries.size) {
             out = out.copy(heartRateSeries = fromCloud)
         }
-        // FDS GPS + record + recover
+        // FDS GPS + record + recover. A failure here keeps the workout
+        // unmarked so the next sync retries enrichment.
+        var complete = true
         if (!session.gpsDeviceSid.isNullOrBlank()) {
-            out = try {
-                api.enrichWorkoutDetails(out, fds, closeFds = false)
+            try {
+                val enrichment = api.enrichWorkoutDetails(out, fds, closeFds = false)
+                out = enrichment.session
+                complete = enrichment.complete
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                out
+                complete = false
             }
         }
         // Prefer denser HR after FDS
         if (fromCloud.size > out.heartRateSeries.size) {
             out = out.copy(heartRateSeries = fromCloud)
         }
-        return out
+        return MiDirectApi.WorkoutEnrichment(out, complete)
     }
 
     suspend fun syncBloodPressure(from: String, to: String) {
@@ -914,6 +1143,7 @@ class HealthRepository(
     companion object {
         /** Max concurrent Mi cloud requests during parallel sync (rate-limit safety). */
         const val MAX_CONCURRENT_FETCHES = 3
+        private const val WORKOUT_WRITE_TIMEOUT_MS = 180_000L
     }
 }
 

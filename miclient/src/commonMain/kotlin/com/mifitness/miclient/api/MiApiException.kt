@@ -37,6 +37,15 @@ sealed class MiApiException(
         cause: Throwable? = null,
     ) : MiApiException(message, cause)
 
+    /**
+     * The requested object definitively does not exist on the server
+     * (for example an FDS sport file that was never uploaded). Not
+     * retryable: asking again returns the same answer.
+     */
+    class NotFound(
+        message: String,
+    ) : MiApiException(message)
+
     /** Whether a background worker should retry without user action. */
     val isRetryable: Boolean
         get() = when (this) {
@@ -45,6 +54,7 @@ sealed class MiApiException(
             is RateLimited -> true
             is Server -> httpOrBusinessCode >= 500 || httpOrBusinessCode == 0
             is Unexpected -> true
+            is NotFound -> false
         }
 
     companion object {

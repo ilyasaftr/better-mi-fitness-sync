@@ -26,7 +26,14 @@ interface HealthSampleWriter {
     suspend fun writeActiveCalories(samples: List<ActiveCaloriesSample>)
     suspend fun writeSpO2(samples: List<SpO2Sample>)
     suspend fun writeWeight(measurements: List<WeightMeasurement>)
-    suspend fun writeWorkouts(sessions: List<WorkoutSession>)
+    /**
+     * Writes workouts; returns true only when every session landed
+     * completely. False means part of a workout (e.g. its route)
+     * failed in a way a later sync could succeed at, so the caller
+     * must not record the workout as fully synced. Total failures
+     * throw instead.
+     */
+    suspend fun writeWorkouts(sessions: List<WorkoutSession>): Boolean
     suspend fun writeBloodPressure(samples: List<BloodPressureSample>)
     suspend fun writeTemperature(samples: List<TemperatureSample>)
     suspend fun writeVo2Max(samples: List<Vo2MaxSample>)

@@ -112,6 +112,7 @@ object IosAppBridge : KoinComponent {
         when (val s = vm.stateFor(vm.uiState.value.progress, key)) {
             is SyncState.Idle -> "idle"
             is SyncState.InProgress -> "progress"
+            is SyncState.Progress -> "progress"
             is SyncState.Success -> "success"
             is SyncState.Error -> "error"
         }
@@ -120,6 +121,7 @@ object IosAppBridge : KoinComponent {
         when (val s = vm.stateFor(vm.uiState.value.progress, key)) {
             is SyncState.Idle -> L10n.text(L10n.syncStatusWaiting)
             is SyncState.InProgress -> L10n.text(L10n.syncStatusSyncing)
+            is SyncState.Progress -> "${L10n.text(L10n.syncStatusSyncing)} ${s.done}/${s.total}"
             is SyncState.Success -> if (s.count > 0) L10n.textFmt(L10n.syncRecords, s.count) else L10n.text(L10n.syncStatusDone)
             is SyncState.Error -> s.message
         }

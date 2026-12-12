@@ -128,7 +128,9 @@ struct SyncView: View {
     private func shortStatus(_ row: SyncStore.MetricRow) -> String {
         switch row.kind {
         case "progress":
-            return L10n.syncStatusSyncing
+            // Workout progress carries counts ("Syncing 3/14") in the
+            // bridge text; show them instead of the static label.
+            return row.text.contains("/") ? row.text : L10n.syncStatusSyncing
         case "success":
             return L10n.syncStatusDone
         case "error":

@@ -232,6 +232,9 @@ private fun CompactBanner(text: String, isError: Boolean) {
 private fun MetricRow(metric: SyncMetric, syncState: SyncState) {
     val (label, color) = when (syncState) {
         is SyncState.InProgress -> L10n.string(L10n.syncStatusSyncing) to MaterialTheme.colorScheme.primary
+        is SyncState.Progress ->
+            "${L10n.string(L10n.syncStatusSyncing)} ${syncState.done}/${syncState.total}" to
+                MaterialTheme.colorScheme.primary
         is SyncState.Success -> L10n.string(L10n.syncStatusDone) to MaterialTheme.colorScheme.primary
         is SyncState.Error -> L10n.string(L10n.syncStatusFailed) to MaterialTheme.colorScheme.error
         is SyncState.Idle -> L10n.string(L10n.syncStatusWaiting) to MaterialTheme.colorScheme.onSurfaceVariant
@@ -266,7 +269,7 @@ private fun MetricRow(metric: SyncMetric, syncState: SyncState) {
             modifier = Modifier.widthIn(min = 88.dp),
         ) {
             when (syncState) {
-                is SyncState.InProgress ->
+                is SyncState.InProgress, is SyncState.Progress ->
                     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                 is SyncState.Success ->
                     AppIcon(
