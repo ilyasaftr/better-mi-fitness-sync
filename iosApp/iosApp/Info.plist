@@ -63,9 +63,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Better Mi Fitness Sync needs access to read your health data for sync verification.</string>
+	<string>Better Mi Fitness Sync reads weight and available body composition from Apple Health to sync it to Mi Fitness.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Better Mi Fitness Sync writes your Mi Fitness health data (heart rate, sleep, workouts, GPS workout routes, steps, SpO2, blood pressure, temperature, VO2 max) to Apple Health.</string>
+	<string>Better Mi Fitness Sync writes your Mi Fitness health data (heart rate, sleep, workouts, GPS workout routes, steps, weight, body composition, SpO2, blood pressure, temperature, VO2 max) to Apple Health.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIBackgroundModes</key>

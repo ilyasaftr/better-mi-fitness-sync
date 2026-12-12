@@ -63,6 +63,21 @@ object HealthRecordIds {
     fun bodyFat(timestampSec: Long): String =
         "mifit-bodyfat-$timestampSec"
 
+    fun leanBodyMass(timestampSec: Long): String =
+        "mifit-lean-mass-$timestampSec"
+
+    fun bodyWaterMass(timestampSec: Long): String =
+        "mifit-water-mass-$timestampSec"
+
+    fun boneMass(timestampSec: Long): String =
+        "mifit-bone-mass-$timestampSec"
+
+    fun basalMetabolicRate(timestampSec: Long): String =
+        "mifit-basal-metabolic-rate-$timestampSec"
+
+    fun bodyMassIndex(timestampSec: Long): String =
+        "mifit-bmi-$timestampSec"
+
     fun workout(startSec: Long): String =
         "mifit-workout-$startSec"
 

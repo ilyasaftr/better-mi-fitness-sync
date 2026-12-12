@@ -5,6 +5,7 @@ import com.bettermifitness.sync.data.api.SleepSession
 import com.bettermifitness.sync.data.api.SleepStage
 import com.bettermifitness.sync.data.api.SpO2Sample
 import com.bettermifitness.sync.data.api.StepsRecord
+import com.bettermifitness.sync.data.api.WeightMeasurement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -48,6 +49,88 @@ class HealthDataNormalizerTest {
         )
         assertEquals(1, out.size)
         assertEquals(98, out[0].percentage)
+    }
+
+    @Test
+    fun normalizeWeight_dropsImplausibleCompositionFieldsWithoutDroppingWeight() {
+        val normalized = HealthDataNormalizer.normalizeWeight(
+            listOf(
+                WeightMeasurement(
+                    timestamp = 1_700_000_000L,
+                    weightKg = 70.0,
+                    bodyFatPercent = 21.0,
+                    bmi = 23.5,
+                    leanBodyMassKg = 52.0,
+                    bodyWaterMassKg = 71.0,
+                    bodyWaterPercent = 54.0,
+                    muscleMassKg = 32.0,
+                    musclePercent = 45.0,
+                    boneMassKg = 2.8,
+                    basalMetabolismKcal = 1_600.0,
+                    visceralFat = 61.0,
+                    proteinPercent = 18.0,
+                    proteinMassKg = 13.0,
+                    fatMassKg = 15.0,
+                ),
+            ),
+        )
+
+        assertEquals(1, normalized.size)
+        val sample = normalized.single()
+        assertEquals(70.0, sample.weightKg)
+        assertEquals(21.0, sample.bodyFatPercent)
+        assertEquals(23.5, sample.bmi)
+        assertEquals(52.0, sample.leanBodyMassKg)
+        assertEquals(null, sample.bodyWaterMassKg)
+        assertEquals(54.0, sample.bodyWaterPercent)
+        assertEquals(32.0, sample.muscleMassKg)
+        assertEquals(45.0, sample.musclePercent)
+        assertEquals(2.8, sample.boneMassKg)
+        assertEquals(1_600.0, sample.basalMetabolismKcal)
+        assertEquals(null, sample.visceralFat)
+        assertEquals(18.0, sample.proteinPercent)
+        assertEquals(13.0, sample.proteinMassKg)
+        assertEquals(15.0, sample.fatMassKg)
+    }
+
+    @Test
+    fun normalizeWeight_cleansEveryCompositionFieldIndependently() {
+        val normalized = HealthDataNormalizer.normalizeWeight(
+            listOf(
+                WeightMeasurement(
+                    timestamp = 1_700_000_000L,
+                    weightKg = 70.0,
+                    bodyFatPercent = 80.0,
+                    bmi = 5.0,
+                    leanBodyMassKg = 71.0,
+                    bodyWaterMassKg = 0.5,
+                    bodyWaterPercent = 101.0,
+                    muscleMassKg = 71.0,
+                    musclePercent = 0.0,
+                    boneMassKg = 0.0,
+                    basalMetabolismKcal = 10_001.0,
+                    visceralFat = 61.0,
+                    proteinPercent = 51.0,
+                    proteinMassKg = 71.0,
+                    fatMassKg = 71.0,
+                ),
+            ),
+        ).single()
+
+        assertEquals(70.0, normalized.weightKg)
+        assertEquals(null, normalized.bodyFatPercent)
+        assertEquals(null, normalized.bmi)
+        assertEquals(null, normalized.leanBodyMassKg)
+        assertEquals(null, normalized.bodyWaterMassKg)
+        assertEquals(null, normalized.bodyWaterPercent)
+        assertEquals(null, normalized.muscleMassKg)
+        assertEquals(null, normalized.musclePercent)
+        assertEquals(null, normalized.boneMassKg)
+        assertEquals(null, normalized.basalMetabolismKcal)
+        assertEquals(null, normalized.visceralFat)
+        assertEquals(null, normalized.proteinPercent)
+        assertEquals(null, normalized.proteinMassKg)
+        assertEquals(null, normalized.fatMassKg)
     }
 
     @Test

@@ -48,6 +48,8 @@ fun SleepEntry.toRaw(): RawFitnessEntry = RawFitnessEntry(key, time, value, sid)
  * Pure Mi API JSON → domain sample converters.
  * No I/O, no platform APIs — safe for unit tests on both Android and iOS.
  */
+// Keep pure metric parsers together so callers share one stable Mi-data boundary.
+@Suppress("LargeClass")
 object MiFitnessParsers {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -285,9 +287,18 @@ object MiFitnessParsers {
                     timestamp = entry.time.takeIf { it > 0 } ?: o["time"]?.jsonPrimitive?.long ?: 0L,
                     weightKg = kg,
                     bodyFatPercent = o.doubleField("body_fat_rate"),
-                    muscleMassKg = o.doubleField("muscle_rate")?.takeIf { it in 1.0..200.0 },
+                    bmi = o.doubleField("bmi"),
+                    leanBodyMassKg = o.doubleField("fat_free_body"),
+                    bodyWaterMassKg = o.doubleField("body_moisture_mass"),
+                    bodyWaterPercent = o.doubleField("moisture_rate"),
+                    muscleMassKg = o.doubleField("muscle_mass"),
+                    musclePercent = o.doubleField("muscle_rate"),
                     boneMassKg = o.doubleField("bone_mass"),
                     basalMetabolismKcal = o.doubleField("basal_metabolism"),
+                    visceralFat = o.doubleField("visceral_fat"),
+                    proteinPercent = o.doubleField("protein_rate"),
+                    proteinMassKg = o.doubleField("protein_mass"),
+                    fatMassKg = o.doubleField("fat_mass"),
                     tzIn15Min = o.miTimezoneOrNull(),
                 )
             } catch (_: Exception) {

@@ -7,19 +7,22 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.BasalMetabolicRateRecord
 import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.BodyTemperatureRecord
+import androidx.health.connect.client.records.BodyWaterMassRecord
+import androidx.health.connect.client.records.BoneMassRecord
 import androidx.health.connect.client.records.CyclingPedalingCadenceRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ElevationGainedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.LeanBodyMassRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
 import androidx.health.connect.client.records.PowerRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
-import com.bettermifitness.sync.data.time.MiTimezone
 import androidx.health.connect.client.records.SkinTemperatureRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.SpeedRecord
@@ -30,13 +33,10 @@ import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Length
-import androidx.health.connect.client.units.Mass
 import androidx.health.connect.client.units.Percentage
 import androidx.health.connect.client.units.Pressure
 import androidx.health.connect.client.units.Temperature
 import androidx.health.connect.client.units.TemperatureDelta
-import androidx.health.connect.client.request.ReadRecordsRequest
-import androidx.health.connect.client.time.TimeRangeFilter
 import com.bettermifitness.sync.data.api.ActiveCaloriesSample
 import com.bettermifitness.sync.data.api.BloodPressureSample
 import com.bettermifitness.sync.data.api.DistanceSample
@@ -54,7 +54,7 @@ import kotlin.math.roundToLong
 
 actual class HealthWriter(private val context: Context) : HealthStore {
     private val client by lazy { HealthConnectClient.getOrCreate(context) }
-
+    private val weightHealthStore by lazy { AndroidWeightHealthStore(client, context) }
 
     /**
      * Write permissions for types this HC install supports.
@@ -71,6 +71,10 @@ actual class HealthWriter(private val context: Context) : HealthStore {
             HealthPermission.getWritePermission(OxygenSaturationRecord::class),
             HealthPermission.getWritePermission(WeightRecord::class),
             HealthPermission.getWritePermission(BodyFatRecord::class),
+            HealthPermission.getWritePermission(LeanBodyMassRecord::class),
+            HealthPermission.getWritePermission(BodyWaterMassRecord::class),
+            HealthPermission.getWritePermission(BoneMassRecord::class),
+            HealthPermission.getWritePermission(BasalMetabolicRateRecord::class),
             HealthPermission.getWritePermission(ExerciseSessionRecord::class),
             HealthPermission.PERMISSION_WRITE_EXERCISE_ROUTE,
             HealthPermission.getWritePermission(ElevationGainedRecord::class),
@@ -97,26 +101,15 @@ actual class HealthWriter(private val context: Context) : HealthStore {
 
     private fun availableReadPermissions(): Set<String> = setOf(
         HealthPermission.getReadPermission(WeightRecord::class),
+        HealthPermission.getReadPermission(BodyFatRecord::class),
+        HealthPermission.getReadPermission(LeanBodyMassRecord::class),
+        HealthPermission.getReadPermission(BodyWaterMassRecord::class),
+        HealthPermission.getReadPermission(BoneMassRecord::class),
+        HealthPermission.getReadPermission(BasalMetabolicRateRecord::class),
     )
 
     private fun availablePermissions(): Set<String> =
         availableWritePermissions() + availableReadPermissions()
-
-    private fun zoneOffsetToMiUnits(zoneOffset: java.time.ZoneOffset?): Int? {
-        if (zoneOffset == null) return null
-        val seconds = zoneOffset.totalSeconds
-        val inRange = seconds in
-            MiTimezone.MIN_OFFSET_SECONDS..MiTimezone.MAX_OFFSET_SECONDS
-        if (!inRange) return null
-        // 15-minute units
-        return seconds / (15 * 60)
-    }
-
-    private fun isSelfWritten(clientRecordId: String?, packageName: String?): Boolean {
-        if (clientRecordId?.startsWith("mifit-") == true) return true
-        if (packageName != null && packageName == context.packageName) return true
-        return false
-    }
 
     actual override suspend fun writeHeartRate(samples: List<HeartRateSample>) {
         val sortedSamples = HealthDataNormalizer.normalizeHeartRate(samples)
@@ -318,39 +311,7 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     }
 
     actual override suspend fun writeWeight(measurements: List<WeightMeasurement>) {
-        val clean = HealthDataNormalizer.normalizeWeight(measurements)
-        if (clean.isEmpty()) return
-        val weightRecords = clean.map { m ->
-            val time = Instant.ofEpochSecond(m.timestamp)
-            WeightRecord(
-                time = time,
-                zoneOffset = ZoneOffsetResolver.fromMiOrSystem(m.tzIn15Min, time),
-                weight = Mass.kilograms(m.weightKg),
-                metadata = Metadata.manualEntry(
-                    clientRecordId = HealthRecordIds.weight(m.timestamp),
-                    clientRecordVersion = HealthRecordIds.version(
-                        m.timestamp,
-                        m.weightKg,
-                        m.tzIn15Min,
-                    ),
-                ),
-            )
-        }
-        insertChunked(weightRecords)
-        val fatRecords = clean.mapNotNull { m ->
-            val fat = m.bodyFatPercent ?: return@mapNotNull null
-            val time = Instant.ofEpochSecond(m.timestamp)
-            BodyFatRecord(
-                time = time,
-                zoneOffset = ZoneOffsetResolver.fromMiOrSystem(m.tzIn15Min, time),
-                percentage = Percentage(fat),
-                metadata = Metadata.manualEntry(
-                    clientRecordId = HealthRecordIds.bodyFat(m.timestamp),
-                    clientRecordVersion = HealthRecordIds.version(m.timestamp, fat, m.tzIn15Min),
-                ),
-            )
-        }
-        insertChunked(fatRecords)
+        weightHealthStore.writeWeight(measurements)
     }
 
     actual override suspend fun writeWorkouts(sessions: List<WorkoutSession>): Boolean {
@@ -535,37 +496,7 @@ actual class HealthWriter(private val context: Context) : HealthStore {
 
     actual override suspend fun readLatestWeight(): WeightMeasurement? {
         if (!isAvailable()) return null
-        return try {
-            var latest: WeightRecord? = null
-            var pageToken: String? = null
-            do {
-                val response = client.readRecords(
-                    ReadRecordsRequest(
-                        WeightRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(Instant.EPOCH, Instant.now()),
-                        pageToken = pageToken,
-                    ),
-                )
-                for (r in response.records) {
-                    if (isSelfWritten(r.metadata.clientRecordId, r.metadata.dataOrigin.packageName)) continue
-                    if (latest == null || r.time.isAfter(latest.time)) latest = r
-                }
-                pageToken = response.pageToken
-            } while (pageToken != null)
-            val r = latest ?: return null
-            val ts = r.time.epochSecond
-            // HealthDataNormalizer will filter implausible, but double-check
-            val kg = r.weight.inKilograms
-            if (kg !in 1.0..500.0) return null
-            WeightMeasurement(
-                timestamp = ts,
-                weightKg = kg,
-                bodyFatPercent = null,
-                tzIn15Min = zoneOffsetToMiUnits(r.zoneOffset),
-            ).let { listOf(it) }.let { HealthDataNormalizer.normalizeWeight(it).firstOrNull() }
-        } catch (_: Exception) {
-            null
-        }
+        return weightHealthStore.readLatestWeight()
     }
 
     actual override suspend fun isAvailable(): Boolean {

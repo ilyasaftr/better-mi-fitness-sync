@@ -10,6 +10,7 @@ import platform.HealthKit.HKQuantityTypeIdentifierBloodPressureDiastolic
 import platform.HealthKit.HKQuantityTypeIdentifierBloodPressureSystolic
 import platform.HealthKit.HKQuantityTypeIdentifierBodyFatPercentage
 import platform.HealthKit.HKQuantityTypeIdentifierBodyMass
+import platform.HealthKit.HKQuantityTypeIdentifierBodyMassIndex
 import platform.HealthKit.HKQuantityTypeIdentifierBodyTemperature
 import platform.HealthKit.HKQuantityTypeIdentifierCyclingCadence
 import platform.HealthKit.HKQuantityTypeIdentifierCyclingPower
@@ -21,6 +22,7 @@ import platform.HealthKit.HKQuantityTypeIdentifierFlightsClimbed
 import platform.HealthKit.HKQuantityTypeIdentifierHeartRate
 import platform.HealthKit.HKQuantityTypeIdentifierHeartRateRecoveryOneMinute
 import platform.HealthKit.HKQuantityTypeIdentifierHeartRateVariabilitySDNN
+import platform.HealthKit.HKQuantityTypeIdentifierLeanBodyMass
 import platform.HealthKit.HKQuantityTypeIdentifierOxygenSaturation
 import platform.HealthKit.HKQuantityTypeIdentifierRestingHeartRate
 import platform.HealthKit.HKQuantityTypeIdentifierRunningGroundContactTime
@@ -52,6 +54,8 @@ object IosHealthKitShareTypes {
         HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierOxygenSaturation),
         HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyMass),
         HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyFatPercentage),
+        HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierLeanBodyMass),
+        HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyMassIndex),
         HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyTemperature),
         HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBloodPressureSystolic),
         HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBloodPressureDiastolic),
@@ -82,4 +86,11 @@ object IosHealthKitShareTypes {
     )
 
     fun allShareable(): Set<HKSampleType> = core() + activityMetrics()
+
+    fun weightReadTypes(): Set<HKObjectType> = setOfNotNull(
+        HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyMass),
+        HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyFatPercentage),
+        HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierLeanBodyMass),
+        HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyMassIndex),
+    )
 }

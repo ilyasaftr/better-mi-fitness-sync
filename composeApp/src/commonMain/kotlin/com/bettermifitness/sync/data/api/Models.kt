@@ -179,9 +179,18 @@ data class WeightMeasurement(
     val timestamp: Long,
     val weightKg: Double,
     val bodyFatPercent: Double? = null,
+    val bmi: Double? = null,
+    val leanBodyMassKg: Double? = null,
+    val bodyWaterMassKg: Double? = null,
+    val bodyWaterPercent: Double? = null,
     val muscleMassKg: Double? = null,
+    val musclePercent: Double? = null,
     val boneMassKg: Double? = null,
     val basalMetabolismKcal: Double? = null,
+    val visceralFat: Double? = null,
+    val proteinPercent: Double? = null,
+    val proteinMassKg: Double? = null,
+    val fatMassKg: Double? = null,
     /** Mi `timezone` field: offset in units of 15 minutes. */
     val tzIn15Min: Int? = null,
 )

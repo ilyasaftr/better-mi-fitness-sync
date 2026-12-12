@@ -148,6 +148,70 @@ class MiFitnessParsersTest {
     }
 
     @Test
+    fun parseWeightMeasurements_readsCompositionAndSeparatesMusclePercentFromMass() {
+        val timestamp = 1_700_000_000L
+        val samples = MiFitnessParsers.parseWeightMeasurements(
+            listOf(
+                RawFitnessEntry(
+                    key = "weight",
+                    time = timestamp,
+                    value = """
+                        {
+                          "weight": 70.2,
+                          "body_fat_rate": 21.5,
+                          "bmi": 23.1,
+                          "fat_free_body": 55.1,
+                          "body_moisture_mass": 38.4,
+                          "moisture_rate": 54.7,
+                          "muscle_mass": 32.8,
+                          "muscle_rate": 46.7,
+                          "bone_mass": 2.9,
+                          "basal_metabolism": 1580,
+                          "visceral_fat": 7,
+                          "protein_rate": 18.2,
+                          "protein_mass": 12.8,
+                          "fat_mass": 15.1
+                        }
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        assertEquals(1, samples.size)
+        val sample = samples.single()
+        assertEquals(21.5, sample.bodyFatPercent)
+        assertEquals(23.1, sample.bmi)
+        assertEquals(55.1, sample.leanBodyMassKg)
+        assertEquals(38.4, sample.bodyWaterMassKg)
+        assertEquals(54.7, sample.bodyWaterPercent)
+        assertEquals(32.8, sample.muscleMassKg)
+        assertEquals(46.7, sample.musclePercent)
+        assertEquals(2.9, sample.boneMassKg)
+        assertEquals(1580.0, sample.basalMetabolismKcal)
+        assertEquals(7.0, sample.visceralFat)
+        assertEquals(18.2, sample.proteinPercent)
+        assertEquals(12.8, sample.proteinMassKg)
+        assertEquals(15.1, sample.fatMassKg)
+    }
+
+    @Test
+    fun parseWeightMeasurements_ignoresMalformedCompanionFields() {
+        val samples = MiFitnessParsers.parseWeightMeasurements(
+            listOf(
+                RawFitnessEntry(
+                    time = 1_700_000_000L,
+                    value = """{"weight":68.4,"body_fat_rate":"invalid","muscle_mass":{}}""",
+                ),
+            ),
+        )
+
+        assertEquals(1, samples.size)
+        assertEquals(68.4, samples.single().weightKg)
+        assertEquals(null, samples.single().bodyFatPercent)
+        assertEquals(null, samples.single().muscleMassKg)
+    }
+
+    @Test
     fun parseHourlySteps_bucketsByQuarterHour() {
         // Floor to 15-minute interval start.
         val t1 = 1_700_000_100L

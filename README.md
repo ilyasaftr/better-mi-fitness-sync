@@ -45,8 +45,8 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
 
 ## 🔒 Privacy
 
-- Your Mi account password is stored only on your phone, in encrypted storage. Your Mi session tokens are stored only on your phone, in the app's data store, without app-level encryption. They are never sent anywhere except to Mi Fitness itself to fetch your data.
-- Health data moves in one direction: from Mi Fitness to your phone's health app. It is not uploaded to any other server, and there is no analytics or tracking in the app.
+- Your Mi account password is stored only on your phone, in encrypted storage. Your Mi session tokens are stored only on your phone, in the app's data store, without app-level encryption. They are never sent anywhere except to Mi Fitness itself.
+- Health data normally moves from Mi Fitness to your phone's health app. The latest weight and supported composition values can also sync back to Mi Fitness. No data is sent to any other server, and there is no analytics or tracking in the app.
 
 ## ❤️ Sponsors
 

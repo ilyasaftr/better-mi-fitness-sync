@@ -16,6 +16,8 @@ import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthTimePolicy
+import com.bettermifitness.sync.health.WeightCompositionSync
+import com.bettermifitness.sync.health.WeightSyncDirection
 import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
@@ -78,9 +80,8 @@ private fun SyncProgress.withMetric(metric: String, state: SyncState): SyncProgr
  * Each metric fails independently; one bad metric does not abort the rest.
  * On [MiApiException.AuthExpired], attempts a single passToken refresh for the whole run.
  *
- * Weight is bidirectional latest-only (sparse weigh-ins) — newest timestamp wins
- * regardless of sync window. Body-fat rides with weight when present but is not
- * a separate bidirectional metric (Mi has no standalone body-fat input). Other metrics remain window-based.
+ * Weight and available body-composition values sync bidirectionally, latest-only
+ * (sparse weigh-ins); other metrics remain window-based.
  */
 class HealthRepository(
     private val session: MiSessionManager,
@@ -558,48 +559,26 @@ class HealthRepository(
         runMetric("weight") {
             val miLatest = getMiLatestWeight()
             val hcLatest = try { healthWriter.readLatestWeight() } catch (_: Exception) { null }
-            // LWW comparison below; HealthStore filters self-written loop records.
-            // Both empty
-            if (miLatest == null && hcLatest == null) return@runMetric 0
-
-            // Only one side has data
-            if (miLatest == null && hcLatest != null) {
-                // HC newer -> Mi
-                val ok = api.uploadWeight(hcLatest)
-                return@runMetric if (ok) 1 else throw IllegalStateException("Mi weight upload failed")
-            }
-            if (miLatest != null && hcLatest == null) {
-                healthWriter.writeWeight(listOf(miLatest))
-                return@runMetric 1
-            }
-
-            // Both present — LWW
-            val mi = miLatest!!
-            val hc = hcLatest!!
-            val deltaSec = hc.timestamp - mi.timestamp
-            val weightDiff = kotlin.math.abs(hc.weightKg - mi.weightKg)
-            // Same instant and effectively same weight -> already synced
-            if (kotlin.math.abs(deltaSec) < 60 && weightDiff < 0.05) return@runMetric 0
-            if (deltaSec > 60) {
-                // HC newer -> Mi (preserve timestamp)
-                val ok = api.uploadWeight(hc)
-                if (!ok) throw IllegalStateException("Mi weight upload failed")
-                1
-            } else if (deltaSec < -60) {
-                // Mi newer -> HC
-                healthWriter.writeWeight(listOf(mi))
-                1
-            } else {
-                // Within 60s threshold but different weight: treat larger timestamp as winner
-                if (hc.timestamp > mi.timestamp) {
-                    val ok = api.uploadWeight(hc)
-                    if (!ok) throw IllegalStateException("Mi weight upload failed")
+            when (WeightCompositionSync.direction(miLatest, hcLatest)) {
+                WeightSyncDirection.NONE -> 0
+                WeightSyncDirection.MI_TO_HEALTH -> {
+                    healthWriter.writeWeight(listOfNotNull(miLatest))
                     1
-                } else if (mi.timestamp > hc.timestamp) {
-                    healthWriter.writeWeight(listOf(mi))
+                }
+                WeightSyncDirection.HEALTH_TO_MI -> {
+                    val healthMeasurement = hcLatest
+                        ?: throw IllegalStateException("Health weight unexpectedly missing")
+                    val upload = if (miLatest != null &&
+                        WeightCompositionSync.sameMeasurement(miLatest, healthMeasurement)
+                    ) {
+                        WeightCompositionSync.mergeHealthCompositionIntoMi(miLatest, healthMeasurement)
+                    } else {
+                        healthMeasurement
+                    }
+                    if (!api.uploadWeight(upload)) {
+                        throw IllegalStateException("Mi weight upload failed")
+                    }
                     1
-                } else {
-                    0
                 }
             }
         }
