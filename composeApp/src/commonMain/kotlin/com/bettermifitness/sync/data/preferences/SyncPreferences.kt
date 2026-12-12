@@ -183,7 +183,12 @@ class SyncPreferences(
             // Identity starts with the workout start time; keep the newest
             // entries so the set cannot grow without bound.
             prefs[SYNCED_WORKOUTS_KEY] = merged
-                .sortedByDescending { it.substringBefore(":").toLongOrNull() ?: 0L }
+                .sortedByDescending {
+                    // Identity is the destination start; legacy
+                    // entries carry start:activityType. Parse the
+                    // start from either format.
+                    it.substringBefore("=").substringBefore(":").toLongOrNull() ?: 0L
+                }
                 .take(MAX_SYNCED_WORKOUTS)
                 .toSet()
         }
