@@ -22,6 +22,7 @@ import platform.CoreFoundation.kCFBooleanTrue
 import platform.Foundation.CFBridgingRelease
 import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
+import platform.Foundation.NSLog
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
@@ -42,6 +43,11 @@ import platform.Security.kSecMatchLimit
 import platform.Security.kSecMatchLimitOne
 import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
+
+internal class KeychainAccessException(
+    operation: String,
+    val status: Int,
+) : IllegalStateException("Keychain $operation failed with OSStatus $status")
 
 /**
  * Keychain generic-password store. Items use AfterFirstUnlockThisDeviceOnly so background
@@ -78,7 +84,7 @@ class KeychainSecretStore(
         when (status) {
             errSecSuccess -> Unit
             errSecItemNotFound -> addNew(key, data)
-            else -> error("Keychain update failed: $status")
+            else -> throw accessFailure("update", status)
         }
     }
 
@@ -96,14 +102,20 @@ class KeychainSecretStore(
                 val result = alloc<CFTypeRefVar>()
                 when (val status = SecItemCopyMatching(query, result.ptr)) {
                     errSecSuccess -> CFBridgingRelease(result.value) as? NSData
-                        ?: error("Keychain returned a non-data value")
+                        ?: run {
+                            NSLog("BetterMi: Keychain read returned a non-data value")
+                            error("Keychain returned a non-data value")
+                        }
                     errSecItemNotFound -> null
-                    else -> error("Keychain read failed: $status")
+                    else -> throw accessFailure("read", status)
                 }
             }
         } ?: return null
         return NSString.create(data, NSUTF8StringEncoding)?.let { it as String }
-            ?: error("Keychain value is not valid UTF-8")
+            ?: run {
+                NSLog("BetterMi: Keychain read returned invalid UTF-8")
+                error("Keychain value is not valid UTF-8")
+            }
     }
 
     @Suppress("CAST_NEVER_SUCCEEDS")
@@ -114,22 +126,33 @@ class KeychainSecretStore(
         ) { query ->
             memScoped {
                 val result = alloc<CFTypeRefVar>()
-                if (SecItemCopyMatching(query, result.ptr) != errSecSuccess) {
-                    null
-                } else {
-                    CFBridgingRelease(result.value) as? NSData
+                when (val status = SecItemCopyMatching(query, result.ptr)) {
+                    errSecSuccess -> CFBridgingRelease(result.value) as? NSData
+                        ?: run {
+                            NSLog("BetterMi: Keychain read returned a non-data value")
+                            null
+                        }
+                    errSecItemNotFound -> null
+                    else -> {
+                        logAccessFailure("read", status)
+                        null
+                    }
                 }
             }
         } ?: return null
         return NSString.create(data, NSUTF8StringEncoding)?.let { it as String }
+            ?: run {
+                NSLog("BetterMi: Keychain read returned invalid UTF-8")
+                null
+            }
     }
 
     override suspend fun remove(key: String) {
         val status = withQuery(key) { SecItemDelete(it) }
         // A silently failed delete would leave the saved password in the
         // Keychain after logout; report it so cleanup can be retried.
-        check(status == errSecSuccess || status == errSecItemNotFound) {
-            "Keychain delete failed: $status"
+        if (status != errSecSuccess && status != errSecItemNotFound) {
+            throw accessFailure("delete", status)
         }
     }
 
@@ -139,7 +162,18 @@ class KeychainSecretStore(
             constants = mapOf(kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
             kSecValueData to data,
         ) { SecItemAdd(it, null) }
-        check(status == errSecSuccess) { "Keychain add failed: $status" }
+        if (status != errSecSuccess) {
+            throw accessFailure("add", status)
+        }
+    }
+
+    private fun accessFailure(operation: String, status: Int): KeychainAccessException {
+        logAccessFailure(operation, status)
+        return KeychainAccessException(operation, status)
+    }
+
+    private fun logAccessFailure(operation: String, status: Int) {
+        NSLog("BetterMi: Keychain $operation failed (OSStatus $status)")
     }
 
     /**

@@ -41,13 +41,14 @@ class CredentialsStoreDeviceIdTest {
     ) : PlatformDeviceIdStore {
         var loadCount = 0
         var loadFailure: Throwable? = null
+        var loadUnavailable = false
         var saveFailure: Throwable? = null
         val savedDeviceIds = mutableListOf<String>()
 
         override suspend fun loadStableDeviceId(): String? {
             loadFailure?.let { throw it }
             loadCount++
-            return stableDeviceId
+            return if (loadUnavailable) null else stableDeviceId
         }
 
         override suspend fun saveDeviceId(deviceId: String) {
@@ -216,10 +217,26 @@ class CredentialsStoreDeviceIdTest {
     }
 
     @Test
-    fun unavailablePlatformReadDoesNotCommitFallbackId() = runTest {
+    fun unavailablePlatformReadUsesAndPersistsRandomFallback() = runTest {
         val dataStore = FakeDataStore()
         val platformStore = FakePlatformDeviceIdStore().apply {
-            loadFailure = IllegalStateException("Keychain unavailable")
+            loadUnavailable = true
+            saveFailure = IllegalStateException("Keychain unavailable")
+        }
+        val credentials = CredentialsStore(dataStore, platformStore)
+
+        val deviceId = credentials.ensureDeviceId()
+
+        assertNotNull(Regex("^wb_[0-9a-f]{32}$").matchEntire(deviceId))
+        assertEquals(deviceId, dataStore.deviceId())
+        assertTrue(platformStore.savedDeviceIds.isEmpty())
+    }
+
+    @Test
+    fun unexpectedPlatformReadFailureStillPropagates() = runTest {
+        val dataStore = FakeDataStore()
+        val platformStore = FakePlatformDeviceIdStore().apply {
+            loadFailure = IllegalStateException("unexpected read failure")
         }
         val credentials = CredentialsStore(dataStore, platformStore)
         var failure: IllegalStateException? = null

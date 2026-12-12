@@ -7,7 +7,10 @@ package com.bettermifitness.sync.data.preferences
  * extra persistence. iOS reads and writes the ID in the Keychain.
  */
 interface PlatformDeviceIdStore {
-    /** Returns null only when no stable ID exists; throw when the source cannot be read safely. */
+    /**
+     * Returns null when the platform cannot provide a stable ID. Log access failures before
+     * returning null so common resolution can continue with its persisted fallback.
+     */
     suspend fun loadStableDeviceId(): String?
 
     suspend fun saveDeviceId(deviceId: String)
