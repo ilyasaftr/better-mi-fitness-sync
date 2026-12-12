@@ -10,6 +10,7 @@ import com.bettermifitness.sync.data.preferences.ReloginStateStore
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
+import com.bettermifitness.sync.data.preferences.AvatarStore
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.repository.HealthRepository
 import com.bettermifitness.sync.data.repository.HealthSyncRunner
@@ -46,7 +47,8 @@ fun commonAppModule(): Module = module {
             login = get<MiAuth>()::loginWithoutVerification,
         )
     }
-    single { TokenStore(get(), get(), get(), silentRelogin = get<SilentRelogin>()) }
+    single { AvatarStore(get()) }
+    single { TokenStore(get(), get(), get(), silentRelogin = get<SilentRelogin>(), avatarStore = get()) }
 
     single { MiAuth() }
     single {
@@ -57,6 +59,9 @@ fun commonAppModule(): Module = module {
                 auth.refreshWithPassToken(credentials, onPassTokenRotated = onRotated)
             },
             silentRelogin = get<SilentRelogin>(),
+            fetchAvatarIcon = { credentials, onRotated ->
+                com.mifitness.miclient.auth.MiAccountAvatar.fetchIconUrl(auth, credentials, onRotated)
+            },
         )
     }
     single<SyncSessionPort> { get<MiSessionManager>() }
