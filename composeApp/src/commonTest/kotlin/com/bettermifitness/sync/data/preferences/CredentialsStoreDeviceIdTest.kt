@@ -71,6 +71,25 @@ class CredentialsStoreDeviceIdTest {
     }
 
     @Test
+    fun startupBackfillOnlyCopiesAnExistingId() = runTest {
+        val existing = "wb_existing-device-id"
+        val platformStore = FakePlatformDeviceIdStore()
+        val credentials = CredentialsStore(FakeDataStore(existing), platformStore)
+
+        credentials.backfillPlatformDeviceIdIfPresent()
+
+        assertEquals(listOf(existing), platformStore.savedDeviceIds)
+        assertEquals(0, platformStore.loadCount)
+
+        val emptyPlatformStore = FakePlatformDeviceIdStore()
+        val emptyCredentials = CredentialsStore(FakeDataStore(), emptyPlatformStore)
+        emptyCredentials.backfillPlatformDeviceIdIfPresent()
+
+        assertTrue(emptyPlatformStore.savedDeviceIds.isEmpty())
+        assertEquals(0, emptyPlatformStore.loadCount)
+    }
+
+    @Test
     fun savingCredentialsDoesNotReplaceExistingDeviceId() = runTest {
         val existing = "wb_existing-device-id"
         val dataStore = FakeDataStore(initialDeviceId = existing)
