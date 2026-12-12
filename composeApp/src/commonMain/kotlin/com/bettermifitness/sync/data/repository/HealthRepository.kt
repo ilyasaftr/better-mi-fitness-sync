@@ -11,6 +11,7 @@ import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.data.parse.RawFitnessEntry
 import com.bettermifitness.sync.data.parse.toRaw
 import com.bettermifitness.sync.data.preferences.NoOpSyncedWorkoutStore
+import com.bettermifitness.sync.data.preferences.SyncedWorkoutState
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthStore
@@ -125,8 +126,20 @@ class HealthRepository(
                 ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
             boundUserId = expectedUserId
         }
+        // Bind the synced-workout marks to the account generation
+        // before any fetch starts, alongside the account client:
+        // if logout commits first and a successor signs in, this
+        // run must not capture the new generation and recreate
+        // the previous account's marks. A read failure is carried
+        // to the workouts metric, which stops before any
+        // destructive rewrite; other metrics still run.
+        val syncedState = if ("workouts" in enabled) {
+            captureSyncedWorkoutState()
+        } else {
+            null
+        }
         try {
-            return syncAllBound(from, to, enabled)
+            return syncAllBound(from, to, enabled, syncedState)
         } finally {
             boundApi = null
             boundUserId = null
@@ -137,6 +150,7 @@ class HealthRepository(
         from: String,
         to: String,
         enabled: Set<String>,
+        syncedState: Result<SyncedWorkoutState>?,
     ): SyncRunResult {
         sharedRefresh.reset()
         sawAuthFailure = false
@@ -239,7 +253,7 @@ class HealthRepository(
                 async { syncWeightBidirectional() }
             } else null
             val workouts = if ("workouts" in enabled) {
-                async { syncWorkouts(from, to, hrRows!!, hrManualRows!!) }
+                async { syncWorkouts(from, to, hrRows!!, hrManualRows!!, syncedState!!) }
             } else null
             val bloodPressure = if ("blood_pressure" in enabled) {
                 async { syncBloodPressure(from, to) }
@@ -609,6 +623,7 @@ class HealthRepository(
 
     suspend fun syncWorkouts(from: String, to: String) {
         runMetric("workouts") {
+            val syncedState = captureSyncedWorkoutState()
             val parsed = MiFitnessParsers.parseWorkouts(
                 api.getSportRecordsByTime(activityFrom(from), to),
             )
@@ -625,7 +640,7 @@ class HealthRepository(
                 emptyList()
             }
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(hrRaw + hrManualRaw)
-            processWorkouts(parsed, hrSamples)
+            processWorkouts(parsed, hrSamples, syncedState)
         }
     }
 
@@ -634,6 +649,7 @@ class HealthRepository(
         to: String,
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
+        syncedState: Result<SyncedWorkoutState>,
     ) {
         runMetric("workouts") {
             val parsed = MiFitnessParsers.parseWorkouts(
@@ -643,9 +659,25 @@ class HealthRepository(
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(
                 hrRows.await().map { it.toRaw() } + hrManualRows.await().map { it.toRaw() },
             )
-            processWorkouts(parsed, hrSamples)
+            processWorkouts(parsed, hrSamples, syncedState)
         }
     }
+
+    /**
+     * Reads the synced-workout marks with their account generation.
+     * Captured before fetching account data so the generation
+     * belongs to the account the data came from. Failures are
+     * returned, not thrown, so other metrics still run; the
+     * workouts metric rethrows before writing anything.
+     */
+    private suspend fun captureSyncedWorkoutState(): Result<SyncedWorkoutState> =
+        try {
+            Result.success(syncedWorkouts.syncedWorkoutState())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
 
     /**
      * Enriches and writes only workouts that are new or changed since the
@@ -657,19 +689,25 @@ class HealthRepository(
     private suspend fun processWorkouts(
         parsed: List<WorkoutSession>,
         hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
+        syncedState: Result<SyncedWorkoutState>,
     ): Int {
         if (parsed.isEmpty()) return 0
-        // Capture the account generation with the marks: if logout or
-        // an account change lands mid-sync, the generation advances and
-        // this run's mark writes are rejected instead of recreating
-        // the previous account's history. If the read fails, stop
-        // before any destructive rewrite: without the marks I cannot
-        // invalidate them first, and a failed replacement could leave
-        // a stale mark skipping the restore.
-        val storedState = syncedWorkouts.syncedWorkoutState()
+        // Marks and generation were captured before fetching: if
+        // logout or an account change lands mid-sync, the
+        // generation advances and this run's mark writes are
+        // rejected instead of recreating the previous account's
+        // history. If the read failed, stop before any destructive
+        // rewrite: without the marks I cannot invalidate them
+        // first, and a failed replacement could leave a stale mark
+        // skipping the restore.
+        val storedState = syncedState.getOrThrow()
         val stored = storedState.entries
-        // Attach cloud HR first: it is part of the summary fingerprint.
-        val withCloud = parsed.map { attachCloudHeartRate(it, hrSamples) }
+        // Destination ids are keyed by start alone; collapse
+        // same-start workouts to the batch winner first so a
+        // displaced workout is never written or marked synced.
+        // Attach cloud HR next: it is part of the fingerprint.
+        val withCloud = WorkoutWritePlanner.dedupeByDestination(parsed)
+            .map { attachCloudHeartRate(it, hrSamples) }
         val pending = withCloud.filterNot {
             WorkoutWritePlanner.isUnchanged(it, stored)
         }
@@ -698,14 +736,16 @@ class HealthRepository(
             // write.
             val writeStartedSec = HealthTimePolicy.nowEpochSeconds()
             try {
-                withTimeout(WORKOUT_WRITE_TIMEOUT_MS) {
+                val writeComplete = withTimeout(WORKOUT_WRITE_TIMEOUT_MS) {
                     healthWriter.writeWorkouts(listOf(session))
                 }
-                // Only mark after a successful write, only when
+                // Only mark after a complete write, only when
                 // enrichment got the detail a later sync could still
                 // add, and only when normalization did not clamp the
-                // interval to a shortened copy.
-                if (enrichment.complete &&
+                // interval to a shortened copy. A partial write
+                // (route failed transiently) stays unmarked so the
+                // next sync retries the missing part.
+                if (enrichment.complete && writeComplete &&
                     !WorkoutWritePlanner.isTimeClamped(session, writeStartedSec)
                 ) {
                     written[WorkoutWritePlanner.identity(session)] =

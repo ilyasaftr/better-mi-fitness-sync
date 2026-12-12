@@ -190,6 +190,10 @@ class MiDirectApi(private val client: MiDataClient) {
                     FdsClient.SportFileRequest(sid, ts, tz, proto, FdsKeys.FILE_TYPE_GPS),
                 )
                 val points = SportGpsBinary.parsePoints(gpsBytes).map { it.toRoutePoint() }
+                // A downloaded file the parser rejects yields no
+                // points without throwing; keep it incomplete so a
+                // repaired file is retried, like the record file.
+                if (points.isEmpty()) retryableFailure = true
                 if (points.size >= 2) out = out.copy(route = points)
             } catch (e: CancellationException) {
                 throw e
@@ -247,6 +251,7 @@ class MiDirectApi(private val client: MiDataClient) {
                 )
                 val recover = SportRecordBinary.parseRecoverHr(recovBytes, base.endTime)
                     .map { WorkoutTimedSample(it.timeSec, it.value) }
+                if (recover.isEmpty()) retryableFailure = true
                 if (recover.isNotEmpty()) out = out.copy(recoverHeartRateSeries = recover)
             } catch (e: CancellationException) {
                 throw e

@@ -158,6 +158,32 @@ class WorkoutWritePlannerTest {
     }
 
     @Test
+    fun fdsKeysAppearingInvalidateSkip() {
+        // First sync saw a summary-only report (no FDS keys) and
+        // marked it; when the keys appear, enrichment must run.
+        val summaryOnly = session(gpsDeviceSid = null, gpsProtoType = null)
+        val stored = mapOf(
+            WorkoutWritePlanner.identity(summaryOnly) to
+                WorkoutWritePlanner.entryFor(summaryOnly, summaryOnly),
+        )
+        assertFalse(WorkoutWritePlanner.isUnchanged(session(), stored))
+    }
+
+    @Test
+    fun sameStartWorkoutsCollapseToLastWinner() {
+        // Destination ids are keyed by start alone: only the last
+        // same-start workout can stay in Health, so only it may be
+        // planned, written, and marked.
+        val first = session(activityType = "outdoor_running")
+        val winner = session(activityType = "outdoor_riding")
+        val other = session(startTime = 1_700_100_000)
+        val deduped = WorkoutWritePlanner.dedupeByDestination(
+            listOf(first, other, winner),
+        )
+        assertEquals(listOf(winner, other), deduped)
+    }
+
+    @Test
     fun timeClampedWorkoutIsDetected() {
         val now = 1_700_000_000L
         // Ends 180s in the future: normalization clamps to now + 120.

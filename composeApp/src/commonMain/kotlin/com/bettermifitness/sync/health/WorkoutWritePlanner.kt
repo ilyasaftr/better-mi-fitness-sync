@@ -25,6 +25,27 @@ object WorkoutWritePlanner {
         "${session.startTime}:${session.activityType}"
 
     /**
+     * Collapses workouts that share a destination identity.
+     *
+     * Health Connect client ids and HealthKit sync identifiers for
+     * workouts are keyed by start time alone, and the platform
+     * writers normalize a batch by start (last wins). Writing
+     * same-start workouts one by one would bypass that: the second
+     * replacement displaces the first in Health, yet both would
+     * receive synced marks and be skipped forever. Select the
+     * same winner the batch normalization would (last by
+     * normalized start) before planning, so only the workout that
+     * can actually stay in Health is written and marked.
+     */
+    fun dedupeByDestination(sessions: List<WorkoutSession>): List<WorkoutSession> {
+        val byStart = LinkedHashMap<Long, WorkoutSession>(sessions.size)
+        for (session in sessions) {
+            byStart[HealthDataNormalizer.toEpochSeconds(session.startTime)] = session
+        }
+        return byStart.values.sortedBy { it.startTime }
+    }
+
+    /**
      * Fingerprint of the summary fields plus the cloud HR series attached
      * before enrichment. Changes when Mi updates the workout summary or
      * more cloud HR lands in its window.
@@ -65,6 +86,13 @@ object WorkoutWritePlanner {
         session.minElevationM,
         session.avgElevationM,
         session.vo2Max,
+        // FDS lookup keys: a report that gains them later (version
+        // 0 -> >0) must retry enrichment instead of staying skipped
+        // as a summary-only write.
+        session.gpsDeviceSid,
+        session.gpsTimestampSec,
+        session.gpsTzIn15Min,
+        session.gpsProtoType,
         seriesChecksum(session.heartRateSeries),
     )
 

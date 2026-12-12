@@ -335,9 +335,9 @@ actual class HealthWriter : HealthStore {
         if (fatSamples.isNotEmpty()) saveSamples(fatSamples)
     }
 
-    actual override suspend fun writeWorkouts(sessions: List<WorkoutSession>) {
-        if (sessions.isEmpty()) return
-        workoutImporter.importAll(sessions)
+    actual override suspend fun writeWorkouts(sessions: List<WorkoutSession>): Boolean {
+        if (sessions.isEmpty()) return true
+        return workoutImporter.importAll(sessions)
     }
 
     actual override suspend fun writeBloodPressure(samples: List<BloodPressureSample>) {

@@ -35,10 +35,17 @@ class IosWorkoutImporter(
     private val saveObjects: suspend (List<Any>) -> Unit,
 ) {
 
-    suspend fun importAll(sessions: List<WorkoutSession>) {
+    /**
+     * Returns true only when every session landed completely,
+     * route and recover HR included. A transient route/recover
+     * failure keeps the core workout but reports incomplete so
+     * the caller withholds the synced mark and retries.
+     */
+    suspend fun importAll(sessions: List<WorkoutSession>): Boolean {
         val clean = HealthDataNormalizer.normalizeWorkouts(sessions)
+        var complete = true
         for (session in clean) {
-            try {
+            val sessionComplete = try {
                 importWithBuilder(session)
             } catch (e: CancellationException) {
                 throw e
@@ -48,14 +55,16 @@ class IosWorkoutImporter(
                 // not mark this workout as synced.
                 importLegacy(session)
             }
+            if (!sessionComplete) complete = false
         }
+        return complete
     }
 
     /**
      * Historical import via [HKWorkoutBuilder] so form metrics associate with the workout
      * (WWDC22 / Apple docs — statistics need builder-collected samples).
      */
-    private suspend fun importWithBuilder(session: WorkoutSession) {
+    private suspend fun importWithBuilder(session: WorkoutSession): Boolean {
         val mapping = SportTypeMapper.map(session.activityType)
         val version = WorkoutFormSeries.contentVersion(session, mapping.title, "builder-v3-stride")
         val meta = samples.workoutMetadata(session, version)
@@ -98,6 +107,7 @@ class IosWorkoutImporter(
 
         endCollection(builder, end)
         val workout = finishWorkout(builder)
+        var complete = true
         if (session.route.size >= 2) {
             try {
                 saveRoute(workout, session.route)
@@ -105,12 +115,14 @@ class IosWorkoutImporter(
                 throw e
             } catch (e: Exception) {
                 NSLog("BetterMi: route failed: ${e.message}")
+                complete = false
             }
         }
-        saveRecoverHr(session, version)
+        if (!saveRecoverHr(session, version)) complete = false
+        return complete
     }
 
-    private suspend fun importLegacy(session: WorkoutSession) {
+    private suspend fun importLegacy(session: WorkoutSession): Boolean {
         val mapping = SportTypeMapper.map(session.activityType)
         val version = WorkoutFormSeries.contentVersion(session, mapping.title, "builder-v3-stride")
         val meta = samples.workoutMetadata(session, version)
@@ -126,12 +138,17 @@ class IosWorkoutImporter(
             metadata = meta,
         )
         saveObjects(listOf(workout))
+        var complete = true
         if (session.route.size >= 2) {
             try {
                 saveRoute(workout, session.route)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) { /* best-effort */ }
+            } catch (_: Exception) {
+                // Core workout is saved; report incomplete so the
+                // missing route is retried instead of marked synced.
+                complete = false
+            }
         }
         // HealthKit accepts large sample arrays; small chunks turn one
         // workout into hundreds of sequential saves. Core-sample
@@ -153,17 +170,21 @@ class IosWorkoutImporter(
                     NSLog("BetterMi: skip form type $typeId: ${e.message}")
                 }
             }
-        saveRecoverHr(session, version)
+        if (!saveRecoverHr(session, version)) complete = false
+        return complete
     }
 
-    private suspend fun saveRecoverHr(session: WorkoutSession, version: Long) {
+    private suspend fun saveRecoverHr(session: WorkoutSession, version: Long): Boolean {
         val list = samples.recoverHeartRateSamples(session, version)
-        if (list.isEmpty()) return
-        try {
+        if (list.isEmpty()) return true
+        return try {
             saveObjects(list)
+            true
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) { /* optional */ }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private suspend fun beginCollection(builder: HKWorkoutBuilder, start: NSDate) {

@@ -26,7 +26,7 @@ expect class HealthWriter : HealthStore {
     override suspend fun writeActiveCalories(samples: List<ActiveCaloriesSample>)
     override suspend fun writeSpO2(samples: List<SpO2Sample>)
     override suspend fun writeWeight(measurements: List<WeightMeasurement>)
-    override suspend fun writeWorkouts(sessions: List<WorkoutSession>)
+    override suspend fun writeWorkouts(sessions: List<WorkoutSession>): Boolean
     override suspend fun writeBloodPressure(samples: List<BloodPressureSample>)
     override suspend fun writeTemperature(samples: List<TemperatureSample>)
     override suspend fun writeVo2Max(samples: List<Vo2MaxSample>)

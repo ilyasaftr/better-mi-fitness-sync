@@ -353,9 +353,9 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         insertChunked(fatRecords)
     }
 
-    actual override suspend fun writeWorkouts(sessions: List<WorkoutSession>) {
+    actual override suspend fun writeWorkouts(sessions: List<WorkoutSession>): Boolean {
         val clean = HealthDataNormalizer.normalizeWorkouts(sessions)
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) return true
         val factory = AndroidWorkoutRecordFactory()
         // Record versions are content hashes, so a richer re-sync (e.g. per-second HR found later) can carry a
         // LOWER version than what Health Connect holds, and Health Connect then silently keeps the old record.
@@ -377,6 +377,9 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 client.insertRecords(chunk)
             }
         }
+        // Insert failures throw; a failed pre-delete only logs and
+        // the insert still lands the current content.
+        return true
     }
 
     actual override suspend fun writeSpO2(samples: List<SpO2Sample>) {
