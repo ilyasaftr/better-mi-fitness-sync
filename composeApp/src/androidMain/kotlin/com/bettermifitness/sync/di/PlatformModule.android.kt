@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import com.bettermifitness.sync.data.preferences.AndroidPlatformDeviceIdStore
+import com.bettermifitness.sync.data.preferences.PlatformDeviceIdStore
 import com.bettermifitness.sync.data.secrets.AndroidSecretStore
 import com.bettermifitness.sync.data.secrets.SecretStore
 import com.bettermifitness.sync.health.HealthWriter
@@ -34,4 +36,5 @@ actual fun platformModule(): Module = module {
     }
     single { HealthWriter(appContext) }
     single<SecretStore> { AndroidSecretStore(get()) }
+    single<PlatformDeviceIdStore> { AndroidPlatformDeviceIdStore(appContext) }
 }

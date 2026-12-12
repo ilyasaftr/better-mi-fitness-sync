@@ -13,13 +13,18 @@ import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Persisted Mi Account credentials and session identity (SRP: auth storage only).
  */
 class CredentialsStore(
     private val dataStore: DataStore<Preferences>,
+    private val platformDeviceIdStore: PlatformDeviceIdStore = NoPlatformDeviceIdStore,
 ) : CredentialsPort {
+    private val deviceIdMutex = Mutex()
+
     override val token: Flow<String?> = dataStore.data.map {
         if (it[LOGOUT_PENDING_KEY] == true) null else it[TOKEN_KEY]
     }
@@ -127,7 +132,7 @@ class CredentialsStore(
         this[SSECURITY_KEY] = credentials.ssecurity
         this[PASS_TOKEN_KEY] = credentials.passToken
         // Device identity is stable across logins; never blank it from legacy creds.
-        if (credentials.deviceId.isNotBlank()) {
+        if (this[DEVICE_ID_KEY].isNullOrBlank() && credentials.deviceId.isNotBlank()) {
             this[DEVICE_ID_KEY] = credentials.deviceId
         }
         if (credentials.cUserId.isNotBlank()) {
@@ -179,26 +184,34 @@ class CredentialsStore(
      * Generated once and reused for every login, OTP, browser URL, and refresh,
      * mirroring the official app's cached hashed device id. Never blank after return.
      */
-    override suspend fun ensureDeviceId(): String {
-        val prefs = dataStore.data.first()
-        prefs[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() }?.let { return it }
-        val generated = PassportAuthUtils.generateDeviceId()
-        dataStore.edit { it[DEVICE_ID_KEY] = generated }
-        return generated
-    }
+    override suspend fun ensureDeviceId(): String = resolveDeviceId()
+
+    private suspend fun resolveDeviceId(candidateDeviceId: String? = null): String =
+        deviceIdMutex.withLock {
+            val stored = dataStore.data.first()[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() }
+            if (stored != null) {
+                // Existing IDs remain authoritative; this also restores legacy iOS IDs to Keychain.
+                platformDeviceIdStore.saveDeviceId(stored)
+                return@withLock stored
+            }
+
+            val stable = platformDeviceIdStore.loadStableDeviceId()?.takeIf { it.isNotBlank() }
+            val deviceId = stable
+                ?: candidateDeviceId?.takeIf { it.isNotBlank() }
+                ?: PassportAuthUtils.generateDeviceId()
+            dataStore.edit { it[DEVICE_ID_KEY] = deviceId }
+            if (stable == null) {
+                // Cache a trusted browser ID or random fallback when no platform ID is available.
+                platformDeviceIdStore.saveDeviceId(deviceId)
+            }
+            deviceId
+        }
 
     /** Current stored device identity, or empty when never generated. */
     override suspend fun loadDeviceId(): String = dataStore.data.first()[DEVICE_ID_KEY] ?: ""
 
-    /**
-     * Restores a previously trusted device identity without minting a new one.
-     * Used by logout, which wipes tokens but must keep presenting the same
-     * install to Xiaomi on the next sign-in.
-     */
-    suspend fun restoreDeviceId(deviceId: String) {
-        if (deviceId.isBlank()) return
-        dataStore.edit { it[DEVICE_ID_KEY] = deviceId }
-    }
+    /** Uses a trusted browser ID only when neither DataStore nor the platform has an ID. */
+    suspend fun restoreDeviceId(deviceId: String): String = resolveDeviceId(deviceId)
 
     /**
      * Persist auto-discovery winner and metadata for Settings.

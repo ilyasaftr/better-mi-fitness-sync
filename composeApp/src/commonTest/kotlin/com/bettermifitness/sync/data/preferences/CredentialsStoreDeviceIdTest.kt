@@ -1,0 +1,154 @@
+package com.bettermifitness.sync.data.preferences
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.mutablePreferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.mifitness.miclient.auth.MiCredentials
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class CredentialsStoreDeviceIdTest {
+    private class FakeDataStore(initialDeviceId: String? = null) : DataStore<Preferences> {
+        private val deviceIdKey = stringPreferencesKey("device_id")
+        private val state: MutableStateFlow<Preferences> = MutableStateFlow(
+            mutablePreferencesOf().apply {
+                initialDeviceId?.let { this[deviceIdKey] = it }
+            },
+        )
+
+        override val data: Flow<Preferences> = state
+
+        override suspend fun updateData(
+            transform: suspend (Preferences) -> Preferences,
+        ): Preferences {
+            val updated = transform(state.value)
+            state.value = updated
+            return updated
+        }
+
+        fun deviceId(): String? = state.value[deviceIdKey]
+    }
+
+    private class FakePlatformDeviceIdStore(
+        var stableDeviceId: String? = null,
+    ) : PlatformDeviceIdStore {
+        var loadCount = 0
+        val savedDeviceIds = mutableListOf<String>()
+
+        override suspend fun loadStableDeviceId(): String? {
+            loadCount++
+            return stableDeviceId
+        }
+
+        override suspend fun saveDeviceId(deviceId: String) {
+            savedDeviceIds += deviceId
+            stableDeviceId = deviceId
+        }
+    }
+
+    @Test
+    fun existingDataStoreIdWinsAndBackfillsPlatformStore() = runTest {
+        val existing = "wb_existing-device-id"
+        val dataStore = FakeDataStore(initialDeviceId = existing)
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = "wb_different-id")
+
+        val deviceId = CredentialsStore(dataStore, platformStore).ensureDeviceId()
+
+        assertEquals(existing, deviceId)
+        assertEquals(0, platformStore.loadCount)
+        assertEquals(listOf(existing), platformStore.savedDeviceIds)
+    }
+
+    @Test
+    fun savingCredentialsDoesNotReplaceExistingDeviceId() = runTest {
+        val existing = "wb_existing-device-id"
+        val dataStore = FakeDataStore(initialDeviceId = existing)
+        val credentials = CredentialsStore(dataStore)
+
+        credentials.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "service-token",
+                passToken = "pass-token",
+                deviceId = "wb_new-device-id",
+                region = "sg",
+                cUserId = "",
+            ),
+        )
+
+        assertEquals(existing, dataStore.deviceId())
+    }
+
+    @Test
+    fun platformIdIsRestoredIntoDataStore() = runTest {
+        val restored = "wb_keychain-device-id"
+        val dataStore = FakeDataStore()
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = restored)
+
+        val deviceId = CredentialsStore(dataStore, platformStore).ensureDeviceId()
+
+        assertEquals(restored, deviceId)
+        assertEquals(restored, dataStore.deviceId())
+        assertTrue(platformStore.savedDeviceIds.isEmpty())
+    }
+
+    @Test
+    fun browserCandidateCannotReplaceExistingDeviceId() = runTest {
+        val existing = "wb_existing-device-id"
+        val dataStore = FakeDataStore(initialDeviceId = existing)
+        val platformStore = FakePlatformDeviceIdStore()
+
+        val deviceId = CredentialsStore(dataStore, platformStore)
+            .restoreDeviceId("wb_browser-device-id")
+
+        assertEquals(existing, deviceId)
+        assertEquals(existing, dataStore.deviceId())
+        assertEquals(listOf(existing), platformStore.savedDeviceIds)
+    }
+
+    @Test
+    fun platformIdTakesPrecedenceOverBrowserCandidate() = runTest {
+        val stable = "wb_platform-device-id"
+        val dataStore = FakeDataStore()
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = stable)
+
+        val deviceId = CredentialsStore(dataStore, platformStore)
+            .restoreDeviceId("wb_browser-device-id")
+
+        assertEquals(stable, deviceId)
+        assertEquals(stable, dataStore.deviceId())
+        assertTrue(platformStore.savedDeviceIds.isEmpty())
+    }
+
+    @Test
+    fun browserCandidateIsPersistedWhenNoStoredOrPlatformIdExists() = runTest {
+        val browserId = "wb_browser-device-id"
+        val dataStore = FakeDataStore()
+        val platformStore = FakePlatformDeviceIdStore()
+
+        val deviceId = CredentialsStore(dataStore, platformStore).restoreDeviceId(browserId)
+
+        assertEquals(browserId, deviceId)
+        assertEquals(browserId, dataStore.deviceId())
+        assertEquals(listOf(browserId), platformStore.savedDeviceIds)
+    }
+
+    @Test
+    fun missingPlatformIdFallsBackToRandomAndPersistsIt() = runTest {
+        val dataStore = FakeDataStore()
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = " ")
+
+        val deviceId = CredentialsStore(dataStore, platformStore).ensureDeviceId()
+
+        assertNotNull(Regex("^wb_[0-9a-f]{32}$").matchEntire(deviceId))
+        assertEquals(deviceId, dataStore.deviceId())
+        assertEquals(listOf(deviceId), platformStore.savedDeviceIds)
+    }
+}

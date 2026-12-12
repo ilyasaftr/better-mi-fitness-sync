@@ -359,10 +359,9 @@ class LoginViewModel(
             }
             return
         }
-        // Browser login is query-only: the pasted URL carries the browser-trusted
-        // device id (d=) and nothing else usable. Adopt that id, then retry
-        // email+password on it so OTP is bypassed and captcha (if any) is solved
-        // in the captcha step. Never expect a session from the pasted URL.
+        // Browser login is query-only: the pasted URL carries a trusted device id
+        // (d=) and nothing else usable. Keep this install's stored/platform ID
+        // authoritative, using the browser ID only when neither is available.
         val email = uiState.value.email.trim()
         val password = uiState.value.password
         pendingEmail = email
@@ -380,7 +379,7 @@ class LoginViewModel(
                 }
                 return@launch
             }
-            tokenStore.credentials.restoreDeviceId(trustedDeviceId)
+            val effectiveDeviceId = tokenStore.credentials.restoreDeviceId(trustedDeviceId)
             if (email.isBlank() || password.isBlank()) {
                 uiState.update {
                     it.copy(
@@ -391,7 +390,13 @@ class LoginViewModel(
                 return@launch
             }
             try {
-                when (val result = miAuth.login(email = email, password = password, deviceId = trustedDeviceId)) {
+                when (
+                    val result = miAuth.login(
+                        email = email,
+                        password = password,
+                        deviceId = effectiveDeviceId,
+                    )
+                ) {
                     is LoginResult.Success -> persistAndSucceed(result.credentials)
                     is LoginResult.OtpRequired -> {
                         // OTP send rate-limited on the trusted id: park the
@@ -591,8 +596,8 @@ class LoginViewModel(
         fun isPictureCaptchaForStep(type: String): Boolean =
             com.mifitness.miclient.auth.PassportAuthUtils.isPictureCaptchaType(type)
 
-        // Browser-trusted device id from the pasted STS redirect URL (d=/deviceId).
-        // Adopted as this install's id so the password retry bypasses OTP.
+        // Browser-trusted candidate from the pasted STS redirect URL (d=/deviceId).
+        // Stored and platform-stable identities take precedence over this value.
         fun extractDeviceId(url: String): String {
             val cleaned = url.trim().lines().firstOrNull { it.isNotBlank() }?.trim() ?: return ""
             // Xiaomi uses d= on STS; some pages also use deviceId=
