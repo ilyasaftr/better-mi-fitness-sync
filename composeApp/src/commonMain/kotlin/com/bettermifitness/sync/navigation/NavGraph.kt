@@ -71,7 +71,10 @@ fun NavGraph() {
 
     // Cold start: load saved credentials once.
     LaunchedEffect(Unit) {
-        if (auth == AuthBootstrap.LoggedIn && sessionManager.isActive) return@LaunchedEffect
+        if (auth == AuthBootstrap.LoggedIn && sessionManager.isActive) {
+            tokenStore.credentials.backfillPlatformDeviceIdIfPresent()
+            return@LaunchedEffect
+        }
         auth = restoreAuth(sessionManager, tokenStore)
     }
 
@@ -152,6 +155,7 @@ private suspend fun restoreAuth(
     sessionManager: MiSessionManager,
     tokenStore: TokenStore,
 ): AuthBootstrap {
+    tokenStore.credentials.backfillPlatformDeviceIdIfPresent()
     if (sessionManager.isActive) return AuthBootstrap.LoggedIn
 
     val credentials = tokenStore.loadCredentials()

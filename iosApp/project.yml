@@ -44,6 +44,8 @@ targets:
       path: iosApp.entitlements
       properties:
         com.apple.developer.healthkit: true
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)com.bettermifitness.sync"
     preBuildScripts:
       - name: "Build Kotlin Framework"
         script: |
