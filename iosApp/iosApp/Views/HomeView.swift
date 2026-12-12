@@ -31,10 +31,16 @@ struct HomeView: View {
             stickyCta
         }
         .background(Brand.pageBackground.ignoresSafeArea())
-        // Account hero is the real header — no competing large title.
-        .navigationTitle("")
+        // Account hero is the real header, so keep the bar title hidden
+        // with an empty principal item. The screen still needs a real
+        // title, otherwise the long-press back-button menu shows an
+        // empty entry for Home.
+        .navigationTitle(L10n.appName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                EmptyView()
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     onSettings()
