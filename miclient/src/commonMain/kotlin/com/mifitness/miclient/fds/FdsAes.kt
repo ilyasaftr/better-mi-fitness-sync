@@ -24,12 +24,12 @@ object FdsAes {
         return decrypt(key, ciphertext)
     }
 
-    fun encrypt(key: ByteArray, plaintext: ByteArray): ByteArray {
+    fun encrypt(key: ByteArray, plaintext: ByteArray, iv: ByteArray = fixedIv): ByteArray {
         require(key.size == 16)
         val padded = pkcs7Pad(plaintext)
         val aes = Aes128Ecb(key)
         val out = ByteArray(padded.size)
-        var prev = fixedIv.copyOf()
+        var prev = iv.copyOf()
         var offset = 0
         while (offset < padded.size) {
             val block = ByteArray(16)
@@ -44,14 +44,14 @@ object FdsAes {
         return out
     }
 
-    fun decrypt(key: ByteArray, ciphertext: ByteArray): ByteArray {
+    fun decrypt(key: ByteArray, ciphertext: ByteArray, iv: ByteArray = fixedIv): ByteArray {
         require(key.size == 16) { "AES-128 key required" }
         require(ciphertext.isNotEmpty() && ciphertext.size % 16 == 0) {
             "ciphertext length ${ciphertext.size} is not a multiple of 16"
         }
         val aes = Aes128Ecb(key)
         val plain = ByteArray(ciphertext.size)
-        var prev = fixedIv.copyOf()
+        var prev = iv.copyOf()
         var offset = 0
         while (offset < ciphertext.size) {
             val block = ciphertext.copyOfRange(offset, offset + 16)

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Account + bridge hub. No health metric values — data lives in Apple Health.
 struct HomeView: View {
@@ -92,6 +93,18 @@ struct HomeView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .first
             .map { String($0).uppercased() } ?? "?"
+        if let base64 = store.state.avatarImageBase64,
+           let data = Data(base64Encoded: base64),
+           let image = UIImage(data: data) {
+            return AnyView(
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 72, height: 72)
+                    .clipShape(Circle())
+                    .accessibilityHidden(true)
+            )
+        }
         return AnyView(letterAvatar(letter))
     }
 

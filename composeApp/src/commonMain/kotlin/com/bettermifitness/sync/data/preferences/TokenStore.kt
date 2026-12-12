@@ -17,6 +17,7 @@ class TokenStore(
     val credentials: CredentialsStore = CredentialsStore(dataStore),
     val sync: SyncPreferences = SyncPreferences(dataStore),
     private val silentRelogin: SilentRelogin? = null,
+    private val avatarStore: AvatarStore? = null,
 ) {
     val token: Flow<String?> get() = credentials.token
     val miUserId: Flow<String?> get() = credentials.miUserId
@@ -91,6 +92,7 @@ class TokenStore(
                 dataStore.edit { prefs ->
                     with(credentials) { prefs.removeCredentials() }
                     with(sync) { prefs.removeSyncHistory() }
+                    avatarStore?.let { with(it) { prefs.removeAvatar() } }
                 }
                 break
             } catch (e: CancellationException) {

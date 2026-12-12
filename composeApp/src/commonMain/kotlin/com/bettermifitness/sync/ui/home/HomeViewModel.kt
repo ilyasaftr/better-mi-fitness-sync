@@ -6,6 +6,7 @@ import com.bettermifitness.sync.AutoSyncPlatform
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.api.MeResponse
+import com.bettermifitness.sync.data.preferences.AvatarStore
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
@@ -25,10 +26,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
 import kotlinx.coroutines.launch
 
 data class HomeUiState(
     val profile: MeResponse? = null,
+    /** Cached avatar image (base64), null falls back to the letter avatar. */
+    val avatarImageBase64: String? = null,
     val profileError: String? = null,
     /** False until the first hot-snapshot emission — screens hold skeleton. */
     val prefsReady: Boolean = false,
@@ -61,6 +66,7 @@ class HomeViewModel(
     private val healthAvailability: HealthAvailability,
     private val healthPermissions: HealthPermissionRequester,
     private val syncCoordinator: SyncCoordinator,
+    private val avatarStore: AvatarStore,
     syncPreferences: SyncPreferences,
 ) : ViewModel() {
     /** Finished runs from any entry point, for transient Home feedback. */
@@ -70,6 +76,7 @@ class HomeViewModel(
     private val prefsSnapshot: StateFlow<UserPrefsSnapshot> = syncPreferences.snapshot
 
     private val profileState = MutableStateFlow<MeResponse?>(null)
+    private val avatarState = MutableStateFlow<String?>(null)
     private val profileErrorState = MutableStateFlow<String?>(null)
     private val loggedOutState = MutableStateFlow(false)
     private val healthState = MutableStateFlow(
@@ -148,8 +155,9 @@ class HomeViewModel(
             )
         },
         syncCoordinator.isRunning,
-    ) { base, running ->
-        base.copy(isSyncing = running)
+        avatarState,
+    ) { base, running, avatar ->
+        base.copy(isSyncing = running, avatarImageBase64 = avatar)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -161,6 +169,7 @@ class HomeViewModel(
 
     init {
         loadProfile()
+        loadAvatar()
         refreshHealthReadiness()
     }
 
@@ -189,6 +198,45 @@ class HomeViewModel(
             } catch (e: Exception) {
                 profileErrorState.value = e.message ?: L10n.text(L10n.homeSignedIn)
             }
+        }
+    }
+
+    /**
+     * Avatar from cache first; the mi-img CDN is only requested when the
+     * cached image is missing or older than a week. Any failure keeps the
+     * letter avatar.
+     */
+    fun loadAvatar() {
+        viewModelScope.launch {
+            try {
+                val userId = session.activeUserIdOrNull ?: return@launch
+                val now = kotlin.time.Clock.System.now().epochSeconds
+                val cached = avatarStore.load()?.takeIf { it.userId == userId }
+                if (cached != null) avatarState.value = cached.imageBase64
+                if (cached != null && cached.isFresh(now)) return@launch
+                val iconUrl = session.fetchAvatarIconUrl() ?: return@launch
+                if (session.activeUserIdOrNull != userId) return@launch
+                val bytes = downloadAvatar(iconUrl) ?: return@launch
+                val encoded = kotlin.io.encoding.Base64.encode(bytes)
+                avatarStore.save(AvatarStore.Cached(userId, iconUrl, encoded, now))
+                if (session.activeUserIdOrNull == userId) avatarState.value = encoded
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Letter avatar fallback.
+            }
+        }
+    }
+
+    private suspend fun downloadAvatar(url: String): ByteArray? {
+        val client = com.mifitness.miclient.createPlatformHttpClient()
+        return try {
+            val response = client.get(url)
+            if (response.status.value !in 200..299) return null
+            val bytes = response.bodyAsBytes()
+            bytes.takeIf { it.isNotEmpty() && it.size <= MAX_AVATAR_BYTES }
+        } finally {
+            client.close()
         }
     }
 
@@ -282,3 +330,5 @@ class HomeViewModel(
         val autoSync: Boolean,
     )
 }
+
+private const val MAX_AVATAR_BYTES = 512 * 1024

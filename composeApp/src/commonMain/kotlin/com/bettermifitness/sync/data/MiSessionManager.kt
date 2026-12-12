@@ -21,6 +21,8 @@ class MiSessionManager(
     private val credentialsStore: CredentialsPort,
     private val refreshWithPassToken: suspend (MiCredentials, suspend (String) -> Unit) -> MiCredentials,
     private val silentRelogin: SilentReloginPort? = null,
+    private val fetchAvatarIcon: suspend (MiCredentials, suspend (String) -> Unit) -> String? =
+        { _, _ -> null },
 ) : SyncSessionPort {
     private var dataClient: MiDataClient? = null
     private var directApi: MiDirectApi? = null
@@ -129,6 +131,22 @@ class MiSessionManager(
             // stored credentials (with the discovered region) and retry.
         }
         false
+    }
+
+    /**
+     * Mi Account avatar icon URL for the active account, or null. Serialized
+     * with session refresh because the passportapi exchange rotates the
+     * passToken; each rotation is persisted immediately.
+     */
+    suspend fun fetchAvatarIconUrl(): String? = refreshMutex.withLock {
+        val current = credentialsStore.loadCredentials() ?: return@withLock null
+        if (activeUserIdOrNull != current.userId) return@withLock null
+        var storedPass = current.passToken
+        fetchAvatarIcon(current) { rotated ->
+            if (credentialsStore.savePassTokenIfCurrent(current.userId, storedPass, rotated)) {
+                storedPass = rotated
+            }
+        }
     }
 
     /**
