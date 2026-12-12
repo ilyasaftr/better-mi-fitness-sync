@@ -62,14 +62,17 @@ class CredentialsStore(
         credentials: MiCredentials,
         onPendingLogoutCleanup: MutablePreferences.() -> Unit,
     ) {
+        var deviceIdToMirror: String? = null
         dataStore.edit {
             if (it[LOGOUT_PENDING_KEY] == true) {
                 it.removeCredentials()
                 it.onPendingLogoutCleanup()
             }
-            it.writeCredentials(credentials)
+            it.writeCredentials(credentials, promoteAuthenticatedDeviceId = true)
             it.remove(LOGOUT_PENDING_KEY)
+            deviceIdToMirror = it[DEVICE_ID_KEY]
         }
+        deviceIdToMirror?.let { savePlatformDeviceIdBestEffort(it) }
     }
 
     /**
@@ -93,15 +96,18 @@ class CredentialsStore(
         refreshed: MiCredentials,
     ): Boolean {
         var saved = false
+        var deviceIdToMirror: String? = null
         dataStore.edit { preferences ->
             if (preferences[LOGOUT_PENDING_KEY] != true &&
                 preferences[MI_USER_ID_KEY] == expected.userId &&
                 preferences[PASS_TOKEN_KEY] == expected.passToken
             ) {
-                preferences.writeCredentials(refreshed)
+                preferences.writeCredentials(refreshed, promoteAuthenticatedDeviceId = false)
+                deviceIdToMirror = preferences[DEVICE_ID_KEY]
                 saved = true
             }
         }
+        if (saved) deviceIdToMirror?.let { savePlatformDeviceIdBestEffort(it) }
         return saved
     }
 
@@ -123,7 +129,10 @@ class CredentialsStore(
         return saved
     }
 
-    private fun MutablePreferences.writeCredentials(credentials: MiCredentials) {
+    private fun MutablePreferences.writeCredentials(
+        credentials: MiCredentials,
+        promoteAuthenticatedDeviceId: Boolean,
+    ) {
         // Every persist is either a fresh login or a completed passport refresh, i.e. the
         // moment Xiaomi last rotated our passToken. Stamped so the sync policy can roll
         // the session forward before the server retires the token we now hold.
@@ -132,9 +141,14 @@ class CredentialsStore(
         this[MI_USER_ID_KEY] = credentials.userId
         this[SSECURITY_KEY] = credentials.ssecurity
         this[PASS_TOKEN_KEY] = credentials.passToken
-        // Device identity is stable across logins; never blank it from legacy creds.
-        if (this[DEVICE_ID_KEY].isNullOrBlank() && credentials.deviceId.isNotBlank()) {
+        // Fresh auth promotes the exact ID Xiaomi accepted; refresh keeps the established ID.
+        if (credentials.deviceId.isNotBlank() &&
+            (promoteAuthenticatedDeviceId || this[DEVICE_ID_KEY].isNullOrBlank())
+        ) {
             this[DEVICE_ID_KEY] = credentials.deviceId
+        }
+        if (!this[DEVICE_ID_KEY].isNullOrBlank()) {
+            remove(DEVICE_ID_PENDING_AUTH_KEY)
         }
         if (credentials.cUserId.isNotBlank()) {
             this[C_USER_ID_KEY] = credentials.cUserId
@@ -191,50 +205,31 @@ class CredentialsStore(
         deviceIdMutex.withLock {
             val preferences = dataStore.data.first()
             val stored = preferences[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() }
-            val platformResolutionPending =
-                stored != null && preferences[DEVICE_ID_PENDING_PLATFORM_KEY] == true
-            if (stored != null && platformResolutionPending && preferences.hasRestorableSession()) {
-                // Do not change the ID underneath a Xiaomi session; reconcile only safe copies.
-                reconcileProvisionalDeviceIdForActiveSession(stored)
-                return@withLock stored
-            }
-            if (stored != null && !platformResolutionPending) {
-                // Existing IDs remain authoritative; this also restores legacy iOS IDs to Keychain.
+            if (stored != null) {
+                if (preferences[DEVICE_ID_PENDING_AUTH_KEY] == true) {
+                    if (preferences.hasRestorableSession()) {
+                        promoteStoredDeviceIdBestEffort(stored)
+                    }
+                    // Never re-resolve an ID already selected for an auth flow.
+                    return@withLock stored
+                }
                 savePlatformDeviceIdBestEffort(stored)
                 return@withLock stored
             }
 
-            when (val platformResult = platformDeviceIdStore.loadStableDeviceId()) {
-                is PlatformDeviceIdResult.Available -> {
-                    val stable = platformResult.deviceId.takeIf { it.isNotBlank() }
-                    if (stable != null) {
-                        persistResolvedDeviceId(stable, platformResolutionPending = false)
-                        stable
-                    } else {
-                        val fallback = stored
-                            ?: candidateDeviceId?.takeIf { it.isNotBlank() }
-                            ?: PassportAuthUtils.generateDeviceId()
-                        persistAndMirrorFallback(fallback)
-                        fallback
-                    }
-                }
-                PlatformDeviceIdResult.Missing -> {
-                    val fallback = stored
-                        ?: candidateDeviceId?.takeIf { it.isNotBlank() }
-                        ?: PassportAuthUtils.generateDeviceId()
-                    persistAndMirrorFallback(fallback)
-                    fallback
-                }
-                PlatformDeviceIdResult.Unavailable -> {
-                    val fallback = stored
-                        ?: candidateDeviceId?.takeIf { it.isNotBlank() }
-                        ?: PassportAuthUtils.generateDeviceId()
-                    // A temporary Keychain read error must not make this fallback authoritative:
-                    // retry the platform on the next resolution before mirroring or replacing it.
-                    persistResolvedDeviceId(fallback, platformResolutionPending = true)
-                    fallback
-                }
+            val platformDeviceId = when (val result = platformDeviceIdStore.loadStableDeviceId()) {
+                is PlatformDeviceIdResult.Available -> result.deviceId.takeIf { it.isNotBlank() }
+                PlatformDeviceIdResult.Missing,
+                PlatformDeviceIdResult.Unavailable -> null
             }
+            val deviceId = platformDeviceId
+                ?: candidateDeviceId?.takeIf { it.isNotBlank() }
+                ?: PassportAuthUtils.generateDeviceId()
+            persistResolvedDeviceId(
+                deviceId,
+                authenticationPending = platformDeviceId == null,
+            )
+            deviceId
         }
 
     private fun Preferences.hasRestorableSession(): Boolean =
@@ -243,77 +238,55 @@ class CredentialsStore(
             this[MI_USER_ID_KEY]?.isNotBlank() == true &&
             this[SSECURITY_KEY]?.isNotBlank() == true
 
-    private suspend fun reconcileProvisionalDeviceIdForActiveSession(deviceId: String) {
-        val platformResult = try {
-            platformDeviceIdStore.loadStableDeviceId()
+    private suspend fun promoteStoredDeviceIdBestEffort(deviceId: String) {
+        try {
+            dataStore.edit { preferences ->
+                if (preferences[DEVICE_ID_KEY] == deviceId && preferences.hasRestorableSession()) {
+                    preferences.remove(DEVICE_ID_PENDING_AUTH_KEY)
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return
+            // The credentialed DataStore ID remains usable; retry promotion on a later restore.
         }
-        when (platformResult) {
-            is PlatformDeviceIdResult.Available -> {
-                val stable = platformResult.deviceId.takeIf { it.isNotBlank() }
-                when {
-                    stable == deviceId ->
-                        persistResolvedDeviceId(deviceId, platformResolutionPending = false)
-                    stable == null -> persistAndMirrorFallback(deviceId)
-                }
-            }
-            PlatformDeviceIdResult.Missing -> persistAndMirrorFallback(deviceId)
-            PlatformDeviceIdResult.Unavailable -> Unit
-        }
+        savePlatformDeviceIdBestEffort(deviceId)
     }
 
-    private suspend fun persistAndMirrorFallback(deviceId: String) {
-        persistResolvedDeviceId(deviceId, platformResolutionPending = true)
-        if (savePlatformDeviceIdBestEffort(deviceId)) {
-            persistResolvedDeviceId(deviceId, platformResolutionPending = false)
-        }
-    }
-
-    private suspend fun persistResolvedDeviceId(deviceId: String, platformResolutionPending: Boolean) {
+    private suspend fun persistResolvedDeviceId(deviceId: String, authenticationPending: Boolean) {
         dataStore.edit { preferences ->
             preferences[DEVICE_ID_KEY] = deviceId
-            if (platformResolutionPending) {
-                preferences[DEVICE_ID_PENDING_PLATFORM_KEY] = true
+            if (authenticationPending) {
+                preferences[DEVICE_ID_PENDING_AUTH_KEY] = true
             } else {
-                preferences.remove(DEVICE_ID_PENDING_PLATFORM_KEY)
+                preferences.remove(DEVICE_ID_PENDING_AUTH_KEY)
             }
         }
     }
 
-    private suspend fun savePlatformDeviceIdBestEffort(deviceId: String): Boolean =
+    private suspend fun savePlatformDeviceIdBestEffort(deviceId: String) {
         try {
             platformDeviceIdStore.saveDeviceId(deviceId)
-            true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // DataStore remains usable; a later ensure retries the platform backfill.
-            false
         }
+    }
 
-    /** Mirrors established IDs and retries platform resolution for provisional fallbacks. */
+    /** Mirrors established IDs; selected fallbacks are promoted only with successful credentials. */
     suspend fun backfillPlatformDeviceIdIfPresent() {
-        val (stored, platformResolutionPending) = try {
-            val preferences = dataStore.data.first()
-            preferences[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() } to
-                (preferences[DEVICE_ID_PENDING_PLATFORM_KEY] == true)
+        val preferences = try {
+            dataStore.data.first()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             return
         }
+        val stored = preferences[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() }
         if (stored == null) return
-        if (platformResolutionPending) {
-            try {
-                resolveDeviceId()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                return
-            }
+        if (preferences[DEVICE_ID_PENDING_AUTH_KEY] == true) {
+            if (preferences.hasRestorableSession()) promoteStoredDeviceIdBestEffort(stored)
             return
         }
         savePlatformDeviceIdBestEffort(stored)
@@ -377,8 +350,8 @@ class CredentialsStore(
         private val SSECURITY_KEY = stringPreferencesKey("ssecurity")
         private val PASS_TOKEN_KEY = stringPreferencesKey("pass_token")
         private val DEVICE_ID_KEY = stringPreferencesKey("device_id")
-        private val DEVICE_ID_PENDING_PLATFORM_KEY =
-            booleanPreferencesKey("device_id_pending_platform") // fallback is not yet confirmed on platform
+        private val DEVICE_ID_PENDING_AUTH_KEY =
+            booleanPreferencesKey("device_id_pending_platform") // persisted key retained for upgrades
         private val C_USER_ID_KEY = stringPreferencesKey("c_user_id")
         private val SESSION_REFRESHED_AT_KEY = stringPreferencesKey("session_refreshed_at")
         private val LOGOUT_PENDING_KEY = booleanPreferencesKey("logout_pending")

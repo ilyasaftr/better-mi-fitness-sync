@@ -72,6 +72,66 @@ class CredentialsStoreDeviceIdTest {
         }
     }
 
+    private enum class PostLogoutPlatformState {
+        SAME_ID,
+        DIFFERENT_ID,
+        MISSING,
+        UNAVAILABLE,
+    }
+
+    private fun loginCredentials(deviceId: String) = MiCredentials(
+        userId = "12345",
+        ssecurity = "ssecurity",
+        serviceToken = "service-token",
+        passToken = "pass-token",
+        deviceId = deviceId,
+        region = "sg",
+        cUserId = "",
+    )
+
+    private suspend fun assertLogoutLoginKeepsDeviceId(state: PostLogoutPlatformState) {
+        val dataStore = FakeDataStore()
+        val platformStore = FakePlatformDeviceIdStore().apply { loadUnavailable = true }
+        val credentials = CredentialsStore(dataStore, platformStore)
+        val firstLoginId = credentials.ensureDeviceId()
+
+        assertTrue(dataStore.deviceIdPendingPlatform())
+        credentials.saveCredentials(loginCredentials(firstLoginId))
+        assertFalse(dataStore.deviceIdPendingPlatform())
+        assertEquals(listOf(firstLoginId), platformStore.savedDeviceIds)
+        assertTrue(TokenStore(dataStore, credentials = credentials).clear())
+
+        when (state) {
+            PostLogoutPlatformState.SAME_ID -> {
+                platformStore.stableDeviceId = firstLoginId
+                platformStore.loadUnavailable = false
+            }
+            PostLogoutPlatformState.DIFFERENT_ID -> {
+                platformStore.stableDeviceId = "wb_different-keychain-id"
+                platformStore.loadUnavailable = false
+            }
+            PostLogoutPlatformState.MISSING -> {
+                platformStore.stableDeviceId = null
+                platformStore.loadUnavailable = false
+            }
+            PostLogoutPlatformState.UNAVAILABLE -> {
+                platformStore.stableDeviceId = null
+                platformStore.loadUnavailable = true
+                platformStore.saveFailure = IllegalStateException("Keychain unavailable")
+            }
+        }
+
+        val loadCountBeforeRelogin = platformStore.loadCount
+        val reloginId = credentials.ensureDeviceId()
+
+        assertEquals(firstLoginId, reloginId)
+        assertEquals(loadCountBeforeRelogin, platformStore.loadCount)
+        credentials.saveCredentials(loginCredentials(reloginId))
+        assertEquals(firstLoginId, dataStore.deviceId())
+        assertEquals(firstLoginId, credentials.loadCredentials()?.deviceId)
+        assertFalse(dataStore.deviceIdPendingPlatform())
+    }
+
     @Test
     fun existingDataStoreIdWinsAndBackfillsPlatformStore() = runTest {
         val existing = "wb_existing-device-id"
@@ -102,31 +162,32 @@ class CredentialsStoreDeviceIdTest {
 
         assertTrue(emptyPlatformStore.savedDeviceIds.isEmpty())
         assertEquals(0, emptyPlatformStore.loadCount)
+
+        val pendingPlatformStore = FakePlatformDeviceIdStore(stableDeviceId = "wb_keychain-id")
+        val pendingCredentials = CredentialsStore(
+            FakeDataStore("wb_provisional-id", initialDeviceIdPendingPlatform = true),
+            pendingPlatformStore,
+        )
+        pendingCredentials.backfillPlatformDeviceIdIfPresent()
+
+        assertTrue(pendingPlatformStore.savedDeviceIds.isEmpty())
+        assertEquals(0, pendingPlatformStore.loadCount)
     }
 
     @Test
-    fun savingCredentialsDoesNotReplaceExistingDeviceId() = runTest {
-        val existing = "wb_existing-device-id"
-        val dataStore = FakeDataStore(initialDeviceId = existing)
+    fun successfulAuthPromotesTheDeviceIdUsedByLogin() = runTest {
+        val usedByLogin = "wb_authenticated-device-id"
+        val dataStore = FakeDataStore(initialDeviceIdPendingPlatform = true)
         val credentials = CredentialsStore(dataStore)
 
-        credentials.saveCredentials(
-            MiCredentials(
-                userId = "12345",
-                ssecurity = "ssecurity",
-                serviceToken = "service-token",
-                passToken = "pass-token",
-                deviceId = "wb_new-device-id",
-                region = "sg",
-                cUserId = "",
-            ),
-        )
+        credentials.saveCredentials(loginCredentials(usedByLogin))
 
-        assertEquals(existing, dataStore.deviceId())
+        assertEquals(usedByLogin, dataStore.deviceId())
+        assertFalse(dataStore.deviceIdPendingPlatform())
     }
 
     @Test
-    fun platformIdIsRestoredIntoDataStore() = runTest {
+    fun emptyDataStoreAfterReinstallRestoresAvailablePlatformId() = runTest {
         val restored = "wb_keychain-device-id"
         val dataStore = FakeDataStore()
         val platformStore = FakePlatformDeviceIdStore(stableDeviceId = restored)
@@ -135,6 +196,7 @@ class CredentialsStoreDeviceIdTest {
 
         assertEquals(restored, deviceId)
         assertEquals(restored, dataStore.deviceId())
+        assertFalse(dataStore.deviceIdPendingPlatform())
         assertTrue(platformStore.savedDeviceIds.isEmpty())
     }
 
@@ -176,7 +238,8 @@ class CredentialsStoreDeviceIdTest {
 
         assertEquals(browserId, deviceId)
         assertEquals(browserId, dataStore.deviceId())
-        assertEquals(listOf(browserId), platformStore.savedDeviceIds)
+        assertTrue(dataStore.deviceIdPendingPlatform())
+        assertTrue(platformStore.savedDeviceIds.isEmpty())
     }
 
     @Test
@@ -194,7 +257,7 @@ class CredentialsStoreDeviceIdTest {
     }
 
     @Test
-    fun platformSaveFailureDoesNotBlockStoredOrCommittedDeviceIds() = runTest {
+    fun platformSaveFailureDoesNotBlockSuccessfulAuthPromotion() = runTest {
         val existing = "wb_existing-device-id"
         val existingStore = FakePlatformDeviceIdStore().apply {
             saveFailure = IllegalStateException("Keychain unavailable")
@@ -214,11 +277,10 @@ class CredentialsStoreDeviceIdTest {
         assertEquals(generated, newDataStore.deviceId())
         assertTrue(newDataStore.deviceIdPendingPlatform())
 
-        val recovered = "wb_recovered-platform-id"
-        newPlatformStore.saveFailure = null
-        newPlatformStore.stableDeviceId = recovered
-        assertEquals(recovered, newCredentials.ensureDeviceId())
-        assertEquals(recovered, newDataStore.deviceId())
+        newCredentials.saveCredentials(loginCredentials(generated))
+
+        assertEquals(generated, newDataStore.deviceId())
+        assertEquals(generated, newCredentials.loadCredentials()?.deviceId)
         assertFalse(newDataStore.deviceIdPendingPlatform())
     }
 
@@ -256,108 +318,43 @@ class CredentialsStoreDeviceIdTest {
     }
 
     @Test
-    fun pendingFallbackBackfillRecoversTrustedPlatformIdAfterTemporaryReadFailure() = runTest {
-        val provisional = "wb_provisional-fallback"
-        val trusted = "wb_previously-trusted"
-        val dataStore = FakeDataStore(
-            initialDeviceId = provisional,
-            initialDeviceIdPendingPlatform = true,
-        )
-        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = trusted).apply {
-            loadUnavailable = true
-        }
-        val credentials = CredentialsStore(dataStore, platformStore)
-
-        credentials.backfillPlatformDeviceIdIfPresent()
-        assertEquals(provisional, dataStore.deviceId())
-        assertTrue(dataStore.deviceIdPendingPlatform())
-        assertTrue(platformStore.savedDeviceIds.isEmpty())
-
-        platformStore.loadUnavailable = false
-        credentials.backfillPlatformDeviceIdIfPresent()
-
-        assertEquals(trusted, dataStore.deviceId())
-        assertFalse(dataStore.deviceIdPendingPlatform())
-        assertTrue(platformStore.savedDeviceIds.isEmpty())
-    }
-
-    @Test
-    fun pendingFallbackBecomesAuthoritativeWhenPlatformConfirmsMissing() = runTest {
+    fun pendingIdStaysFixedThroughoutOtpAndBrowserFallback() = runTest {
         val provisional = "wb_provisional-fallback"
         val dataStore = FakeDataStore(
             initialDeviceId = provisional,
             initialDeviceIdPendingPlatform = true,
         )
-        val platformStore = FakePlatformDeviceIdStore()
-
-        val deviceId = CredentialsStore(dataStore, platformStore).ensureDeviceId()
-
-        assertEquals(provisional, deviceId)
-        assertFalse(dataStore.deviceIdPendingPlatform())
-        assertEquals(listOf(provisional), platformStore.savedDeviceIds)
-    }
-
-    @Test
-    fun authenticatedSessionKeepsProvisionalIdUntilLogout() = runTest {
-        val provisional = "wb_provisional-session-id"
-        val trusted = "wb_previously-trusted"
-        val dataStore = FakeDataStore(
-            initialDeviceId = provisional,
-            initialDeviceIdPendingPlatform = true,
-        )
-        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = trusted)
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = "wb_recovered-keychain-id")
         val credentials = CredentialsStore(dataStore, platformStore)
-        credentials.saveCredentials(
-            MiCredentials(
-                userId = "12345",
-                ssecurity = "ssecurity",
-                serviceToken = "service-token",
-                passToken = "pass-token",
-                deviceId = provisional,
-                region = "sg",
-                cUserId = "",
-            ),
-        )
 
         assertEquals(provisional, credentials.ensureDeviceId())
+        assertEquals(provisional, credentials.restoreDeviceId("wb_browser-redirect-id"))
         credentials.backfillPlatformDeviceIdIfPresent()
+
         assertEquals(provisional, dataStore.deviceId())
         assertTrue(dataStore.deviceIdPendingPlatform())
+        assertEquals(0, platformStore.loadCount)
         assertTrue(platformStore.savedDeviceIds.isEmpty())
-
-        credentials.clearCredentials()
-        assertEquals(trusted, credentials.ensureDeviceId())
-        assertEquals(trusted, dataStore.deviceId())
-        assertFalse(dataStore.deviceIdPendingPlatform())
     }
 
     @Test
-    fun activeSessionBackfillsItsIdOnlyWhenPlatformConfirmsMissing() = runTest {
-        val provisional = "wb_provisional-session-id"
-        val dataStore = FakeDataStore(
-            initialDeviceId = provisional,
-            initialDeviceIdPendingPlatform = true,
-        )
-        val platformStore = FakePlatformDeviceIdStore()
-        val credentials = CredentialsStore(dataStore, platformStore)
-        credentials.saveCredentials(
-            MiCredentials(
-                userId = "12345",
-                ssecurity = "ssecurity",
-                serviceToken = "service-token",
-                passToken = "pass-token",
-                deviceId = provisional,
-                region = "sg",
-                cUserId = "",
-            ),
-        )
+    fun logoutLoginKeepsDeviceIdWhenKeychainHasSameId() = runTest {
+        assertLogoutLoginKeepsDeviceId(PostLogoutPlatformState.SAME_ID)
+    }
 
-        assertEquals(provisional, credentials.ensureDeviceId())
+    @Test
+    fun logoutLoginKeepsDeviceIdWhenKeychainHasDifferentId() = runTest {
+        assertLogoutLoginKeepsDeviceId(PostLogoutPlatformState.DIFFERENT_ID)
+    }
 
-        assertEquals(provisional, dataStore.deviceId())
-        assertEquals(provisional, credentials.loadCredentials()?.deviceId)
-        assertFalse(dataStore.deviceIdPendingPlatform())
-        assertEquals(listOf(provisional), platformStore.savedDeviceIds)
+    @Test
+    fun logoutLoginKeepsDeviceIdWhenKeychainItemIsMissing() = runTest {
+        assertLogoutLoginKeepsDeviceId(PostLogoutPlatformState.MISSING)
+    }
+
+    @Test
+    fun logoutLoginKeepsDeviceIdWhenKeychainIsUnavailable() = runTest {
+        assertLogoutLoginKeepsDeviceId(PostLogoutPlatformState.UNAVAILABLE)
     }
 
     @Test
@@ -388,7 +385,7 @@ class CredentialsStoreDeviceIdTest {
 
         assertNotNull(Regex("^wb_[0-9a-f]{32}$").matchEntire(deviceId))
         assertEquals(deviceId, dataStore.deviceId())
-        assertEquals(listOf(deviceId), platformStore.savedDeviceIds)
-        assertFalse(dataStore.deviceIdPendingPlatform())
+        assertTrue(dataStore.deviceIdPendingPlatform())
+        assertTrue(platformStore.savedDeviceIds.isEmpty())
     }
 }
