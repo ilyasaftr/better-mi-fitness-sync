@@ -35,8 +35,10 @@ struct RootView: View {
             case .loggedIn:
                 NavigationStack(path: $path) {
                     HomeView(
-                        onSync: { path.append(MainRoute.sync) },
-                        onSettings: { path.append(MainRoute.settings) },
+                        // Guard on an empty path so rapid taps during the
+                        // transition cannot stack duplicate screens.
+                        onSync: { if path.isEmpty { path.append(MainRoute.sync) } },
+                        onSettings: { if path.isEmpty { path.append(MainRoute.settings) } },
                         onLogout: {
                             path = NavigationPath()
                             auth = .loggedOut
