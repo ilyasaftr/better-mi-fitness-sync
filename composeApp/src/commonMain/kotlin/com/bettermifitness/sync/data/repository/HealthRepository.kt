@@ -11,7 +11,6 @@ import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.data.parse.RawFitnessEntry
 import com.bettermifitness.sync.data.parse.toRaw
 import com.bettermifitness.sync.data.preferences.NoOpSyncedWorkoutStore
-import com.bettermifitness.sync.data.preferences.SyncedWorkoutState
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthStore
@@ -663,15 +662,11 @@ class HealthRepository(
         // Capture the account generation with the marks: if logout or
         // an account change lands mid-sync, the generation advances and
         // this run's mark writes are rejected instead of recreating
-        // the previous account's history. A failed read uses a
-        // generation no store will accept, so nothing is marked.
-        val storedState = try {
-            syncedWorkouts.syncedWorkoutState()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            SyncedWorkoutState(generation = -1, entries = emptyMap())
-        }
+        // the previous account's history. If the read fails, stop
+        // before any destructive rewrite: without the marks I cannot
+        // invalidate them first, and a failed replacement could leave
+        // a stale mark skipping the restore.
+        val storedState = syncedWorkouts.syncedWorkoutState()
         val stored = storedState.entries
         // Attach cloud HR first: it is part of the summary fingerprint.
         val withCloud = parsed.map { attachCloudHeartRate(it, hrSamples) }
@@ -697,6 +692,11 @@ class HealthRepository(
         enriched.forEachIndexed { index, enrichment ->
             val session = enrichment.session
             setState("workouts", SyncState.Progress(index, enriched.size))
+            // Capture before the write: writers normalize (clamp) at
+            // write start, so checking the clock afterward could mark
+            // a shortened interval once time catches up during a long
+            // write.
+            val writeStartedSec = HealthTimePolicy.nowEpochSeconds()
             try {
                 withTimeout(WORKOUT_WRITE_TIMEOUT_MS) {
                     healthWriter.writeWorkouts(listOf(session))
@@ -706,10 +706,7 @@ class HealthRepository(
                 // add, and only when normalization did not clamp the
                 // interval to a shortened copy.
                 if (enrichment.complete &&
-                    !WorkoutWritePlanner.isTimeClamped(
-                        session,
-                        HealthTimePolicy.nowEpochSeconds(),
-                    )
+                    !WorkoutWritePlanner.isTimeClamped(session, writeStartedSec)
                 ) {
                     written[WorkoutWritePlanner.identity(session)] =
                         WorkoutWritePlanner.entryFor(pending[index], session)

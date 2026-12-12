@@ -207,6 +207,20 @@ class MiDirectApi(private val client: MiDataClient) {
                         FdsClient.SportFileRequest(sid, ts, tz, proto, FdsKeys.FILE_TYPE_RECORD),
                     )
                     val series = SportRecordBinary.parseSeries(recBytes, base.startTime)
+                    // A downloaded file the parser rejects (too short,
+                    // unknown layout) yields an empty series without
+                    // throwing. Keep it incomplete so a repaired file
+                    // is retried instead of skipped by a synced mark.
+                    val parsedNothing = listOf(
+                        series.heartRate,
+                        series.paceSecPerKm,
+                        series.cadenceSpm,
+                        series.speedMps,
+                        series.elevationM,
+                        series.kmSplits,
+                        series.calorieTicks,
+                    ).all { it.isEmpty() }
+                    if (parsedNothing) retryableFailure = true
                     out = out.copy(
                         heartRateSeries = mergeSeries(out.heartRateSeries, series.heartRate.toTimed()),
                         paceSeries = mergeSeries(out.paceSeries, series.paceSecPerKm.toTimed()),

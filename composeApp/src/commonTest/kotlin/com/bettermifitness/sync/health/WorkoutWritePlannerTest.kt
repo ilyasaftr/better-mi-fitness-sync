@@ -20,6 +20,7 @@ class WorkoutWritePlannerTest {
         gpsProtoType: Int? = 8,
         elevationGainM: Double? = null,
         vo2Max: Double? = null,
+        avgPowerWatts: Double? = null,
     ) = WorkoutSession(
         startTime = startTime,
         endTime = endTime,
@@ -30,6 +31,7 @@ class WorkoutWritePlannerTest {
         gpsProtoType = gpsProtoType,
         elevationGainM = elevationGainM,
         vo2Max = vo2Max,
+        avgPowerWatts = avgPowerWatts,
     )
 
     @Test
@@ -140,6 +142,18 @@ class WorkoutWritePlannerTest {
                 session(elevationGainM = 100.0, vo2Max = 42.0),
                 stored,
             ),
+        )
+    }
+
+    @Test
+    fun powerChangeInvalidatesSkip() {
+        val workout = session(avgPowerWatts = 200.0)
+        val stored = mapOf(
+            WorkoutWritePlanner.identity(workout) to
+                WorkoutWritePlanner.entryFor(workout, workout),
+        )
+        assertFalse(
+            WorkoutWritePlanner.isUnchanged(session(avgPowerWatts = 250.0), stored),
         )
     }
 
