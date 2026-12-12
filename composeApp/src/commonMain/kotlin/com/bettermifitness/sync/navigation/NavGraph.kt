@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -26,14 +27,18 @@ import com.bettermifitness.sync.ui.login.LoginScreen
 import com.bettermifitness.sync.ui.settings.SettingsScreen
 import com.bettermifitness.sync.ui.sync.SyncScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.sharedKoinViewModel
 
-private object Routes {
-    const val HOME = "home"
-    const val SETTINGS = "settings"
-    const val SYNC = "sync"
-}
+@Serializable
+private data object HomeRoute
+
+@Serializable
+private data object SettingsRoute
+
+@Serializable
+private data object SyncRoute
 
 /** Flipped once auth bootstrap resolves; Android splash waits on it. */
 object AuthBootstrapGate {
@@ -105,24 +110,32 @@ fun NavGraph() {
             val navController = rememberNavController()
             NavHost(
                 navController = navController,
-                startDestination = Routes.HOME,
+                startDestination = HomeRoute,
             ) {
-                composable(Routes.HOME) { entry ->
+                composable<HomeRoute> { entry ->
                     HomeScreen(
                         viewModel = entry.sharedKoinViewModel(navController),
-                        onSyncClick = { navController.navigate(Routes.SYNC) },
-                        onSettingsClick = { navController.navigate(Routes.SETTINGS) },
+                        onSyncClick = {
+                            if (navController.currentDestination?.hasRoute<HomeRoute>() == true) {
+                                navController.navigate(SyncRoute) { launchSingleTop = true }
+                            }
+                        },
+                        onSettingsClick = {
+                            if (navController.currentDestination?.hasRoute<HomeRoute>() == true) {
+                                navController.navigate(SettingsRoute) { launchSingleTop = true }
+                            }
+                        },
                         onLogout = { auth = AuthBootstrap.LoggedOut },
                     )
                 }
-                composable(Routes.SETTINGS) { entry ->
+                composable<SettingsRoute> { entry ->
                     SettingsScreen(
                         viewModel = entry.sharedKoinViewModel(navController),
                         onBack = { navController.popBackStack() },
                         onLogout = { auth = AuthBootstrap.LoggedOut },
                     )
                 }
-                composable(Routes.SYNC) { entry ->
+                composable<SyncRoute> { entry ->
                     SyncScreen(
                         viewModel = entry.sharedKoinViewModel(navController),
                         onBack = { navController.popBackStack() },
