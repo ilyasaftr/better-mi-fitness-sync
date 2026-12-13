@@ -32,6 +32,7 @@ final class SettingsStore: ObservableObject {
         var healthNeedsAction: Bool = false
         var loggedOut: Bool = false
         var logoutError: String?
+        var history = HistorySnapshot()
     }
 
     let metricKeys: [String]
@@ -85,6 +86,7 @@ final class SettingsStore: ObservableObject {
         snap.healthNeedsAction = s.healthNeedsAction
         snap.loggedOut = s.loggedOut
         snap.logoutError = s.logoutError
+        snap.history = HistorySnapshot(s.history)
         state = snap
     }
 
@@ -99,6 +101,12 @@ final class SettingsStore: ObservableObject {
     func setAutoSync(_ on: Bool) {
         vm.setAutoSync(enabled: on)
     }
+
+    func startHistory(choice: String, customStartEpochSeconds: Int64) {
+        vm.startHistorySync(choice: choice, customStartEpochSeconds: customStartEpochSeconds)
+    }
+
+    func resumeHistory() { vm.resumeHistorySync() }
 
     func refreshHealth() { vm.refreshHealth() }
     func openHealth() { vm.openHealthService() }

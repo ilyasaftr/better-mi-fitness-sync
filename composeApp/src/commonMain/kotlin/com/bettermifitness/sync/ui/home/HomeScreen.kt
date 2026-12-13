@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import com.bettermifitness.sync.theme.BrandColors
 import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
+import com.bettermifitness.sync.ui.components.HistoryActionRow
 import com.bettermifitness.sync.ui.components.PrimaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
@@ -141,6 +142,7 @@ fun HomeScreen(
         !state.prefsReady -> L10n.string(L10n.homeSyncOptions)
         state.healthNeedsAction -> L10n.string(L10n.healthAllowAccess)
         !canUpdate -> L10n.string(L10n.homeOpenSettings)
+        state.history.isRunning -> L10n.string(L10n.historySyncing)
         state.isSyncing -> L10n.string(L10n.homeSyncing)
         else -> L10n.string(L10n.homeSyncNow)
     }
@@ -175,7 +177,9 @@ fun HomeScreen(
                             state.healthNeedsAction -> viewModel.openHealthService()
                             !canUpdate -> onSettingsClick()
                             else -> {
-                                if (!state.isSyncing) viewModel.startSyncIfIdle()
+                                if (!state.isSyncing && !state.history.isRunning) {
+                                    viewModel.startSyncIfIdle()
+                                }
                                 onSyncClick()
                             }
                         }
@@ -231,7 +235,7 @@ fun HomeScreen(
                 onSyncOptionsClick = onSettingsClick,
             )
 
-            ActivitySection(state = state)
+            ActivitySection(state = state, onHistoryClick = onSyncClick)
         }
     }
 }
@@ -525,7 +529,7 @@ private fun SetupRow(
 }
 
 @Composable
-private fun ActivitySection(state: HomeUiState) {
+private fun ActivitySection(state: HomeUiState, onHistoryClick: () -> Unit = {}) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -542,6 +546,10 @@ private fun ActivitySection(state: HomeUiState) {
                     value = lastSyncValue(state),
                     valueColor = lastSyncColor(state),
                 )
+                if (!state.history.isIdle) {
+                    HorizontalDivider(Modifier.padding(start = 14.dp))
+                    HistoryActionRow(history = state.history, onClick = onHistoryClick)
+                }
                 HorizontalDivider(Modifier.padding(start = 14.dp))
                 FootnoteRow(
                     title = L10n.string(L10n.homeBackgroundSync),

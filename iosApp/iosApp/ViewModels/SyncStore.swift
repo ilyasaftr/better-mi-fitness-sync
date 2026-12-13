@@ -26,6 +26,7 @@ final class SyncStore: ObservableObject {
         var rangeDays: Int32 = 7
         var readinessChecked: Bool = false
         var metrics: [MetricRow] = []
+        var history = HistorySnapshot()
     }
 
     init() {
@@ -52,6 +53,7 @@ final class SyncStore: ObservableObject {
         snap.healthServiceName = s.healthServiceName
         snap.rangeDays = s.rangeDays
         snap.readinessChecked = s.readinessChecked
+        snap.history = HistorySnapshot(s.history)
 
         let keys = IosAppBridge.shared.visibleMetricKeys(state: s) as? [String] ?? []
         let labels = IosAppBridge.shared.visibleMetricLabels(state: s) as? [String] ?? []
@@ -67,5 +69,12 @@ final class SyncStore: ObservableObject {
     }
 
     func startSync() { vm.startSync() }
+
+    func startHistory(choice: String, customStartEpochSeconds: Int64) {
+        vm.startHistorySync(choice: choice, customStartEpochSeconds: customStartEpochSeconds)
+    }
+
+    func resumeHistory() { vm.resumeHistorySync() }
+    func stopHistory() { vm.stopHistorySync() }
     func openHealth() { vm.openHealthService() }
 }

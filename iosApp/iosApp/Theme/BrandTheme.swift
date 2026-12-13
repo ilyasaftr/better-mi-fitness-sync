@@ -135,17 +135,21 @@ struct BrandCard<Content: View>: View {
 /// Same chrome on every screen that pins a main CTA.
 struct StickyPrimaryBar<Label: View, Footer: View>: View {
     var primaryEnabled: Bool = true
+    /// Secondary chrome for Stop-style actions paired with the primary CTA.
+    var secondary: Bool = false
     var primaryAction: () -> Void
     @ViewBuilder var label: () -> Label
     @ViewBuilder var footer: () -> Footer
 
     init(
         primaryEnabled: Bool = true,
+        secondary: Bool = false,
         primaryAction: @escaping () -> Void,
         @ViewBuilder label: @escaping () -> Label,
         @ViewBuilder footer: @escaping () -> Footer
     ) {
         self.primaryEnabled = primaryEnabled
+        self.secondary = secondary
         self.primaryAction = primaryAction
         self.label = label
         self.footer = footer
@@ -154,12 +158,21 @@ struct StickyPrimaryBar<Label: View, Footer: View>: View {
     var body: some View {
         VStack(spacing: 10) {
             Divider()
-            Button(action: primaryAction) {
-                label()
+            if secondary {
+                Button(action: primaryAction) {
+                    label()
+                }
+                .buttonStyle(SecondaryButtonStyle(enabled: primaryEnabled))
+                .disabled(!primaryEnabled)
+                .padding(.horizontal, 20)
+            } else {
+                Button(action: primaryAction) {
+                    label()
+                }
+                .buttonStyle(PrimaryButtonStyle(enabled: primaryEnabled))
+                .disabled(!primaryEnabled)
+                .padding(.horizontal, 20)
             }
-            .buttonStyle(PrimaryButtonStyle(enabled: primaryEnabled))
-            .disabled(!primaryEnabled)
-            .padding(.horizontal, 20)
 
             footer()
                 .padding(.horizontal, 20)

@@ -242,4 +242,36 @@ object L10n {
     val backgroundRestricted get() = MR.strings.background_restricted
     val backgroundUnknown get() = MR.strings.background_unknown
     val backgroundUnknownStatus get() = MR.strings.background_unknown_status
+
+    // History sync
+    val historySyncOlder get() = MR.strings.history_sync_older
+    val historySyncOlderDetail get() = MR.strings.history_sync_older_detail
+    val historySheetDetail get() = MR.strings.history_sheet_detail
+    val historyEntire get() = MR.strings.history_entire
+    val historyEntireDetail get() = MR.strings.history_entire_detail
+    val historyLast90 get() = MR.strings.history_last_90
+    val historyLast90Detail get() = MR.strings.history_last_90_detail
+    val historyLastYear get() = MR.strings.history_last_year
+    val historyCustom get() = MR.strings.history_custom
+    val historyCustomDetail get() = MR.strings.history_custom_detail
+    val historyStart get() = MR.strings.history_start
+    val historyResume get() = MR.strings.history_resume
+    val historyRetryRemaining get() = MR.strings.history_retry_remaining
+    val historyStop get() = MR.strings.history_stop
+    val historySyncing get() = MR.strings.history_syncing
+    val historyNowSyncing get() = MR.strings.history_now_syncing
+    val historyPeriodsDone get() = MR.strings.history_periods_done
+    val historyPeriodsDoneTotal get() = MR.strings.history_periods_done_total
+    val historyRunningDetail get() = MR.strings.history_running_detail
+    val historyStoppedDetail get() = MR.strings.history_stopped_detail
+    val historyFailedTitle get() = MR.strings.history_failed_title
+    val historyFailedDetail get() = MR.strings.history_failed_detail
+    val historyDoneTitle get() = MR.strings.history_done_title
+    val historyDoneDetail get() = MR.strings.history_done_detail
+    val historyNoOlderTitle get() = MR.strings.history_no_older_title
+    val historyNoOlderDetail get() = MR.strings.history_no_older_detail
+    val historyNeedOlder get() = MR.strings.history_need_older
+    val historySince get() = MR.strings.history_since
+    val historyLeaveNote get() = MR.strings.history_leave_note
+    val historyPickDate get() = MR.strings.history_pick_date
 }

@@ -25,6 +25,7 @@
 		E70A8D3D995A9EA7180844C7 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 738D364FB6F37385B291A15B /* LoginView.swift */; };
 		F84211E61248D0CD1D5ACD80 /* SyncStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10D92C5009AD0516641D5219 /* SyncStore.swift */; };
 		FBD9C313E5046D12931F84D3 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD161DEA5A1C699FEC7A091E /* HomeView.swift */; };
+		A15102353560000000000001 /* HistorySyncComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15102353560000000000002 /* HistorySyncComponents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -48,6 +49,7 @@
 		D6CD2805BAD71FB462940E9D /* BrandTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandTheme.swift; sourceTree = "<group>"; };
 		DD161DEA5A1C699FEC7A091E /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		F0094523A683C84249A6E9AB /* BackgroundSyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundSyncManager.swift; sourceTree = "<group>"; };
+		B15102353560000000000002 /* HistorySyncComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistorySyncComponents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -78,6 +80,7 @@
 				738D364FB6F37385B291A15B /* LoginView.swift */,
 				0BCF99775EBADC35F1BA0D21 /* SettingsView.swift */,
 				BCF05FA62DFAA56AF4DF99ED /* SyncView.swift */,
+				B15102353560000000000002 /* HistorySyncComponents.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -259,6 +262,7 @@
 				7DA393B60C73DD615C2CFFEA /* SyncBetterMiFitnessIntent.swift in Sources */,
 				F84211E61248D0CD1D5ACD80 /* SyncStore.swift in Sources */,
 				A1BF154D909440E10834DD1E /* SyncView.swift in Sources */,
+				A15102353560000000000001 /* HistorySyncComponents.swift in Sources */,
 				9E9E668E912CC0819B2B0262 /* iOSApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

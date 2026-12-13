@@ -11,7 +11,11 @@ import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
+import com.bettermifitness.sync.data.preferences.HistoryRangeChoice
+import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncOutcomeLabels
+import com.bettermifitness.sync.ui.HistoryUiState
+import com.bettermifitness.sync.ui.toUiState
 import com.bettermifitness.sync.util.RelativeTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +58,7 @@ data class SettingsUiState(
     val healthWeightReadMissing: Boolean = false,
     val loggedOut: Boolean = false,
     val logoutError: String? = null,
+    val history: HistoryUiState = HistoryUiState(),
 )
 
 internal fun SettingsUiState.withPreferences(snapshot: UserPrefsSnapshot): SettingsUiState = copy(
@@ -70,6 +75,7 @@ class SettingsViewModel(
     private val healthPermissions: HealthPermissionRequester,
     private val tokenStore: TokenStore,
     private val session: MiSessionManager,
+    private val historyEngine: HistorySyncEngine,
 ) : ViewModel() {
 
     /** Hot snapshot: single DataStore subscription, shared with all screens. */
@@ -124,18 +130,22 @@ class SettingsViewModel(
     )
 
     val uiState: StateFlow<SettingsUiState> = combine(
-        configBundle,
+        combine(configBundle, historyEngine.state) { config, history ->
+            config to history.toUiState()
+        },
         lastSyncBundle,
         lastBgBundle,
         localState,
         healthState,
-    ) { config, lastSync, lastBg, local, health ->
+    ) { configAndHistory, lastSync, lastBg, local, health ->
+        val config = configAndHistory.first
         SettingsUiState(
             enabledMetrics = config.first.enabledMetrics,
             prefsReady = config.second,
             rangeDays = config.first.rangeDays,
             autoSync = config.first.autoSync,
             dynamicColor = config.first.dynamicColor,
+            history = configAndHistory.second,
             lastBackgroundSyncLabel = RelativeTime.format(lastBg.first),
             lastBackgroundStatusTitle = SyncOutcomeLabels.title(lastBg.second),
             lastBackgroundDetail = SyncOutcomeLabels.detail(lastBg.second, lastBg.third),
@@ -176,7 +186,19 @@ class SettingsViewModel(
     )
 
     init {
+        historyEngine.validateAccount()
         refreshHealth()
+    }
+
+    fun startHistorySync(choice: String, customStartEpochSeconds: Long) {
+        historyEngine.start(
+            HistoryRangeChoice.fromName(choice),
+            customStartEpochSeconds.takeIf { it > 0L },
+        )
+    }
+
+    fun resumeHistorySync() {
+        historyEngine.resume()
     }
 
     fun refreshHealth() {
@@ -259,6 +281,7 @@ class SettingsViewModel(
     }
 
     fun logout() {
+        historyEngine.stop()
         viewModelScope.launch {
             var committed = false
             try {

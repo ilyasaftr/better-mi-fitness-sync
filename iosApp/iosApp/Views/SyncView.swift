@@ -3,15 +3,43 @@ import SwiftUI
 /// Compact single-column metric list + sticky bottom Sync CTA (consistent row height).
 struct SyncView: View {
     @StateObject private var store = SyncStore()
+    @State private var showHistorySheet = false
+
+    private var history: HistorySnapshot { store.state.history }
+
+    private var subtitle: String {
+        if history.isRunning || history.canResume {
+            switch history.choice {
+            case "DAYS_90": return L10n.historyLast90
+            case "YEAR_1": return L10n.historyLastYear
+            case "CUSTOM":
+                return L10n.historySince(HistoryDateLabel.date(history.startEpochSeconds))
+            default: return L10n.historyEntire
+            }
+        }
+        return L10n.syncLast(Int(store.state.rangeDays))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(L10n.syncLast(Int(store.state.rangeDays)) )
+                    Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(Brand.secondaryLabel)
                         .padding(.horizontal, 4)
+
+                    if !history.isRunning && !history.canResume
+                        && !store.state.isSyncing && !store.state.metrics.isEmpty {
+                        Button(L10n.historyNeedOlder) { showHistorySheet = true }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Brand.primary)
+                            .frame(maxWidth: .infinity)
+                    }
+
+                    if !history.isIdle {
+                        HistoryProgressCard(history: history)
+                    }
 
                     if let err = store.state.permissionError {
                         statusBanner(err, color: Brand.danger)
@@ -49,10 +77,29 @@ struct SyncView: View {
 
             // Sticky primary — same chrome as Home (`StickyPrimaryBar`).
             StickyPrimaryBar(
-                primaryEnabled: !store.state.isSyncing && store.state.healthAvailable,
-                primaryAction: { store.startSync() },
+                primaryEnabled: history.isRunning
+                    || (!store.state.isSyncing && store.state.healthAvailable),
+                secondary: history.isRunning,
+                primaryAction: {
+                    if history.isRunning {
+                        store.stopHistory()
+                    } else if history.canResume {
+                        store.resumeHistory()
+                    } else {
+                        store.startSync()
+                    }
+                },
                 label: {
-                    if store.state.isSyncing {
+                    if history.isRunning {
+                        Text(L10n.historyStop)
+                    } else if history.canResume {
+                        Label(
+                            history.failedCount > 0
+                                ? L10n.historyRetryRemaining
+                                : L10n.historyResume,
+                            systemImage: "arrow.triangle.2.circlepath"
+                        )
+                    } else if store.state.isSyncing {
                         SyncingPrimaryLabel()
                     } else {
                         Label(L10n.syncNow, systemImage: "arrow.triangle.2.circlepath")
@@ -69,6 +116,11 @@ struct SyncView: View {
                     }
                 }
             )
+        }
+        .sheet(isPresented: $showHistorySheet) {
+            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart in
+                store.startHistory(choice: choice, customStartEpochSeconds: customStart)
+            }
         }
         .background(Brand.pageBackground.ignoresSafeArea())
         .navigationTitle(L10n.syncTitle)

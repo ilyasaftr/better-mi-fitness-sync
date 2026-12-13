@@ -5,6 +5,8 @@ struct SettingsView: View {
     @StateObject private var store = SettingsStore()
     /// Called after logout so RootView can return to login.
     var onLogout: (() -> Void)? = nil
+    var onOpenSync: (() -> Void)? = nil
+    @State private var showHistorySheet = false
 
     private let rangeOptions = [1, 7, 14, 30]
 
@@ -36,6 +38,16 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    HistoryActionRow(history: store.state.history) {
+                        if store.state.history.isRunning {
+                            onOpenSync?()
+                        } else if store.state.history.canResume {
+                            store.resumeHistory()
+                            onOpenSync?()
+                        } else {
+                            showHistorySheet = true
+                        }
+                    }
                 }
 
                 Section(L10n.settingsSectionAutoSync) {
@@ -119,6 +131,12 @@ struct SettingsView: View {
                             .foregroundStyle(Brand.primary)
                     }
                 }
+            }
+        }
+        .sheet(isPresented: $showHistorySheet) {
+            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart in
+                store.startHistory(choice: choice, customStartEpochSeconds: customStart)
+                onOpenSync?()
             }
         }
         .navigationTitle(L10n.settingsTitle)
