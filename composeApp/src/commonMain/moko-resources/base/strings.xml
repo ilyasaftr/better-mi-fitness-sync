@@ -258,7 +258,7 @@
     <string name="settings_direct_health_sync_manual_only">Health writes happen only after you tap Sync to Health. Background writes require Direct auto-sync and remain subject to operating-system limits.</string>
     <string name="settings_direct_auto_sync">Direct auto-sync (experimental)</string>
     <string name="settings_direct_auto_sync_detail">Fetch direct wearable data and write it to Health without opening the app when the operating system allows it. This is separate from Mi Cloud auto-sync and may increase battery use.</string>
-    <string name="settings_direct_auto_sync_ios_limits">The app disconnects after each sync and relies on iOS-opportunistic background tasks; state restoration covers active work. iOS timing is not guaranteed, and this releases the band for Mi Fitness between runs. Force-quit then reopen the app. Sideloaded or Feather signing may limit restoration.</string>
+    <string name="settings_direct_auto_sync_ios_limits">iOS background timing is opportunistic. Each sync disconnects so Mi Fitness can use the band. Freeband-style held sessions may improve event wake-ups, but occupy the exclusive BLE channel and may increase battery use, so they are not enabled here. Force-quit normally prevents relaunch; iOS 26+ only relaunches for Bluetooth state restoration after AccessorySetupKit setup, which this Mi Fitness-paired flow does not use. Sideloaded or Feather signing may also limit delivery.</string>
     <string name="settings_direct_auto_sync_android_limits">Android uses a low-power FE95 PendingIntent scan and WorkManager, with a connected-device foreground notification only while syncing. The band must advertise; Mi Fitness may occupy the connection. Timing is OS-controlled; force-stop or battery restrictions can stop work.</string>
     <string name="settings_direct_auto_sync_last_sync">Last direct sync: %1$s</string>
     <string name="settings_direct_auto_sync_next_state">Next state: %1$s</string>
@@ -269,7 +269,7 @@
     <string name="settings_direct_auto_sync_select_device">Connect to a paired wearable first to select it for direct auto-sync.</string>
     <string name="settings_direct_auto_sync_needs_bluetooth">Bluetooth permission or Bluetooth state is unavailable. Grant access and turn Bluetooth on.</string>
     <string name="settings_direct_auto_sync_android_armed">Armed: waiting for a low-power BLE scan match; WorkManager will sync when Android allows.</string>
-    <string name="settings_direct_auto_sync_ios_armed">Armed: iOS may restore or reconnect the held Bluetooth session. Background timing is not guaranteed.</string>
+    <string name="settings_direct_auto_sync_ios_armed">Armed: iOS schedules background tasks opportunistically. CoreBluetooth restoration helps only while a scan, connection, or notification subscription is pending.</string>
     <string name="settings_direct_auto_sync_paused">Off. Mi Cloud auto-sync is unchanged.</string>
     <string name="settings_direct_auto_sync_running">Direct background sync is running.</string>
     <string name="settings_direct_auto_sync_last_result">Last result: %1$s</string>

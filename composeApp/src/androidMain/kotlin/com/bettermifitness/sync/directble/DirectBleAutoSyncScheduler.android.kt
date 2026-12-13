@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit
 internal object DirectBleAutoSyncScheduler {
     const val ACTION_SCAN_RESULTS = "com.bettermifitness.sync.DIRECT_BLE_SCAN_RESULTS"
     const val UNIQUE_WORK_NAME = "direct-ble-background-sync"
+    private const val SCAN_REARM_WORK_NAME = "direct-ble-scan-rearm"
     private const val PENDING_INTENT_REQUEST_CODE = 41_029
     private const val FE95_SERVICE_UUID = "0000fe95-0000-1000-8000-00805f9b34fb"
 
@@ -51,9 +52,20 @@ internal object DirectBleAutoSyncScheduler {
         if (!enabled) {
             stopScan(context)
             WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
+            WorkManager.getInstance(context).cancelUniqueWork(SCAN_REARM_WORK_NAME)
             isScanArmed = false
             return
         }
+        isScanArmed = armScan(context)
+        if (!isScanArmed && canRetryScan(context)) enqueueScanRearm(context)
+    }
+
+    internal fun rearm(context: Context): Boolean {
+        isScanArmed = armScan(context)
+        return isScanArmed
+    }
+
+    private fun armScan(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             (
                 ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) !=
@@ -62,17 +74,12 @@ internal object DirectBleAutoSyncScheduler {
                     PackageManager.PERMISSION_GRANTED
                 )
         ) {
-            isScanArmed = false
-            return
-        }
-        val scanner = context.getSystemService(BluetoothManager::class.java)
-            ?.adapter
-            ?.bluetoothLeScanner
-        if (scanner == null) {
-            isScanArmed = false
-            return
+            return false
         }
         try {
+            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            if (adapter?.isEnabled != true) return false
+            val scanner = adapter.bluetoothLeScanner ?: return false
             val filter = ScanFilter.Builder()
                 .setServiceUuid(ParcelUuid.fromString(FE95_SERVICE_UUID))
                 .build()
@@ -80,13 +87,43 @@ internal object DirectBleAutoSyncScheduler {
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
                 .build()
             val result = scanner.startScan(listOf(filter), settings, scanPendingIntent(context))
-            isScanArmed = result == 0 ||
+            return result == 0 ||
                 result == android.bluetooth.le.ScanCallback.SCAN_FAILED_ALREADY_STARTED
         } catch (_: SecurityException) {
-            isScanArmed = false
+            return false
         } catch (_: IllegalStateException) {
-            isScanArmed = false
+            return false
         }
+    }
+
+    private fun canRetryScan(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) !=
+                    PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+                    PackageManager.PERMISSION_GRANTED
+                )
+        ) {
+            return false
+        }
+        return try {
+            context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    private fun enqueueScanRearm(context: Context) {
+        val request = OneTimeWorkRequestBuilder<DirectBleAutoSyncRearmWorker>()
+            .setInitialDelay(30, TimeUnit.SECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            SCAN_REARM_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
     }
 
     fun enqueueSync(context: Context) {
@@ -143,7 +180,13 @@ internal class DirectBleAutoSyncReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         when (intent?.action) {
             DirectBleAutoSyncScheduler.ACTION_SCAN_RESULTS -> {
-                if (scanResults(intent).isNotEmpty()) {
+                val errorCode = intent.getIntExtra(
+                    android.bluetooth.le.BluetoothLeScanner.EXTRA_ERROR_CODE,
+                    0,
+                )
+                if (errorCode != 0) {
+                    restoreDirectAutoSync()
+                } else if (scanResults(intent).isNotEmpty()) {
                     DirectBleAutoSyncScheduler.enqueueSync(context.applicationContext)
                 }
             }
@@ -151,16 +194,20 @@ internal class DirectBleAutoSyncReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED,
             BluetoothAdapter.ACTION_STATE_CHANGED,
             -> {
-                val pending = goAsync()
-                CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
-                    try {
-                        DirectAutoSyncLifecycle.restoreNow()
-                    } catch (_: Exception) {
-                        // The next app launch can restore the scan if boot setup is deferred.
-                    } finally {
-                        pending.finish()
-                    }
-                }
+                restoreDirectAutoSync()
+            }
+        }
+    }
+
+    private fun restoreDirectAutoSync() {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
+            try {
+                DirectAutoSyncLifecycle.restoreNow()
+            } catch (_: Exception) {
+                // The next app launch can restore the scan if boot setup is deferred.
+            } finally {
+                pending.finish()
             }
         }
     }
@@ -184,6 +231,37 @@ internal class DirectBleAutoSyncReceiver : BroadcastReceiver() {
                 android.bluetooth.le.BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT,
             ).orEmpty()
         }
+    }
+}
+
+internal class DirectBleAutoSyncRearmWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        return try {
+            val preferences = KoinPlatform.getKoin().get<SyncPreferences>()
+            val settings = preferences.directAutoSyncSettings.first()
+            if (!settings.enabled) return Result.success()
+
+            val armed = DirectBleAutoSyncScheduler.rearm(applicationContext)
+            preferences.appendDirectDiagnosticLines(
+                listOf("android direct BLE scan rearm attempt=${runAttemptCount + 1} armed=$armed"),
+            )
+            when {
+                armed -> Result.success()
+                runAttemptCount < MAX_REARM_RETRIES -> Result.retry()
+                else -> Result.failure()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            if (runAttemptCount < MAX_REARM_RETRIES) Result.retry() else Result.failure()
+        }
+    }
+
+    private companion object {
+        const val MAX_REARM_RETRIES = 3
     }
 }
 

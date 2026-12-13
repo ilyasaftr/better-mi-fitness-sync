@@ -36,7 +36,13 @@ object DirectAutoSyncLifecycle {
 
     fun onBluetoothEvent() {
         scope.launch {
-            KoinPlatform.getKoin().get<DirectAutoSyncRunner>().run("ios-bluetooth-event")
+            val koin = KoinPlatform.getKoin()
+            val preferences = koin.get<SyncPreferences>()
+            val settings = preferences.directAutoSyncSettings.first()
+            DirectAutoSyncPlatform.configure(settings.enabled)
+            if (settings.enabled) {
+                koin.get<DirectAutoSyncRunner>().run("ios-bluetooth-event")
+            }
         }
     }
 }

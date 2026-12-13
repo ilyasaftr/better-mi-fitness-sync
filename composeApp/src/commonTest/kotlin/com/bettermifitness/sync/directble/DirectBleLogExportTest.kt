@@ -2,6 +2,7 @@ package com.bettermifitness.sync.directble
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -12,10 +13,12 @@ class DirectBleLogExportTest {
         val content = directBleDebugLogFileContents(
             logLines = listOf("auth-step=verified", "activity aggregate steps=42"),
             activitySummary = "Latest steps/minute: 42\nLatest heart rate: 88 bpm",
+            directAutoSyncEnabled = true,
         )
 
         assertTrue(content.startsWith("Better Mi Fitness Sync - Direct BLE debug log\n"))
         assertTrue(content.contains("auth-step=verified"))
+        assertTrue(content.contains("Freeband-style held session is not enabled"))
         assertTrue(content.contains("Band 10 Direct BLE parity checklist (Freeband + Mi Fitness APK)"))
         assertTrue(content.contains("health dedupe=existing record-id/timestamp normalization"))
         val expectedSummary = """Parsed activity summary
@@ -52,7 +55,7 @@ Latest heart rate: 88 bpm
             "live workout stats",
             "standard GATT HR sharing (180D/2A37)",
             "live Health HR",
-            "phone-started workouts/raw sensor/GPS live stream",
+            "phone-started workout control/raw sensor/GPS routes",
             "notifications",
             "alarms",
             "weather",
@@ -74,6 +77,10 @@ Latest heart rate: 88 bpm
         assertTrue(lines.any { "`FitnessWearPbImpl`" in it && "type 8/id 5" in it })
         assertTrue(lines.any { "`FitnessDataParser`" in it && "recovery-rate" in it })
         assertTrue(lines.any { "`DistanceHeaderViewHolder.DataHandlerImpl`" in it && "8/47" in it })
+        val live = assertNotNull(lines.firstOrNull { it.startsWith("live-HR/steps/activity:") })
+        assertTrue("Android SettingsScreen.DirectLiveStatsSection" in live)
+        assertTrue("iOS SettingsView" in live)
+        assertFalse("out of scope" in live)
         assertTrue(lines.any { "`FitnessAutoSyncService`" in it && "900000 ms" in it })
         assertTrue(lines.any { "`AlarmConsoleService`" in it && "17/16" in it })
         assertTrue(lines.any { "`SyncWeatherManagerImp`" in it && "10/12" in it })

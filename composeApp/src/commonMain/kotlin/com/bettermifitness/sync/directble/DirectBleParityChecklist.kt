@@ -15,11 +15,13 @@ internal object DirectBleParityChecklist {
         "SpO2: implemented [CODE] parser and Health writer; no Band 10 value was returned earlier [UNVERIFIED]",
         "stress: not implemented for Health; diagnostic parsing exists, but no standard HealthKit/Health Connect record",
         "sleep: implemented [CODE] parser and Health writer; Band 10 file availability remains unverified",
-        "workouts: implemented [CODE] for supported summary versions and Health workout writes; " +
-            "Freeband leaves detail/GPS raw; this app does not sync those files",
+        "workouts: partial [CODE]; supported summary versions and Health workout writes exist, but " +
+            "workout detail/GPS file parsing and Health routes are not implemented; " +
+            "Freeband retains those raw files",
         "activity files: implemented [CODE] today/past listing, fetch, CRC validation, and parser routing",
         "acknowledgement: never by default; opt-in only after a complete, successful Health write [CODE]",
-        "live-HR/steps/activity: implemented [CODE]; authenticated 8/45 start, 8/46 stop, 8/47 field 39 " +
+        "live-HR/steps/activity: implemented [CODE] on Android SettingsScreen.DirectLiveStatsSection and " +
+            "iOS SettingsView; authenticated 8/45 start, 8/46 stop, 8/47 field 39 " +
             "(steps 1, calories 2, HR 4, standing-hours 6); " +
             "Freeband MiProtocol.swift:401-412 and BandLink.swift:620-626,697-701,947; 120s cap from " +
             "BandLink.swift:184; receive-time timestamp; Mi Fitness `DeviceModelExtKt.startDeviceHr` " +
@@ -36,7 +38,7 @@ internal object DirectBleParityChecklist {
             "authenticated BLE V2 protobuf 8/47 is the supported active stream",
         "live Health HR: optional, default preview-only; one plausible HR sample/minute uses shared stable " +
             "Health IDs; no live steps/calories/workout write [CODE]",
-        "phone-started workouts/raw sensor/GPS live stream: out of scope; requires workout-control, location, " +
+        "phone-started workout control/raw sensor/GPS routes: out of scope; requires workout-control, location, " +
             "and high-rate sensor protocols with significant battery and side effects",
         "notifications: out of scope; Mi Fitness uses type 7/id 0 add and id 1 remove, 7/14 action results, " +
             "and type 2/id 14-15 settings; `BlueToothSender`, `BleNotifyModel`, and `NotifyComponent` " +
@@ -51,14 +53,25 @@ internal object DirectBleParityChecklist {
         "watch faces: out of scope; watch-face transfer is outside the direct sync scope",
         "find band: out of scope; locate/ring controls are outside the direct sync scope",
         "settings: not implemented for band configuration; app sync, Health, and acknowledgement preferences exist",
-        "background: historical auto-sync is experimental [CODE]; iOS state restoration/OS-opportunistic " +
-            "tasks; Android event-driven scan/WorkManager; live streaming remains foreground-only",
+        "background: direct auto-sync is experimental [CODE]; Android uses FE95 PendingIntent scan and a " +
+            "connected-device WorkManager foreground worker, disconnecting after each sync; iOS uses a stable " +
+            "CBCentralManager restoration identifier and opportunistic BGTasks, disconnecting by default; " +
+            "a Freeband-style held authenticated session is intentionally not enabled because it occupies the " +
+            "exclusive BLE channel and may block Mi Fitness; its idle battery cost has not been measured; " +
+            "Android scan errors trigger bounded WorkManager " +
+            "re-arming and Bluetooth-state changes restore the scan; Android does not retain a permanent link; " +
+            "force-quit/OS scheduling and iOS 26 AccessorySetupKit rules limit wake-ups",
         "Mi Fitness Android background [APK CODE]: `FitnessAutoSyncService` schedules Job 1999 every 900000 ms; " +
             "after config/interval checks, it calls `syncDataAuto` only when the current device is already " +
             "connected, otherwise it falls back to server sync; `SyncComponent.backStageConnect` registers " +
             "handlers in the :device process and on-connect callbacks, not an explicit periodic BLE scan; " +
             "wearable-src9/sources/com/xiaomi/fit/fitness/request/FitnessAutoSyncService.java:11-12,45-52,80-124; " +
             "wearable-src12/sources/com/xiaomi/fitness/sync/init/SyncComponent.java:60-90",
+        "background design sources [CODE]: Freeband docs/STAY-CONNECTED.md documents a held authenticated " +
+            "session for event-driven features, but it can block Mi Fitness; Apple CoreBluetooth restoration " +
+            "requires a stable ID and willRestoreState handling; Android recommends PendingIntent scans or " +
+            "companion presence for wake-up and a connected-device foreground service for long work; this app " +
+            "uses short disconnect-after-sync sessions to preserve Mi Fitness access",
         "live protocol sources [CODE]: Freeband MiProtocol.swift, BandLink.swift, and docs/CAPABILITIES.md 12.2; " +
             "CAPABILITIES.md:464/610; Gadgetbridge PR #6921 decodes subtype 50 field 42, " +
             "including Band 10 frame coverage",
@@ -86,7 +99,11 @@ internal object DirectBleParityChecklist {
         "activity sources [CODE]: Freeband docs/ACTIVITY.md and ActivityFiles.swift; Gadgetbridge Xiaomi parsers; " +
             "Mi Fitness `FitnessDataId`, `FitnessDataReceiver`, `FitnessDataParser`, and `FitnessWearPbImpl` " +
             "(health-src8; protocol facts only)",
-        "reference scope: NOOP imports Mi Fitness exports, OpenValens lists BLE support, BandBridge focuses on discovery/deployment",
+        "reference scope: NOOP's Xiaomi path imports Mi Fitness export files; its experimental Mi Band BLE " +
+            "scanner is no-auth live-HR discovery only; OpenValens v1.2.0 lists Smart Band 10 direct BLE " +
+            "support but publishes no equivalent live/background protocol detail; BandBridge's App Store " +
+            "listing advertises health data, watch faces, controls, weather and alarms, but has no source code " +
+            "for protocol comparison",
         "APK research scope [APK CODE]: decompiled Mi Fitness wearable 3.60.0i (wearable-src9..12) and " +
             "health 9.9.772 (health-src8); static source is not Band 10 hardware validation; only protocol " +
             "facts and class names were recorded, no proprietary implementation code was copied",

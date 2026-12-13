@@ -41,13 +41,15 @@ internal fun directBleDebugLogFileContents(
     )
     appendLine("background behavior=best-effort; OS may defer or stop execution")
     appendLine(
-        "iOS limits=restoration requires a supported signing/background mode; force-quit prevents relaunch until " +
-            "the app is opened again; Feather/sideload behavior depends on its signing profile",
+        "iOS limits=background tasks are opportunistic; force-quit normally prevents relaunch; iOS 26+ only " +
+            "restores apps set up with AccessorySetupKit, which this Mi Fitness-paired flow does not use; Feather/sideload " +
+            "signing may further limit delivery",
     )
     appendLine(
-        "connection policy=iOS disconnects after sync and uses opportunistic reconnect/state restoration for " +
-            "active work; Android uses event-driven low-power scanning and a temporary connected-device " +
-            "foreground notification; no periodic scans",
+        "connection policy=disconnect after sync to release the band for Mi Fitness; a Freeband-style held " +
+            "session is not enabled because it monopolizes the BLE channel and requires a persistent " +
+            "authenticated frame listener; its idle battery cost is unmeasured; Android uses FE95 PendingIntent scans and a temporary " +
+            "connected-device foreground worker with bounded scan re-arming on errors",
     )
     appendLine(
         "reconnect=one bounded retry on transient BLE connection/timeout errors; authentication and " +

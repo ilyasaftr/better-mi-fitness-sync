@@ -55,6 +55,57 @@ class MiWearLiveStatsTest {
     }
 
     @Test
+    fun authenticatedLiveStreamForwardsSamplesAndStopsCleanly() = runTest {
+        val sentSubtypes = mutableListOf<Int>()
+        var streamActive = false
+        var now = 1_000L
+        var receiveCount = 0
+        var receivedSample: MiWearLiveSample? = null
+        val liveCommand = assertNotNull(
+            MiWearProto.parseCommand(hex("0808102f520cba020908c102100c20543003")),
+        )
+        val stream = MiWearRealtimeStatsStream(
+            setRealtimeActive = { streamActive = it },
+            transport = NoopDirectBleTransport(),
+            onProgress = {},
+            onLog = {},
+            sendEncryptedCommand = { _, bytes ->
+                sentSubtypes += assertNotNull(MiWearProto.parseCommand(bytes)).subtype
+                bytes.fill(0)
+                sentSubtypes.size
+            },
+            receiveLiveCommand = {
+                if (receiveCount++ == 0) {
+                    now += 1
+                    liveCommand
+                } else {
+                    null
+                }
+            },
+            awaitTransportAck = { _, _ -> true },
+            currentTimeMillis = {
+                if (receiveCount > 0) 121_000L else now
+            },
+        )
+        val keys = MiWearSessionKeys(
+            decryptionKey = ByteArray(16),
+            encryptionKey = ByteArray(16),
+            decryptionNonce = ByteArray(4),
+            encryptionNonce = ByteArray(4),
+        )
+
+        val count = stream.run(keys, 120_000L) { receivedSample = it }
+
+        assertEquals(1, count)
+        assertEquals(listOf(45, 46), sentSubtypes)
+        assertEquals(321L, receivedSample?.stepsToday)
+        assertEquals(12L, receivedSample?.caloriesToday)
+        assertEquals(84, receivedSample?.heartRateBpm)
+        assertEquals(3L, receivedSample?.standingHoursToday)
+        assertFalse(streamActive)
+    }
+
+    @Test
     fun liveHealthSamplesArePlausibleAndDeduplicatedIntoMinuteBuckets() {
         val start = 1_800_000_000_000L
         val samples = listOf(
