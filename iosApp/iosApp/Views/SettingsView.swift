@@ -213,6 +213,115 @@ struct SettingsView: View {
                         }
                     }
                     .disabled(store.state.directBusy)
+
+                    Divider()
+                    Text(L10n.settingsDirectLiveTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .alert(
+                            L10n.settingsDirectLiveLowBatteryTitle,
+                            isPresented: Binding(
+                                get: { store.state.directLiveLowBatteryWarning },
+                                set: { if !$0 { store.dismissDirectLiveBatteryWarning() } }
+                            )
+                        ) {
+                            Button(L10n.settingsDirectLiveStartAnyway) {
+                                store.startDirectLiveStats(allowLowBattery: true)
+                            }
+                            Button(L10n.commonCancel, role: .cancel) {
+                                store.dismissDirectLiveBatteryWarning()
+                            }
+                        } message: {
+                            Text(
+                                L10n.settingsDirectLiveLowBattery(
+                                    Int(store.state.directBatteryLevel ?? 0)
+                                )
+                            )
+                        }
+                    Text(L10n.settingsDirectLiveDetail)
+                        .font(.caption)
+                        .foregroundStyle(Brand.secondaryLabel)
+                    Button {
+                        if store.state.directLiveActive {
+                            store.stopDirectLiveStats()
+                        } else {
+                            store.startDirectLiveStats()
+                        }
+                    } label: {
+                        if store.state.directBusy && !store.state.directLiveActive {
+                            ProgressView()
+                        } else {
+                            Label(
+                                store.state.directLiveActive
+                                    ? L10n.settingsDirectLiveStop
+                                    : L10n.settingsDirectLiveStart,
+                                systemImage: store.state.directLiveActive
+                                    ? "stop.circle"
+                                    : "waveform.path.ecg"
+                            )
+                        }
+                    }
+                    .disabled(store.state.directBusy && !store.state.directLiveActive)
+                    if let status = store.state.directLiveStatus {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                    if let bpm = store.state.directLiveHeartRateBpm {
+                        Text(L10n.settingsDirectLiveHeartRate(Int(bpm)))
+                            .font(.title3.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Brand.primary)
+                    }
+                    if let timestamp = store.state.directLiveTimestamp {
+                        Text(L10n.settingsDirectLiveUpdated(timestamp))
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                    if let steps = store.state.directLiveStepsToday {
+                        Text(L10n.settingsDirectLiveSteps(steps))
+                            .font(.subheadline)
+                    }
+                    if let calories = store.state.directLiveCaloriesToday {
+                        Text(L10n.settingsDirectLiveCalories(calories))
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                    if let hours = store.state.directLiveStandingHours {
+                        Text(L10n.settingsDirectLiveStandingHours(hours))
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                    Text(L10n.settingsDirectLiveSamples(Int(store.state.directLiveSampleCount)))
+                        .font(.caption)
+                        .foregroundStyle(Brand.secondaryLabel)
+                    if store.state.directLiveWorkoutStatsReceived {
+                        Text(L10n.settingsDirectLiveWorkoutStats)
+                            .font(.caption.weight(.semibold))
+                        if let steps = store.state.directLiveWorkoutSteps {
+                            Text(L10n.settingsDirectLiveWorkoutSteps(steps))
+                                .font(.caption)
+                        }
+                        if let calories = store.state.directLiveWorkoutCalories {
+                            Text(L10n.settingsDirectLiveWorkoutCalories(calories))
+                                .font(.caption)
+                        }
+                        if let distance = store.state.directLiveWorkoutDistance {
+                            Text(L10n.settingsDirectLiveWorkoutDistance(distance))
+                                .font(.caption)
+                        }
+                    }
+                    Toggle(L10n.settingsDirectLiveHealthWrite, isOn: Binding(
+                        get: { store.state.directLiveHeartRateToHealth },
+                        set: { store.setDirectLiveHeartRateToHealth($0) }
+                    ))
+                    .disabled(store.state.directBusy)
+                    Text(L10n.settingsDirectLiveHealthWriteDetail)
+                        .font(.caption2)
+                        .foregroundStyle(Brand.secondaryLabel)
+                    if let status = store.state.directLiveHealthWriteStatus {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
                 }
                 Text(L10n.settingsDirectExperimental)
                     .font(.caption)

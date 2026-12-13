@@ -169,6 +169,10 @@ private class IosDirectBleTransport(restorationEnabled: Boolean) : DirectBleTran
         delegate.setDiagnosticLogSink(sink)
     }
 
+    override fun setRealtimeStreaming(enabled: Boolean) {
+        delegate.setRealtimeStreaming(enabled)
+    }
+
     override suspend fun connect(
         target: DirectBleTarget,
         onProgress: (DirectBleProgress) -> Unit,
@@ -220,6 +224,7 @@ private class IosCoreBluetoothDelegate(restorationEnabled: Boolean) : NSObject()
     private var scanFoundCount = 0
     private var diagnosticCentralState = "unknown"
     private var diagnosticLogSink: (String) -> Unit = {}
+    private var realtimeStreaming = false
     private var autoReconnectEnabled = false
     private var holdSession = false
     private var operationActive = false
@@ -252,6 +257,10 @@ private class IosCoreBluetoothDelegate(restorationEnabled: Boolean) : NSObject()
 
     fun setDiagnosticLogSink(sink: (String) -> Unit) {
         diagnosticLogSink = sink
+    }
+
+    fun setRealtimeStreaming(enabled: Boolean) {
+        realtimeStreaming = enabled
     }
 
     fun setBackgroundEventHandler(handler: () -> Unit) {
@@ -385,10 +394,12 @@ private class IosCoreBluetoothDelegate(restorationEnabled: Boolean) : NSObject()
         val mtu = connectedPeripheral.maximumWriteValueLengthForType(CBCharacteristicWriteWithoutResponse).toInt()
         val chunkSize = mtu.coerceAtLeast(MIN_WRITE_CHUNK_BYTES)
         val chunks = (value.size + chunkSize - 1) / chunkSize
-        diagnosticLogSink(
-            "gatt write uuid=${characteristic.UUID.UUIDString} bytes=${value.size} chunks=$chunks " +
-                "mode=without-response",
-        )
+        if (!realtimeStreaming) {
+            diagnosticLogSink(
+                "gatt write uuid=${characteristic.UUID.UUIDString} bytes=${value.size} chunks=$chunks " +
+                    "mode=without-response",
+            )
+        }
         writeMutex.withLock {
             var offset = 0
             while (offset < value.size) {
@@ -667,9 +678,12 @@ private class IosCoreBluetoothDelegate(restorationEnabled: Boolean) : NSObject()
         val value = didUpdateValueForCharacteristic.value?.toByteArray() ?: return
         when {
             didUpdateValueForCharacteristic.UUID.isEqual(V2_NOTIFY_CHARACTERISTIC) -> {
+            if (!realtimeStreaming) {
                 diagnosticLogSink(
-                    "notification received uuid=${didUpdateValueForCharacteristic.UUID.UUIDString} bytes=${value.size}",
+                    "notification received uuid=${didUpdateValueForCharacteristic.UUID.UUIDString} " +
+                        "bytes=${value.size}",
                 )
+            }
                 if (operationActive) {
                     notifications.trySend(value)
                 }
@@ -685,7 +699,7 @@ private class IosCoreBluetoothDelegate(restorationEnabled: Boolean) : NSObject()
 
     override fun peripheralIsReadyToSendWriteWithoutResponse(peripheral: CBPeripheral) {
         if (peripheral == this.peripheral) {
-            diagnosticLogSink("write ready without response")
+            if (!realtimeStreaming) diagnosticLogSink("write ready without response")
             writeReady.trySend(Unit)
         }
     }

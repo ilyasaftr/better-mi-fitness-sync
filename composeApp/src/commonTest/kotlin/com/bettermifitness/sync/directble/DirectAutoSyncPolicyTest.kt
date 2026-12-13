@@ -13,6 +13,7 @@ class DirectAutoSyncPolicyTest {
         val settings = DirectAutoSyncSettings()
 
         assertFalse(settings.enabled)
+        assertFalse(settings.writeLiveHeartRateToHealth)
         assertEquals(DirectActivityAckPolicy.NEVER, settings.acknowledgementPolicy)
     }
 

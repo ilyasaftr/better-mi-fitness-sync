@@ -32,6 +32,13 @@ internal fun directBleDebugLogFileContents(
     appendLine("app-file-ack-policy=${acknowledgementPolicy.storageKey}")
     appendLine("last-sync-status=${lastSyncStatus ?: "never"}")
     appendLine("health dedupe=existing record-id/timestamp normalization; Mi Cloud sync path unchanged")
+    appendLine(
+        "live HR Health write=off by default; when enabled, at most one sample per minute at minute-start, " +
+            "shared stable IDs with cloud HR; same-window values replace rather than merge",
+    )
+    appendLine(
+        "live BLE=foreground-only, authenticated V2, maximum 120 seconds; battery confirmation at or below 15%",
+    )
     appendLine("background behavior=best-effort; OS may defer or stop execution")
     appendLine(
         "iOS limits=restoration requires a supported signing/background mode; force-quit prevents relaunch until " +

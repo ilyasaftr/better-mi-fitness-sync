@@ -79,6 +79,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
     private var scanFoundCount = 0
     private var diagnosticCentralState = "unknown"
     private var diagnosticLogSink: (String) -> Unit = {}
+    private var realtimeStreaming = false
 
     override fun diagnostics(): DirectBleDiagnostics = DirectBleDiagnostics(
         stage = diagnosticStage,
@@ -105,6 +106,10 @@ private class AndroidDirectBleTransport : DirectBleTransport {
 
     override fun setDiagnosticLogSink(sink: (String) -> Unit) {
         diagnosticLogSink = sink
+    }
+
+    override fun setRealtimeStreaming(enabled: Boolean) {
+        realtimeStreaming = enabled
     }
 
     override suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
@@ -144,9 +149,11 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         val chunkSize = DEFAULT_WRITE_CHUNK_BYTES
         writeMutex.withLock {
             val chunks = (value.size + chunkSize - 1) / chunkSize
-            diagnosticLogSink(
-                "gatt write uuid=${characteristic.uuid} bytes=${value.size} chunks=$chunks mode=with-response",
-            )
+            if (!realtimeStreaming) {
+                diagnosticLogSink(
+                    "gatt write uuid=${characteristic.uuid} bytes=${value.size} chunks=$chunks mode=with-response",
+                )
+            }
             var offset = 0
             while (offset < value.size) {
                 val end = minOf(value.size, offset + chunkSize)
@@ -401,7 +408,9 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
-            diagnosticLogSink("gatt write callback uuid=${characteristic.uuid} status=$status")
+            if (!realtimeStreaming) {
+                diagnosticLogSink("gatt write callback uuid=${characteristic.uuid} status=$status")
+            }
             if (status == BluetoothGatt.GATT_SUCCESS) writeCallbacks.trySend(characteristic.uuid)
             else writeCallbacks.close(IllegalStateException("Band write failed"))
         }
@@ -442,7 +451,9 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             value: ByteArray,
         ) {
             if (characteristic.uuid == V2_NOTIFY_UUID) {
-                diagnosticLogSink("notification received uuid=${characteristic.uuid} bytes=${value.size}")
+                if (!realtimeStreaming) {
+                    diagnosticLogSink("notification received uuid=${characteristic.uuid} bytes=${value.size}")
+                }
                 notifications.trySend(value.copyOf())
             }
         }
@@ -453,7 +464,9 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         ) {
             if (characteristic.uuid == V2_NOTIFY_UUID) {
                 characteristic.value?.let {
-                    diagnosticLogSink("notification received uuid=${characteristic.uuid} bytes=${it.size}")
+                    if (!realtimeStreaming) {
+                        diagnosticLogSink("notification received uuid=${characteristic.uuid} bytes=${it.size}")
+                    }
                     notifications.trySend(it.copyOf())
                 }
             }

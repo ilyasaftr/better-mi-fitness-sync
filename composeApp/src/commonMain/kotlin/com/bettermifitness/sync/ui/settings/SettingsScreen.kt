@@ -242,6 +242,13 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
             },
         )
         DirectConnectionStatus(state)
+        DirectLiveStatsSection(
+            state = state,
+            onStart = viewModel::startDirectLiveStats,
+            onStop = viewModel::stopDirectLiveStats,
+            onHealthWriteChange = viewModel::setDirectLiveHeartRateToHealth,
+            onDismissLowBatteryWarning = viewModel::dismissDirectLiveBatteryWarning,
+        )
         DirectActivityHealthSection(state, viewModel::syncDirectActivityToHealth)
         state.directError?.let { error ->
             Text(
@@ -252,6 +259,195 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
             )
         }
         DirectDebugLogSection(state)
+    }
+}
+
+@Composable
+private fun DirectLiveStatsSection(
+    state: SettingsUiState,
+    onStart: (Boolean) -> Unit,
+    onStop: () -> Unit,
+    onHealthWriteChange: (Boolean) -> Unit,
+    onDismissLowBatteryWarning: () -> Unit,
+) {
+    if (state.directConnectedDeviceId == null) return
+    HorizontalDivider(
+        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectLiveTitle),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectLiveDetail),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (state.directLiveActive) {
+            OutlinedButton(onClick = onStop, enabled = true) {
+                Text(L10n.string(L10n.settingsDirectLiveStop))
+            }
+        } else {
+            OutlinedButton(
+                onClick = { onStart(false) },
+                enabled = !state.directBusy,
+            ) {
+                if (state.directBusy) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(L10n.string(L10n.settingsDirectLiveStart))
+            }
+        }
+        Text(
+            L10n.stringFmt(
+                L10n.settingsDirectLiveSamples,
+                state.directLiveSampleCount,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    state.directLiveStatus?.let { status ->
+        Text(
+            status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveHeartRateBpm?.let { bpm ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveHeartRate, bpm),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveTimestamp?.let { timestamp ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveUpdated, timestamp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveStepsToday?.let { steps ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveSteps, steps),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveCaloriesToday?.let { calories ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveCalories, calories),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveStandingHours?.let { hours ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveStandingHours, hours),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    if (state.directLiveWorkoutStatsReceived) {
+        Text(
+            L10n.string(L10n.settingsDirectLiveWorkoutStats),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+        state.directLiveWorkoutSteps?.let { steps ->
+            Text(
+                L10n.stringFmt(L10n.settingsDirectLiveWorkoutSteps, steps),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            )
+        }
+        state.directLiveWorkoutCalories?.let { calories ->
+            Text(
+                L10n.stringFmt(L10n.settingsDirectLiveWorkoutCalories, calories),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            )
+        }
+        state.directLiveWorkoutDistance?.let { distance ->
+            Text(
+                L10n.stringFmt(L10n.settingsDirectLiveWorkoutDistance, distance),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            )
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                L10n.string(L10n.settingsDirectLiveHealthWrite),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                L10n.string(L10n.settingsDirectLiveHealthWriteDetail),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = state.directLiveHeartRateToHealth,
+            onCheckedChange = onHealthWriteChange,
+            enabled = !state.directLiveActive && !state.directBusy,
+        )
+    }
+    state.directLiveHealthWriteStatus?.let { status ->
+        Text(
+            status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    if (state.directLiveLowBatteryWarning) {
+        AlertDialog(
+            onDismissRequest = onDismissLowBatteryWarning,
+            title = { Text(L10n.string(L10n.settingsDirectLiveLowBatteryTitle)) },
+            text = {
+                Text(
+                    L10n.stringFmt(
+                        L10n.settingsDirectLiveLowBattery,
+                        state.directBatteryLevel ?: 0,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onStart(true) }) {
+                    Text(L10n.string(L10n.settingsDirectLiveStartAnyway))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissLowBatteryWarning) {
+                    Text(L10n.string(L10n.commonCancel))
+                }
+            },
+        )
     }
 }
 

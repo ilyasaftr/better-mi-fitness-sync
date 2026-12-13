@@ -280,4 +280,36 @@
     <string name="settings_direct_auto_sync_paused">Off. Mi Cloud auto-sync is unchanged.</string>
     <string name="settings_direct_auto_sync_running">Direct background sync is running.</string>
     <string name="settings_direct_auto_sync_last_result">Last result: %1$s</string>
+    <!-- English fallback for live direct-BLE strings. -->
+    <string name="settings_direct_live_title">Live stats</string>
+    <string name="settings_direct_live_detail">Authenticated live session, limited to 2 minutes. Shows current heart rate and daily totals; active-band workout stats appear when available. Streaming uses extra battery.</string>
+    <string name="settings_direct_live_start">Start live stream</string>
+    <string name="settings_direct_live_stop">Stop live stream</string>
+    <string name="settings_direct_live_starting">Starting live stream…</string>
+    <string name="settings_direct_live_streaming">Live stream active</string>
+    <string name="settings_direct_live_reconnecting">Reconnecting live stream…</string>
+    <string name="settings_direct_live_stopping">Stopping live stream…</string>
+    <string name="settings_direct_live_complete">Live stream finished (%1$d samples).</string>
+    <string name="settings_direct_live_low_battery_title">Low band battery</string>
+    <string name="settings_direct_live_low_battery">Band battery is %1$d%%. Live streaming uses extra power. Start for up to 2 minutes anyway?</string>
+    <string name="settings_direct_live_start_anyway">Start anyway</string>
+    <string name="settings_direct_live_samples">Samples: %1$d</string>
+    <string name="settings_direct_live_heart_rate">Current heart rate: %1$d bpm</string>
+    <string name="settings_direct_live_updated">Updated: %1$s</string>
+    <string name="settings_direct_live_steps">Steps today: %1$s</string>
+    <string name="settings_direct_live_calories">Calories today: %1$s kcal</string>
+    <string name="settings_direct_live_standing_hours">Standing hours today: %1$s</string>
+    <string name="settings_direct_live_workout_stats">Live workout stats (only while a band workout is active)</string>
+    <string name="settings_direct_live_workout_steps">Workout steps: %1$s</string>
+    <string name="settings_direct_live_workout_calories">Workout calories: %1$s kcal</string>
+    <string name="settings_direct_live_workout_distance">Workout distance: %1$s m</string>
+    <string name="settings_direct_live_health_write">Write live heart rate to Health</string>
+    <string name="settings_direct_live_health_write_detail">Off by default. Writes at most one reading per minute at the minute start, using the same stable IDs as Mi Cloud HR. Repeated writes deduplicate; same-window samples replace rather than merge, so review Mi Cloud overlap before enabling.</string>
+    <string name="settings_direct_live_health_write_pending">Live HR will be batched to Health after the session.</string>
+    <string name="settings_direct_live_preview_only">Preview only. No live values are written to Health.</string>
+    <string name="settings_direct_live_health_written">Wrote %1$d live HR samples to Health.</string>
+    <string name="settings_direct_live_no_health_samples">No valid live heart-rate samples to write.</string>
+    <string name="settings_direct_live_health_write_failed">Could not write live heart rate to Health.</string>
+    <!-- English fallback for the stopped live-session status. -->
+    <string name="settings_direct_live_stopped">Live stream stopped.</string>
 </resources>

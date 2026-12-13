@@ -17,6 +17,37 @@ internal data class MiWearCommand(
     val batteryPercent: Int? = null,
     val activityFileIds: List<MiWearActivityFileId>? = null,
     val activityFileIdListMalformed: Boolean = false,
+    val realtimeStats: MiWearRealtimeStats? = null,
+    val workoutLiveStats: MiWearWorkoutLiveStats? = null,
+)
+
+internal data class MiWearRealtimeStats(
+    val stepsToday: Long?,
+    val caloriesToday: Long?,
+    val heartRateBpm: Int?,
+    val standingHours: Long?,
+) {
+    val hasValues: Boolean
+        get() = heartRateBpm != null || stepsToday != null || caloriesToday != null || standingHours != null
+}
+
+internal data class MiWearWorkoutLiveStats(
+    val heartRateBpm: Int?,
+    val calories: Long?,
+    val steps: Long?,
+    val distanceMeters: Long?,
+) {
+    val hasValues: Boolean
+        get() = heartRateBpm != null || calories != null || steps != null || distanceMeters != null
+}
+
+internal data class MiWearLiveSample(
+    val receivedAtEpochMillis: Long,
+    val heartRateBpm: Int?,
+    val stepsToday: Long?,
+    val caloriesToday: Long?,
+    val standingHoursToday: Long? = null,
+    val workoutStats: MiWearWorkoutLiveStats? = null,
 )
 
 internal object MiWearProto {
@@ -46,6 +77,12 @@ internal object MiWearProto {
     }
 
     fun batteryRequest(): ByteArray = command(SYSTEM_COMMAND_TYPE, BATTERY_SUBTYPE, null)
+
+    fun realtimeStatsRequest(start: Boolean): ByteArray = command(
+        HEALTH_COMMAND_TYPE,
+        if (start) REALTIME_STATS_START_SUBTYPE else REALTIME_STATS_STOP_SUBTYPE,
+        null,
+    )
 
     fun activityFileListTodayRequest(): ByteArray {
         val todayRequest = ProtoWriter().varintField(ACTIVITY_TODAY_REQUEST_FIELD, 0).toByteArray()
@@ -148,6 +185,39 @@ internal object MiWearProto {
             ?.takeIf { it in 0..100 }
         val healthBytes = fields.firstBytes(HEALTH_FIELD)
         val health = healthBytes?.let { ProtoReader(it).fields() }
+        val realtimeStatsBytes = if (type == HEALTH_COMMAND_TYPE && subtype == REALTIME_STATS_EVENT_SUBTYPE) {
+            health?.firstBytes(REALTIME_STATS_FIELD)
+        } else {
+            null
+        }
+        val realtimeStatsFields = realtimeStatsBytes?.let { ProtoReader(it).fields() }
+        val realtimeStats = realtimeStatsFields?.let { stats ->
+            MiWearRealtimeStats(
+                stepsToday = stats.firstVarint(REALTIME_STEPS_FIELD),
+                caloriesToday = stats.firstVarint(REALTIME_CALORIES_FIELD),
+                heartRateBpm = stats.firstVarint(REALTIME_HEART_RATE_FIELD)
+                    ?.toInt()
+                    ?.takeIf { it in MIN_REALTIME_HEART_RATE..MAX_REALTIME_HEART_RATE },
+                standingHours = stats.firstVarint(REALTIME_STANDING_HOURS_FIELD),
+            )
+        }
+        val workoutLiveStatsBytes =
+            if (type == HEALTH_COMMAND_TYPE && subtype == WORKOUT_LIVE_STATS_EVENT_SUBTYPE) {
+                health?.firstBytes(WORKOUT_LIVE_STATS_FIELD)
+            } else {
+                null
+            }
+        val workoutLiveStatsFields = workoutLiveStatsBytes?.let { ProtoReader(it).fields() }
+        val workoutLiveStats = workoutLiveStatsFields?.let { stats ->
+            MiWearWorkoutLiveStats(
+                heartRateBpm = stats.firstVarint(WORKOUT_HEART_RATE_FIELD)
+                    ?.toInt()
+                    ?.takeIf { it in MIN_REALTIME_HEART_RATE..MAX_REALTIME_HEART_RATE },
+                calories = stats.firstVarint(WORKOUT_CALORIES_FIELD),
+                steps = stats.firstVarint(WORKOUT_STEPS_FIELD),
+                distanceMeters = stats.firstVarint(WORKOUT_DISTANCE_FIELD),
+            )
+        }
         val encodedFileIdFields = if (type == HEALTH_COMMAND_TYPE &&
             subtype in ACTIVITY_LIST_SUBTYPES
         ) {
@@ -174,6 +244,8 @@ internal object MiWearProto {
             }
         }
         encodedFileIdFields?.forEach { it.fill(0) }
+        realtimeStatsBytes?.fill(0)
+        workoutLiveStatsBytes?.fill(0)
         healthBytes?.fill(0)
         return MiWearCommand(
             type = type,
@@ -182,6 +254,8 @@ internal object MiWearProto {
             batteryPercent = battery,
             activityFileIds = fileIds,
             activityFileIdListMalformed = malformedFileIds,
+            realtimeStats = realtimeStats,
+            workoutLiveStats = workoutLiveStats,
         )
     }
 
@@ -222,6 +296,22 @@ internal object MiWearProto {
     private const val AUTH_STEP3_FIELD = 32
     private const val BATTERY_LEVEL_FIELD = 1
     private const val HEALTH_COMMAND_TYPE = 8
+    private const val REALTIME_STATS_START_SUBTYPE = 45
+    private const val REALTIME_STATS_STOP_SUBTYPE = 46
+    private const val REALTIME_STATS_EVENT_SUBTYPE = 47
+    private const val REALTIME_STATS_FIELD = 39
+    private const val REALTIME_STEPS_FIELD = 1
+    private const val REALTIME_CALORIES_FIELD = 2
+    private const val REALTIME_HEART_RATE_FIELD = 4
+    private const val REALTIME_STANDING_HOURS_FIELD = 6
+    private const val WORKOUT_LIVE_STATS_EVENT_SUBTYPE = 50
+    private const val WORKOUT_LIVE_STATS_FIELD = 42
+    private const val WORKOUT_HEART_RATE_FIELD = 1
+    private const val WORKOUT_CALORIES_FIELD = 2
+    private const val WORKOUT_STEPS_FIELD = 3
+    private const val WORKOUT_DISTANCE_FIELD = 4
+    private const val MIN_REALTIME_HEART_RATE = 11
+    private const val MAX_REALTIME_HEART_RATE = 250
     private const val ACTIVITY_LIST_TODAY_SUBTYPE = 1
     private const val ACTIVITY_LIST_PAST_SUBTYPE = 2
     private const val ACTIVITY_FILE_REQUEST_SUBTYPE = 3

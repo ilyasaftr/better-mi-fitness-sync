@@ -126,6 +126,22 @@ object IosAppBridge : KoinComponent {
         vm.syncDirectActivityToHealth()
     }
 
+    fun startDirectLiveStats(vm: SettingsViewModel, allowLowBattery: Boolean) {
+        vm.startDirectLiveStats(allowLowBattery)
+    }
+
+    fun stopDirectLiveStats(vm: SettingsViewModel) {
+        vm.stopDirectLiveStats()
+    }
+
+    fun setDirectLiveHeartRateToHealth(vm: SettingsViewModel, enabled: Boolean) {
+        vm.setDirectLiveHeartRateToHealth(enabled)
+    }
+
+    fun dismissDirectLiveBatteryWarning(vm: SettingsViewModel) {
+        vm.dismissDirectLiveBatteryWarning()
+    }
+
     fun directDebugLogFileContents(vm: SettingsViewModel): String {
         val state = vm.uiState.value
         return directBleDebugLogFileContents(

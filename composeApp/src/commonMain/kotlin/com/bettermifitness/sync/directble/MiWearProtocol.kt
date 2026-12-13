@@ -1,13 +1,16 @@
 package com.bettermifitness.sync.directble
 
 import dev.whyoleg.cryptography.random.CryptographyRandom
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 internal data class MiWearFrame(
@@ -235,6 +238,10 @@ internal class DirectBleTransportException(
     cause: Throwable,
 ) : DirectBleException(DirectBleFailureKind.CONNECTION, diagnostics, cause)
 
+internal class DirectBleLowBatteryException(
+    val batteryPercent: Int,
+) : DirectBleException(DirectBleFailureKind.CONNECTION)
+
 internal class DirectBleActivityProtocolException(
     val code: String,
 ) : DirectBleException(DirectBleFailureKind.CONNECTION)
@@ -255,6 +262,9 @@ internal enum class DirectBleProgress {
     AUTHENTICATING,
     READING_BATTERY,
     FETCHING_ACTIVITY,
+    STARTING_LIVE_STREAM,
+    STREAMING_LIVE_DATA,
+    RECONNECTING_LIVE_STREAM,
 }
 
 internal interface DirectBleTransport {
@@ -263,6 +273,7 @@ internal interface DirectBleTransport {
     fun updateDiagnosticStep(step: String) = Unit
     fun updateDiagnosticAuthResponse(type: Int?, subtype: Int?) = Unit
     fun setDiagnosticLogSink(sink: (String) -> Unit) = Unit
+    fun setRealtimeStreaming(enabled: Boolean) = Unit
     suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit)
     suspend fun write(value: ByteArray)
     suspend fun receiveNotification(): ByteArray
@@ -321,6 +332,7 @@ internal expect fun platformMiWearClockInfo(instant: Instant): MiWearClockInfo
 
 private class MiWearSessionRestartSignal : Exception()
 
+@Suppress("LargeClass") // One authenticated session owns keys, sequence/ACK state, and command routing.
 internal class MiWearV2Connection(
     private val transport: DirectBleTransport,
     private val profile: MiWearDeviceProfile,
@@ -334,6 +346,7 @@ internal class MiWearV2Connection(
     private val unacknowledgedFrames = linkedMapOf<Int, ByteArray>()
     private var sessionKeys: MiWearSessionKeys? = null
     private var authenticated = false
+    private var realtimeStreamActive = false
 
     suspend fun authenticate(authKey: ByteArray): MiWearSessionKeys {
         transport.connect(currentTarget ?: error("Missing BLE target"), onProgress)
@@ -567,6 +580,36 @@ internal class MiWearV2Connection(
         nextCommand(timeoutMillis = BATTERY_TIMEOUT_MS) { command ->
             command.type == SYSTEM_COMMAND_TYPE && command.subtype == BATTERY_SUBTYPE
         }?.batteryPercent
+
+    suspend fun streamRealtimeStats(
+        keys: MiWearSessionKeys,
+        durationMillis: Long,
+        onSample: (MiWearLiveSample) -> Unit,
+    ): Int = MiWearRealtimeStatsStream(
+        setRealtimeActive = { active ->
+            realtimeStreamActive = active
+            transport.setRealtimeStreaming(active)
+        },
+        transport = transport,
+        onProgress = onProgress,
+        onLog = onLog,
+        sendEncryptedCommand = ::sendEncryptedCommand,
+        receiveLiveCommand = { timeout ->
+            nextCommand(timeout) { received ->
+                received.type == HEALTH_COMMAND_TYPE &&
+                    received.subtype in setOf(
+                        REALTIME_STATS_EVENT_SUBTYPE,
+                        WORKOUT_LIVE_STATS_EVENT_SUBTYPE,
+                    )
+            }
+        },
+        awaitTransportAck = { sequence, timeout ->
+            nextFrame(timeout) { frame ->
+                frame.type == MiWearFrameCodec.TYPE_ACK && frame.sequence == sequence
+            } != null
+        },
+        currentTimeMillis = ::currentTimeMillis,
+    ).run(keys, durationMillis, onSample)
 
     suspend fun fetchActivityPreview(
         authKey: ByteArray,
@@ -844,10 +887,17 @@ internal class MiWearV2Connection(
                 if (plain !== payload) plain.fill(0)
                 payload.fill(0)
             } ?: continue
-            onLog(
-                "rx command type=${command.type}/${command.subtype} channel=$channel opcode=$opcode " +
-                    "bytes=${plain.size} sequence=${frame.sequence} crc16=ok",
-            )
+            if (!realtimeStreamActive || command.type != HEALTH_COMMAND_TYPE ||
+                command.subtype !in setOf(
+                    REALTIME_STATS_EVENT_SUBTYPE,
+                    WORKOUT_LIVE_STATS_EVENT_SUBTYPE,
+                )
+            ) {
+                onLog(
+                    "rx command type=${command.type}/${command.subtype} channel=$channel opcode=$opcode " +
+                        "bytes=${plain.size} sequence=${frame.sequence} crc16=ok",
+                )
+            }
             if (command.type == AUTH_COMMAND_TYPE) {
                 transport.updateDiagnosticAuthResponse(command.type, command.subtype)
             }
@@ -878,17 +928,19 @@ internal class MiWearV2Connection(
             decoded.forEach { frame ->
                 when (frame.type) {
                     MiWearFrameCodec.TYPE_DATA -> {
-                        onLog(
-                            "rx frame type=${frame.type} sequence=${frame.sequence} " +
-                                "bodyBytes=${frame.body.size} crc16=ok",
-                        )
+                        if (!realtimeStreamActive) {
+                            onLog(
+                                "rx frame type=${frame.type} sequence=${frame.sequence} " +
+                                    "bodyBytes=${frame.body.size} crc16=ok",
+                            )
+                        }
                         transport.write(MiWearFrameCodec.acknowledgement(frame.sequence))
-                        onLog("tx transport-ack sequence=${frame.sequence}")
+                        if (!realtimeStreamActive) onLog("tx transport-ack sequence=${frame.sequence}")
                     }
                     MiWearFrameCodec.TYPE_ACK -> acknowledgeFramesThrough(frame.sequence)
                     MiWearFrameCodec.TYPE_NACK -> resendFramesFrom(frame.sequence)
                 }
-                if (frame.type != MiWearFrameCodec.TYPE_DATA) {
+                if (!realtimeStreamActive && frame.type != MiWearFrameCodec.TYPE_DATA) {
                     onLog(
                         "rx frame type=${frame.type} sequence=${frame.sequence} " +
                             "bodyBytes=${frame.body.size} crc16=ok",
@@ -931,8 +983,91 @@ internal class MiWearV2Connection(
         const val MAX_SESSION_RESTARTS = 3
         const val CHANNEL_MASK = 0x0f
         const val HEALTH_COMMAND_TYPE = 8
+        const val REALTIME_STATS_EVENT_SUBTYPE = 47
+        const val WORKOUT_LIVE_STATS_EVENT_SUBTYPE = 50
         const val ACTIVITY_LIST_TODAY_SUBTYPE = 1
         const val ACTIVITY_LIST_PAST_SUBTYPE = 2
+    }
+}
+
+internal class MiWearRealtimeStatsStream(
+    private val setRealtimeActive: (Boolean) -> Unit,
+    private val transport: DirectBleTransport,
+    private val onProgress: (DirectBleProgress) -> Unit,
+    private val onLog: (String) -> Unit,
+    private val sendEncryptedCommand: suspend (MiWearSessionKeys, ByteArray) -> Int,
+    private val receiveLiveCommand: suspend (Long) -> MiWearCommand?,
+    private val awaitTransportAck: suspend (Int, Long) -> Boolean,
+    private val currentTimeMillis: () -> Long,
+) {
+    suspend fun run(
+        keys: MiWearSessionKeys,
+        durationMillis: Long,
+        onSample: (MiWearLiveSample) -> Unit,
+    ): Int {
+        val endAt = currentTimeMillis() + DirectLiveStreamPolicy.boundedDuration(durationMillis)
+        var sampleCount = 0
+        var workoutSampleCount = 0
+        var streamStarted = false
+        setRealtimeActive(true)
+        transport.updateDiagnosticStage(DirectBleProgress.STREAMING_LIVE_DATA)
+        onProgress(DirectBleProgress.STREAMING_LIVE_DATA)
+        try {
+            val startSequence =
+                sendEncryptedCommand(keys, MiWearProto.realtimeStatsRequest(start = true))
+            streamStarted = true
+            onLog("live stream start sent sequence=$startSequence")
+            onLog(
+                "live stream started max_duration_sec=" +
+                    "${DirectLiveStreamPolicy.MAX_DURATION_MILLIS / 1_000}",
+            )
+            while (currentTimeMillis() < endAt) {
+                val remaining = (endAt - currentTimeMillis()).coerceAtLeast(1L)
+                val command = receiveLiveCommand(minOf(LIVE_SAMPLE_TIMEOUT_MS, remaining))
+                    ?: throw DirectBleTimeoutException()
+                val stats = command.realtimeStats
+                val workoutStats = command.workoutLiveStats
+                if (stats?.hasValues != true && workoutStats?.hasValues != true) continue
+                if (workoutStats != null) workoutSampleCount++
+                onSample(
+                    MiWearLiveSample(
+                        receivedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
+                        heartRateBpm = workoutStats?.heartRateBpm ?: stats?.heartRateBpm,
+                        stepsToday = stats?.stepsToday,
+                        caloriesToday = stats?.caloriesToday,
+                        standingHoursToday = stats?.standingHours,
+                        workoutStats = workoutStats,
+                    ),
+                )
+                sampleCount++
+            }
+            return sampleCount
+        } finally {
+            if (streamStarted) {
+                withContext(NonCancellable) {
+                    try {
+                        val stopSequence = sendEncryptedCommand(
+                            keys,
+                            MiWearProto.realtimeStatsRequest(start = false),
+                        )
+                        val acknowledged = awaitTransportAck(
+                            stopSequence,
+                            STREAM_STOP_ACK_TIMEOUT_MS,
+                        )
+                        onLog("live stream stop sent transport-ack=${if (acknowledged) "received" else "missing"}")
+                    } catch (_: Exception) {
+                        onLog("live stream stop failed code=transport")
+                    }
+                }
+            }
+            setRealtimeActive(false)
+            onLog("live stream summary samples=$sampleCount workout-stats=$workoutSampleCount")
+        }
+    }
+
+    private companion object {
+        const val LIVE_SAMPLE_TIMEOUT_MS = 12_000L
+        const val STREAM_STOP_ACK_TIMEOUT_MS = 500L
     }
 }
 
@@ -978,6 +1113,78 @@ internal class DirectBleConnector(
             DirectBleActivityFetchResult(battery, activity)
         }
 
+    suspend fun connectAndStreamRealtimeStats(
+        target: DirectBleTarget,
+        authKey: ByteArray,
+        onProgress: (DirectBleProgress) -> Unit,
+        onBattery: (Int) -> Unit,
+        onSample: (MiWearLiveSample) -> Unit,
+        onLog: (String) -> Unit = {},
+        allowLowBattery: Boolean = false,
+        durationMillis: Long = DIRECT_LIVE_STREAM_MAX_DURATION_MS,
+    ): Int {
+        val retainedKey = authKey.copyOf()
+        val endAt = currentTimeMillis() + DirectLiveStreamPolicy.boundedDuration(durationMillis)
+        var reconnects = 0
+        var totalSamples = 0
+        return try {
+            operationMutex.withLock {
+                while (true) {
+                    val attemptKey = retainedKey.copyOf()
+                    try {
+                        runAuthenticatedConnection(
+                            target = target,
+                            authKey = attemptKey,
+                            onProgress = onProgress,
+                            onLog = onLog,
+                            keepConnectionAlive = false,
+                        ) { connection, keys ->
+                            val battery = connection.readBattery(keys, attemptKey)
+                            onBattery(battery)
+                            if (DirectLiveStreamPolicy.requiresBatteryConfirmation(battery) &&
+                                !allowLowBattery
+                            ) {
+                                throw DirectBleLowBatteryException(battery)
+                            }
+                            val remaining = endAt - currentTimeMillis()
+                            if (remaining < DirectLiveStreamPolicy.MIN_DURATION_MILLIS) {
+                                0
+                            } else {
+                                connection.streamRealtimeStats(keys, remaining) { sample ->
+                                    totalSamples++
+                                    onSample(sample)
+                                }
+                            }
+                        }
+                        onLog("live session complete samples=$totalSamples reconnects=$reconnects")
+                        return@withLock totalSamples
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: DirectBleLowBatteryException) {
+                        throw error
+                    } catch (error: DirectBleException) {
+                        if (!DirectAutoSyncPolicy.shouldRetryAfterDisconnect(error, reconnects) ||
+                            currentTimeMillis() >= endAt
+                        ) {
+                            throw error
+                        }
+                        reconnects++
+                        onLog("live reconnect attempt=$reconnects")
+                        onProgress(DirectBleProgress.RECONNECTING_LIVE_STREAM)
+                        delay(LIVE_RECONNECT_DELAY_MS)
+                    } finally {
+                        attemptKey.fill(0)
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                0
+            }
+        } finally {
+            retainedKey.fill(0)
+            authKey.fill(0)
+        }
+    }
+
     suspend fun acknowledgeActivityFiles(
         target: DirectBleTarget,
         authKey: ByteArray,
@@ -1008,6 +1215,24 @@ internal class DirectBleConnector(
         keepConnectionAlive: Boolean,
         action: suspend (MiWearV2Connection, MiWearSessionKeys) -> T,
     ): T = operationMutex.withLock {
+        runAuthenticatedConnection(
+            target = target,
+            authKey = authKey,
+            onProgress = onProgress,
+            onLog = onLog,
+            keepConnectionAlive = keepConnectionAlive,
+            action = action,
+        )
+    }
+
+    private suspend fun <T> runAuthenticatedConnection(
+        target: DirectBleTarget,
+        authKey: ByteArray,
+        onProgress: (DirectBleProgress) -> Unit,
+        onLog: (String) -> Unit,
+        keepConnectionAlive: Boolean,
+        action: suspend (MiWearV2Connection, MiWearSessionKeys) -> T,
+    ): T {
         var transport: DirectBleTransport? = null
         var connection: MiWearV2Connection? = null
         var keys: MiWearSessionKeys? = null
@@ -1050,6 +1275,12 @@ internal class DirectBleConnector(
             }
         }
     }
+
+    private fun currentTimeMillis(): Long = Clock.System.now().toEpochMilliseconds()
+
+    private companion object {
+        const val LIVE_RECONNECT_DELAY_MS = 750L
+    }
 }
 
 internal data class DirectBleActivityFetchResult(
@@ -1059,3 +1290,4 @@ internal data class DirectBleActivityFetchResult(
 
 private const val MIN_MATCHING_NAME_LENGTH = 7
 private const val MAC_SUFFIX_LENGTH = 4
+internal const val DIRECT_LIVE_STREAM_MAX_DURATION_MS = DirectLiveStreamPolicy.MAX_DURATION_MILLIS

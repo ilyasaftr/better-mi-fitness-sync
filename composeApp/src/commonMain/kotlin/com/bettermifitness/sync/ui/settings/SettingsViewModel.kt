@@ -18,9 +18,12 @@ import com.bettermifitness.sync.directble.DirectBleAuthenticationException
 import com.bettermifitness.sync.directble.DirectBleConnector
 import com.bettermifitness.sync.directble.DirectBleDeviceNotFoundException
 import com.bettermifitness.sync.directble.DirectBleException
+import com.bettermifitness.sync.directble.DirectBleLowBatteryException
 import com.bettermifitness.sync.directble.DirectBleProgress
 import com.bettermifitness.sync.directble.DirectBleTarget
 import com.bettermifitness.sync.directble.DirectBleTimeoutException
+import com.bettermifitness.sync.directble.DirectLiveHeartRatePolicy
+import com.bettermifitness.sync.directble.MiWearLiveSample
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
@@ -31,6 +34,7 @@ import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.util.RelativeTime
 import com.mifitness.miclient.api.MiPairedDevice
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +43,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 data class SettingsUiState(
     /**
@@ -93,6 +101,21 @@ data class SettingsUiState(
     val directAutoSyncRunning: Boolean = false,
     val directAutoSyncProgress: String? = null,
     val directAutoSyncNextState: String = "",
+    val directLiveHeartRateToHealth: Boolean = false,
+    val directLiveActive: Boolean = false,
+    val directLiveStatus: String? = null,
+    val directLiveHeartRateBpm: Int? = null,
+    val directLiveTimestamp: String? = null,
+    val directLiveStepsToday: String? = null,
+    val directLiveCaloriesToday: String? = null,
+    val directLiveStandingHours: String? = null,
+    val directLiveWorkoutSteps: String? = null,
+    val directLiveWorkoutCalories: String? = null,
+    val directLiveWorkoutDistance: String? = null,
+    val directLiveWorkoutStatsReceived: Boolean = false,
+    val directLiveSampleCount: Int = 0,
+    val directLiveLowBatteryWarning: Boolean = false,
+    val directLiveHealthWriteStatus: String? = null,
 )
 
 data class DirectDeviceSummary(
@@ -130,6 +153,8 @@ class SettingsViewModel internal constructor(
     private var directTargets: Map<String, DirectBleTarget> = emptyMap()
     private var directActivityPreview: MiWearActivityPreview? = null
     private var directConnectJob: Job? = null
+    private var directLiveJob: Job? = null
+    private var directLiveStopRequested = false
 
     private val localState = MutableStateFlow(
         LocalSettingsState(
@@ -221,6 +246,20 @@ class SettingsViewModel internal constructor(
             directDebugLog = local.directDebugLog,
             directHealthSyncStatus = local.directHealthSyncStatus,
             directHealthSyncSummary = local.directHealthSyncSummary,
+            directLiveActive = local.directLiveActive,
+            directLiveStatus = local.directLiveStatus,
+            directLiveHeartRateBpm = local.directLiveHeartRateBpm,
+            directLiveTimestamp = local.directLiveTimestamp,
+            directLiveStepsToday = local.directLiveStepsToday,
+            directLiveCaloriesToday = local.directLiveCaloriesToday,
+            directLiveStandingHours = local.directLiveStandingHours,
+            directLiveWorkoutSteps = local.directLiveWorkoutSteps,
+            directLiveWorkoutCalories = local.directLiveWorkoutCalories,
+            directLiveWorkoutDistance = local.directLiveWorkoutDistance,
+            directLiveWorkoutStatsReceived = local.directLiveWorkoutStatsReceived,
+            directLiveSampleCount = local.directLiveSampleCount,
+            directLiveLowBatteryWarning = local.directLiveLowBatteryWarning,
+            directLiveHealthWriteStatus = local.directLiveHealthWriteStatus,
         )
     }
 
@@ -239,6 +278,7 @@ class SettingsViewModel internal constructor(
             directLastSyncSummary = direct.lastSyncSummary,
             directAutoSyncRunning = direct.running,
             directAutoSyncProgress = direct.progress,
+            directLiveHeartRateToHealth = direct.writeLiveHeartRateToHealth,
             directAutoSyncNextState = DirectAutoSyncPlatform.nextStateLabel(
                 direct.enabled,
                 direct.selectedDeviceId != null,
@@ -358,6 +398,226 @@ class SettingsViewModel internal constructor(
     fun fetchDirectActivityData(deviceId: String) {
         runDirectBleAction(deviceId, fetchActivity = true)
     }
+
+    fun setDirectLiveHeartRateToHealth(enabled: Boolean) {
+        if (localState.value.directLiveActive) return
+        viewModelScope.launch {
+            syncPreferences.setDirectLiveHeartRateHealthWrite(enabled)
+            appendDirectDebugLog("live health write enabled=$enabled")
+        }
+    }
+
+    fun startDirectLiveStats(allowLowBattery: Boolean = false) {
+        if (localState.value.directBusy || directLiveJob?.isActive == true) return
+        val directSettings = syncPreferences.directAutoSyncSettings.value
+        val deviceId = localState.value.directConnectedDeviceId ?: directSettings.selectedDeviceId ?: return
+        val target = directTargets[deviceId] ?: run {
+            localState.update { it.copy(directError = L10n.text(L10n.settingsDirectLoadFailed)) }
+            return
+        }
+        val accountId = session.activeUserIdOrNull ?: return
+        val healthWriteRequested = directSettings.writeLiveHeartRateToHealth
+        val liveSamples = mutableListOf<MiWearLiveSample>()
+        localState.update {
+            it.copy(
+                directBusy = true,
+                directLiveActive = true,
+                directLiveStatus = L10n.text(L10n.settingsDirectLiveStarting),
+                directLiveHeartRateBpm = null,
+                directLiveTimestamp = null,
+                directLiveStepsToday = null,
+                directLiveCaloriesToday = null,
+                directLiveStandingHours = null,
+                directLiveWorkoutSteps = null,
+                directLiveWorkoutCalories = null,
+                directLiveWorkoutDistance = null,
+                directLiveWorkoutStatsReceived = false,
+                directLiveSampleCount = 0,
+                directLiveLowBatteryWarning = false,
+                directLiveHealthWriteStatus = if (healthWriteRequested) {
+                    L10n.text(L10n.settingsDirectLiveHealthWritePending)
+                } else {
+                    L10n.text(L10n.settingsDirectLivePreviewOnly)
+                },
+                directError = null,
+            )
+        }
+        directLiveStopRequested = false
+        appendDirectDebugLog(
+            "live stream requested max-duration-sec=${DIRECT_LIVE_STREAM_MAX_DURATION_MS / 1_000} " +
+                "health-write=$healthWriteRequested",
+        )
+        directLiveJob = viewModelScope.launch {
+            var authKey: ByteArray? = null
+            var healthWriteAllowed = false
+            var finalStatus: String? = null
+            var showLowBatteryWarning = false
+            try {
+                if (session.activeUserIdOrNull != accountId) return@launch
+                if (healthWriteRequested) {
+                    var readiness = healthAvailability.readiness()
+                    healthState.value = readiness
+                    if (!readiness.isReady) {
+                        healthPermissions.requestPermissions()
+                        readiness = healthAvailability.readiness()
+                        healthState.value = readiness
+                    }
+                    healthWriteAllowed = readiness.isReady
+                    if (!healthWriteAllowed) {
+                        localState.update {
+                            it.copy(directLiveHealthWriteStatus = readiness.statusDetail)
+                        }
+                        appendDirectDebugLog("live health write skipped code=permissions_incomplete")
+                    }
+                }
+                val key = directAuthKeys.get(accountId, deviceId)
+                    ?: error("Missing saved wearable key")
+                authKey = key
+                val count = directBleConnector.connectAndStreamRealtimeStats(
+                    target = target,
+                    authKey = key,
+                    onProgress = { progress ->
+                        val status = progress.localizedStatus()
+                        localState.update { it.copy(directStatusText = status, directLiveStatus = status) }
+                    },
+                    onBattery = { level ->
+                        localState.update { it.copy(directBatteryLevel = level) }
+                    },
+                    onSample = { sample ->
+                        if (healthWriteAllowed) liveSamples += sample
+                        localState.update { current ->
+                            current.copy(
+                                directLiveHeartRateBpm = sample.heartRateBpm ?: current.directLiveHeartRateBpm,
+                                directLiveTimestamp = formatDirectLiveTimestamp(sample.receivedAtEpochMillis),
+                                directLiveStepsToday = sample.stepsToday?.toString() ?: current.directLiveStepsToday,
+                                directLiveCaloriesToday =
+                                    sample.caloriesToday?.toString() ?: current.directLiveCaloriesToday,
+                                directLiveStandingHours =
+                                    sample.standingHoursToday?.toString() ?: current.directLiveStandingHours,
+                                directLiveWorkoutSteps =
+                                    sample.workoutStats?.steps?.toString() ?: current.directLiveWorkoutSteps,
+                                directLiveWorkoutCalories =
+                                    sample.workoutStats?.calories?.toString() ?: current.directLiveWorkoutCalories,
+                                directLiveWorkoutDistance =
+                                    sample.workoutStats?.distanceMeters?.toString()
+                                        ?: current.directLiveWorkoutDistance,
+                                directLiveWorkoutStatsReceived =
+                                    current.directLiveWorkoutStatsReceived || sample.workoutStats != null,
+                                directLiveSampleCount = current.directLiveSampleCount + 1,
+                            )
+                        }
+                    },
+                    onLog = ::appendDirectDebugLog,
+                    allowLowBattery = allowLowBattery,
+                )
+                finalStatus = L10n.textFmt(L10n.settingsDirectLiveComplete, count)
+                appendDirectDebugLog("live stream complete samples=$count")
+            } catch (error: CancellationException) {
+                finalStatus = if (directLiveStopRequested) {
+                    L10n.text(L10n.settingsDirectLiveStopped)
+                } else {
+                    null
+                }
+                if (directLiveStopRequested) appendDirectDebugLog("live stream stopped by user")
+                throw error
+            } catch (error: DirectBleLowBatteryException) {
+                finalStatus = L10n.textFmt(
+                    L10n.settingsDirectLiveLowBattery,
+                    error.batteryPercent,
+                )
+                appendDirectDebugLog("live stream blocked code=low_battery")
+                showLowBatteryWarning = true
+            } catch (error: Exception) {
+                finalStatus = directErrorText(error)
+                appendDirectDebugLog(safeDirectErrorLine(error))
+            } finally {
+                authKey?.fill(0)
+                if (healthWriteAllowed && liveSamples.isNotEmpty() &&
+                    session.activeUserIdOrNull == accountId
+                ) {
+                    withContext(NonCancellable) {
+                        writeDirectLiveHeartRateSamples(liveSamples)
+                    }
+                } else if (healthWriteAllowed) {
+                    localState.update {
+                        it.copy(directLiveHealthWriteStatus = L10n.text(L10n.settingsDirectLiveNoHealthSamples))
+                    }
+                    appendDirectDebugLog("live health write samples=0 code=no_heart_rate_events")
+                }
+                directLiveJob = null
+                directLiveStopRequested = false
+                localState.update {
+                    it.copy(
+                        directBusy = false,
+                        directLiveActive = false,
+                        directLiveStatus = finalStatus ?: it.directLiveStatus,
+                        directLiveLowBatteryWarning = showLowBatteryWarning,
+                        directStatusText = if (it.directConnectedDeviceId != null) {
+                            L10n.text(L10n.settingsDirectConnected)
+                        } else {
+                            L10n.text(L10n.settingsDirectIdle)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun stopDirectLiveStats() {
+        if (directLiveJob?.isActive != true) return
+        directLiveStopRequested = true
+        localState.update { it.copy(directLiveStatus = L10n.text(L10n.settingsDirectLiveStopping)) }
+        directLiveJob?.cancel()
+    }
+
+    fun dismissDirectLiveBatteryWarning() {
+        localState.update { it.copy(directLiveLowBatteryWarning = false) }
+    }
+
+    private suspend fun writeDirectLiveHeartRateSamples(samples: List<MiWearLiveSample>) {
+        val filtered = DirectLiveHeartRatePolicy.healthSamples(samples)
+        if (filtered.isEmpty()) {
+            localState.update {
+                it.copy(directLiveHealthWriteStatus = L10n.text(L10n.settingsDirectLiveNoHealthSamples))
+            }
+            appendDirectDebugLog("live health write samples=0 code=no_plausible_samples")
+            return
+        }
+        try {
+            val readiness = healthAvailability.readiness()
+            healthState.value = readiness
+            if (!readiness.isReady) {
+                localState.update { it.copy(directLiveHealthWriteStatus = readiness.statusDetail) }
+                appendDirectDebugLog("live health write skipped code=health_not_ready")
+                return
+            }
+            healthWriter.writeHeartRate(filtered)
+            localState.update {
+                it.copy(
+                    directLiveHealthWriteStatus = L10n.textFmt(
+                        L10n.settingsDirectLiveHealthWritten,
+                        filtered.size,
+                    ),
+                )
+            }
+            appendDirectDebugLog(
+                "live health write completed samples=${filtered.size} " +
+                    "dedupe-minute-window-sec=${DirectLiveHeartRatePolicy.HEALTH_SAMPLE_WINDOW_SECONDS}",
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            localState.update {
+                it.copy(directLiveHealthWriteStatus = L10n.text(L10n.settingsDirectLiveHealthWriteFailed))
+            }
+            appendDirectDebugLog("live health write failed code=health_writer_failure")
+        }
+    }
+
+    private fun formatDirectLiveTimestamp(epochMillis: Long): String =
+        Instant.fromEpochMilliseconds(epochMillis)
+            .toLocalDateTime(TimeZone.currentSystemDefault())
+            .toString()
 
     fun syncDirectActivityToHealth() {
         if (localState.value.directBusy) return
@@ -790,8 +1050,11 @@ class SettingsViewModel internal constructor(
         directAutoSyncRunner.cancelActive()
         DirectAutoSyncPlatform.configure(false)
         viewModelScope.launch {
+            directLiveStopRequested = true
+            directLiveJob?.cancel()
             directConnectJob?.cancel()
             directConnectJob = null
+            directLiveJob = null
             syncPreferences.setDirectAutoSync(false)
             directActivityPreview = null
             session.clear()
@@ -809,6 +1072,20 @@ class SettingsViewModel internal constructor(
                     directDebugLog = emptyList(),
                     directHealthSyncStatus = null,
                     directHealthSyncSummary = null,
+                    directLiveActive = false,
+                    directLiveStatus = null,
+                    directLiveHeartRateBpm = null,
+                    directLiveTimestamp = null,
+                    directLiveStepsToday = null,
+                    directLiveCaloriesToday = null,
+                    directLiveStandingHours = null,
+                    directLiveWorkoutSteps = null,
+                    directLiveWorkoutCalories = null,
+                    directLiveWorkoutDistance = null,
+                    directLiveWorkoutStatsReceived = false,
+                    directLiveSampleCount = 0,
+                    directLiveLowBatteryWarning = false,
+                    directLiveHealthWriteStatus = null,
                 )
             }
             var committed = false
@@ -861,6 +1138,20 @@ class SettingsViewModel internal constructor(
         val directDebugLog: List<String> = emptyList(),
         val directHealthSyncStatus: String? = null,
         val directHealthSyncSummary: String? = null,
+        val directLiveActive: Boolean = false,
+        val directLiveStatus: String? = null,
+        val directLiveHeartRateBpm: Int? = null,
+        val directLiveTimestamp: String? = null,
+        val directLiveStepsToday: String? = null,
+        val directLiveCaloriesToday: String? = null,
+        val directLiveStandingHours: String? = null,
+        val directLiveWorkoutSteps: String? = null,
+        val directLiveWorkoutCalories: String? = null,
+        val directLiveWorkoutDistance: String? = null,
+        val directLiveWorkoutStatsReceived: Boolean = false,
+        val directLiveSampleCount: Int = 0,
+        val directLiveLowBatteryWarning: Boolean = false,
+        val directLiveHealthWriteStatus: String? = null,
     )
 
     private fun MiPairedDevice.toSummary() = DirectDeviceSummary(
@@ -884,8 +1175,12 @@ class SettingsViewModel internal constructor(
         DirectBleProgress.AUTHENTICATING -> L10n.text(L10n.settingsDirectAuthenticating)
         DirectBleProgress.READING_BATTERY -> L10n.text(L10n.settingsDirectReadingBattery)
         DirectBleProgress.FETCHING_ACTIVITY -> L10n.text(L10n.settingsDirectFetchingActivity)
+        DirectBleProgress.STARTING_LIVE_STREAM -> L10n.text(L10n.settingsDirectLiveStarting)
+        DirectBleProgress.STREAMING_LIVE_DATA -> L10n.text(L10n.settingsDirectLiveStreaming)
+        DirectBleProgress.RECONNECTING_LIVE_STREAM -> L10n.text(L10n.settingsDirectLiveReconnecting)
     }
 }
 
 private const val MAX_DIRECT_LOG_ENTRIES = 1_000
 private const val MAX_DIRECT_LOG_MESSAGE_CHARS = 600
+private const val DIRECT_LIVE_STREAM_MAX_DURATION_MS = 120_000L

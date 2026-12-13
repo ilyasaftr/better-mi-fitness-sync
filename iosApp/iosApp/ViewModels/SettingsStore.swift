@@ -52,6 +52,21 @@ final class SettingsStore: ObservableObject {
         var directAutoSyncRunning: Bool = false
         var directAutoSyncProgress: String?
         var directAutoSyncNextState: String = ""
+        var directLiveHeartRateToHealth: Bool = false
+        var directLiveActive: Bool = false
+        var directLiveStatus: String?
+        var directLiveHeartRateBpm: Int32?
+        var directLiveTimestamp: String?
+        var directLiveStepsToday: String?
+        var directLiveCaloriesToday: String?
+        var directLiveStandingHours: String?
+        var directLiveWorkoutSteps: String?
+        var directLiveWorkoutCalories: String?
+        var directLiveWorkoutDistance: String?
+        var directLiveWorkoutStatsReceived: Bool = false
+        var directLiveSampleCount: Int32 = 0
+        var directLiveLowBatteryWarning: Bool = false
+        var directLiveHealthWriteStatus: String?
     }
 
     let metricKeys: [String]
@@ -125,6 +140,21 @@ final class SettingsStore: ObservableObject {
         snap.directAutoSyncRunning = s.directAutoSyncRunning
         snap.directAutoSyncProgress = s.directAutoSyncProgress
         snap.directAutoSyncNextState = s.directAutoSyncNextState
+        snap.directLiveHeartRateToHealth = s.directLiveHeartRateToHealth
+        snap.directLiveActive = s.directLiveActive
+        snap.directLiveStatus = s.directLiveStatus
+        snap.directLiveHeartRateBpm = s.directLiveHeartRateBpm?.int32Value
+        snap.directLiveTimestamp = s.directLiveTimestamp
+        snap.directLiveStepsToday = s.directLiveStepsToday
+        snap.directLiveCaloriesToday = s.directLiveCaloriesToday
+        snap.directLiveStandingHours = s.directLiveStandingHours
+        snap.directLiveWorkoutSteps = s.directLiveWorkoutSteps
+        snap.directLiveWorkoutCalories = s.directLiveWorkoutCalories
+        snap.directLiveWorkoutDistance = s.directLiveWorkoutDistance
+        snap.directLiveWorkoutStatsReceived = s.directLiveWorkoutStatsReceived
+        snap.directLiveSampleCount = s.directLiveSampleCount
+        snap.directLiveLowBatteryWarning = s.directLiveLowBatteryWarning
+        snap.directLiveHealthWriteStatus = s.directLiveHealthWriteStatus
         state = snap
     }
 
@@ -148,6 +178,18 @@ final class SettingsStore: ObservableObject {
     }
     func syncDirectActivityToHealth() {
         IosAppBridge.shared.syncDirectActivityToHealth(vm: vm)
+    }
+    func startDirectLiveStats(allowLowBattery: Bool = false) {
+        IosAppBridge.shared.startDirectLiveStats(vm: vm, allowLowBattery: allowLowBattery)
+    }
+    func stopDirectLiveStats() {
+        IosAppBridge.shared.stopDirectLiveStats(vm: vm)
+    }
+    func setDirectLiveHeartRateToHealth(_ enabled: Bool) {
+        IosAppBridge.shared.setDirectLiveHeartRateToHealth(vm: vm, enabled: enabled)
+    }
+    func dismissDirectLiveBatteryWarning() {
+        IosAppBridge.shared.dismissDirectLiveBatteryWarning(vm: vm)
     }
     func setDirectAutoSync(_ enabled: Bool) {
         vm.setDirectAutoSync(enabled: enabled)
