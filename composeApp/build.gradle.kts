@@ -45,6 +45,7 @@ kotlin {
             binaryOption("bundleId", "com.bettermifitness.sync.ComposeApp")
             // Export moko APIs (StringDesc.localized(), etc.) to SwiftUI.
             export(libs.moko.resources)
+            linkerOpts("-lsqlite3")
         }
     }
 
