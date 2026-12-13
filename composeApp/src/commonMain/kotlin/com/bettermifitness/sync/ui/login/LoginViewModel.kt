@@ -360,8 +360,7 @@ class LoginViewModel(
             return
         }
         // Browser login is query-only: the pasted URL carries a trusted device id
-        // (d=) and nothing else usable. Keep this install's stored/platform ID
-        // authoritative, using the browser ID only when neither is available.
+        // (d=) and nothing else usable.
         val email = uiState.value.email.trim()
         val password = uiState.value.password
         pendingEmail = email
@@ -389,25 +388,15 @@ class LoginViewModel(
                 return@launch
             }
             try {
-                val effectiveDeviceId = tokenStore.credentials.restoreDeviceId(trustedDeviceId)
-                if (effectiveDeviceId != trustedDeviceId) {
-                    val freshLoginUrl = browserLoginUrl()
-                    uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            step = LoginStep.BrowserFallback,
-                            browserLoginUrl = freshLoginUrl,
-                            errorMessage = "That redirect is for a different device. " +
-                                "Open the sign-in link shown here, then paste its new redirect URL.",
-                        )
-                    }
-                    return@launch
-                }
+                // Xiaomi may replace the `d=` from our sign-in URL with the
+                // browser cookie ID. The completed redirect is the trust grant,
+                // so adopt it even over an existing ID before login can pause at OTP/captcha.
+                tokenStore.credentials.adoptBrowserTrustedDeviceId(trustedDeviceId)
                 when (
                     val result = miAuth.login(
                         email = email,
                         password = password,
-                        deviceId = effectiveDeviceId,
+                        deviceId = trustedDeviceId,
                     )
                 ) {
                     is LoginResult.Success -> persistAndSucceed(result.credentials)
@@ -609,10 +598,14 @@ class LoginViewModel(
         fun isPictureCaptchaForStep(type: String): Boolean =
             com.mifitness.miclient.auth.PassportAuthUtils.isPictureCaptchaType(type)
 
-        // Browser-trusted candidate from the pasted STS redirect URL (d=/deviceId).
-        // Stored and platform-stable identities take precedence over this value.
+        // Device ID carried by the pasted STS redirect; completed browser trust may replace
+        // an identity already stored for this install.
         fun extractDeviceId(url: String): String {
             val cleaned = url.trim().lines().firstOrNull { it.isNotBlank() }?.trim() ?: return ""
+            if (!cleaned.startsWith(STS_REDIRECT_URL, ignoreCase = true)) return ""
+            val nextCharacter = cleaned.getOrNull(STS_REDIRECT_URL.length)
+            if (nextCharacter != null && nextCharacter != '?' && nextCharacter != '#') return ""
+            val redirect = cleaned.substringBefore('#')
             // Xiaomi uses d= on STS; some pages also use deviceId=
             val patterns = listOf(
                 Regex("[?&]d=([^&]+)"),
@@ -620,10 +613,12 @@ class LoginViewModel(
                 Regex("[?&]device_id=([^&]+)"),
             )
             for (regex in patterns) {
-                val value = regex.find(cleaned)?.groupValues?.get(1)
+                val value = regex.find(redirect)?.groupValues?.get(1)
                 if (!value.isNullOrBlank()) return value
             }
             return ""
         }
+
+        private const val STS_REDIRECT_URL = "https://sts-hlth.io.mi.com/healthapp/sts"
     }
 }
