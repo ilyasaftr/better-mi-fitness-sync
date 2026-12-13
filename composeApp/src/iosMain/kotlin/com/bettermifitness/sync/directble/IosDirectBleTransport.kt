@@ -32,6 +32,29 @@ import platform.UIKit.UIDevice
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.NSObject
 
+@OptIn(ExperimentalForeignApi::class)
+private val FE95_SERVICE = CBUUID.UUIDWithString("FE95")
+
+@OptIn(ExperimentalForeignApi::class)
+private val V2_NOTIFY_CHARACTERISTIC = CBUUID.UUIDWithString("005E")
+
+@OptIn(ExperimentalForeignApi::class)
+private val V2_WRITE_CHARACTERISTIC = CBUUID.UUIDWithString("005F")
+
+@OptIn(ExperimentalForeignApi::class)
+private val BATTERY_SERVICE = CBUUID.UUIDWithString("180F")
+
+@OptIn(ExperimentalForeignApi::class)
+private val BATTERY_LEVEL_CHARACTERISTIC = CBUUID.UUIDWithString("2A19")
+
+private const val CONNECTION_TIMEOUT_MS = 20_000L
+private const val SCAN_TIMEOUT_MS = 20_000L
+private const val WRITE_TIMEOUT_MS = 5_000L
+private const val BATTERY_READ_TIMEOUT_MS = 3_000L
+private const val BATTERY_DISCOVERY_TIMEOUT_MS = 2_000L
+private const val MIN_WRITE_CHUNK_BYTES = 20
+private const val MAC_SUFFIX_LENGTH = 4
+
 internal actual fun createPlatformDirectBleTransport(): DirectBleTransport = IosDirectBleTransport()
 
 @OptIn(ExperimentalForeignApi::class)
@@ -271,18 +294,4 @@ private class IosDirectBleTransport : NSObject(),
         return if (count == 0) byteArrayOf() else bytes!!.reinterpret<ByteVar>().readBytes(count)
     }
 
-    private companion object {
-        val FE95_SERVICE = CBUUID.UUIDWithString("FE95")
-        val V2_NOTIFY_CHARACTERISTIC = CBUUID.UUIDWithString("005E")
-        val V2_WRITE_CHARACTERISTIC = CBUUID.UUIDWithString("005F")
-        val BATTERY_SERVICE = CBUUID.UUIDWithString("180F")
-        val BATTERY_LEVEL_CHARACTERISTIC = CBUUID.UUIDWithString("2A19")
-        const val CONNECTION_TIMEOUT_MS = 20_000L
-        const val SCAN_TIMEOUT_MS = 20_000L
-        const val WRITE_TIMEOUT_MS = 5_000L
-        const val BATTERY_READ_TIMEOUT_MS = 3_000L
-        const val BATTERY_DISCOVERY_TIMEOUT_MS = 2_000L
-        const val MIN_WRITE_CHUNK_BYTES = 20
-        const val MAC_SUFFIX_LENGTH = 4
-    }
 }
