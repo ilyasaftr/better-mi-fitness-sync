@@ -193,6 +193,8 @@ internal data class MiWearActivityFileRecords(
     val recordCount: Int,
     val minuteSamples: List<MiWearMinuteSample> = emptyList(),
     val dailySteps: MiWearTimedValue<Int>? = null,
+    val summaryFieldKeys: List<String> = emptyList(),
+    val recordWidthCounts: Map<Int, Int> = emptyMap(),
     val heartRates: List<MiWearTimedValue<Int>> = emptyList(),
     val spo2Values: List<MiWearTimedValue<Int>> = emptyList(),
     val stressValues: List<MiWearTimedValue<Int>> = emptyList(),
@@ -206,6 +208,8 @@ internal data class MiWearMinuteSample(
     val heartRate: Int?,
     val spo2: Int?,
     val stress: Int?,
+    val activityLevel: Int? = null,
+    val activityType: Int? = null,
 )
 
 internal data class MiWearActivityPreview(
@@ -220,6 +224,13 @@ internal data class MiWearActivityPreview(
     val latestSpo2: MiWearTimedValue<Int>?,
     val latestStress: MiWearTimedValue<Int>?,
     val latestSleep: MiWearSleepSummary?,
+    val nonzeroStepMinuteCount: Int,
+    val nonzeroStepMinuteSum: Int,
+    val minimumHeartRate: Int?,
+    val maximumHeartRate: Int?,
+    val activityLevelCounts: Map<Int, Int>,
+    val activityTypeCounts: Map<Int, Int>,
+    val summaryFieldKeys: List<String>,
     val warnings: List<String>,
 ) {
     fun displayLines(): List<String> = buildList {
@@ -290,7 +301,33 @@ internal data class MiWearActivityPreview(
         )
         warnings.forEach { add(L10n.textFmt(L10n.settingsDirectActivityWarning, it)) }
     }
+
+    fun diagnosticLines(): List<String> = buildList {
+        add(
+            "activity aggregate nonzero-step-minutes=$nonzeroStepMinuteCount " +
+                "step-sum=$nonzeroStepMinuteSum",
+        )
+        add(
+            "activity aggregate heart-rate min=${minimumHeartRate ?: "none"} " +
+                "max=${maximumHeartRate ?: "none"} latest-nonzero=${latestHeartRate.asDiagnosticValue()}",
+        )
+        add("activity aggregate spo2 latest-nonzero=${latestSpo2.asDiagnosticValue()}")
+        add("activity aggregate stress latest-nonzero=${latestStress.asDiagnosticValue()}")
+        val sleepStages = latestSleep?.let {
+            "deep=${it.deepMinutes} light=${it.lightMinutes} rem=${it.remMinutes} awake=${it.awakeMinutes}"
+        } ?: "none"
+        add("activity aggregate sleep-stage-minutes $sleepStages")
+        add("activity details activity-level-counts=${activityLevelCounts.asDiagnosticCounts()}")
+        add("activity details activity-type-counts=${activityTypeCounts.asDiagnosticCounts()}")
+        add("activity summary field-keys=${summaryFieldKeys.joinToString().ifBlank { "none" }}")
+    }
 }
+
+private fun MiWearTimedValue<Int>?.asDiagnosticValue(): String =
+    this?.let { "${it.value}@${formatActivityTimestamp(it.timestampSeconds)}" } ?: "none"
+
+private fun Map<Int, Int>.asDiagnosticCounts(): String =
+    entries.sortedBy { it.key }.joinToString { "${it.key}:${it.value}" }.ifBlank { "none" }
 
 internal object MiWearActivityFileSelection {
     private val previewKinds = setOf(
@@ -340,6 +377,13 @@ internal class MiWearActivityPreviewBuilder(
     private var latestSpo2: MiWearTimedValue<Int>? = null
     private var latestStress: MiWearTimedValue<Int>? = null
     private var latestSleep: MiWearSleepSummary? = null
+    private var nonzeroStepMinuteCount = 0
+    private var nonzeroStepMinuteSum = 0
+    private var minimumHeartRate: Int? = null
+    private var maximumHeartRate: Int? = null
+    private val activityLevelCounts = mutableMapOf<Int, Int>()
+    private val activityTypeCounts = mutableMapOf<Int, Int>()
+    private val summaryFieldKeys = sortedSetOf<String>()
     private val downloadedIds = mutableSetOf<MiWearActivityFileId>()
 
     fun hasFile(fileId: MiWearActivityFileId): Boolean = fileId in downloadedIds
@@ -357,6 +401,7 @@ internal class MiWearActivityPreviewBuilder(
                 latestSummarySteps = steps
             }
         }
+        summaryFieldKeys += records.summaryFieldKeys
         records.minuteSamples.forEach { sample ->
             sample.steps?.let { steps ->
                 val value = MiWearTimedValue(sample.timestampSeconds, steps)
@@ -365,9 +410,17 @@ internal class MiWearActivityPreviewBuilder(
                 ) {
                     latestMinuteSteps = value
                 }
+                if (steps > 0) {
+                    nonzeroStepMinuteCount++
+                    nonzeroStepMinuteSum += steps
+                }
             }
+            sample.activityLevel?.let { level -> activityLevelCounts[level] = (activityLevelCounts[level] ?: 0) + 1 }
+            sample.activityType?.let { type -> activityTypeCounts[type] = (activityTypeCounts[type] ?: 0) + 1 }
         }
         records.heartRates.forEach { record ->
+            minimumHeartRate = minimumHeartRate?.let { minOf(it, record.value) } ?: record.value
+            maximumHeartRate = maximumHeartRate?.let { maxOf(it, record.value) } ?: record.value
             if (latestHeartRate == null ||
                 record.timestampSeconds >= (latestHeartRate?.timestampSeconds ?: 0L)
             ) {
@@ -411,6 +464,13 @@ internal class MiWearActivityPreviewBuilder(
         latestSpo2 = latestSpo2,
         latestStress = latestStress,
         latestSleep = latestSleep,
+        nonzeroStepMinuteCount = nonzeroStepMinuteCount,
+        nonzeroStepMinuteSum = nonzeroStepMinuteSum,
+        minimumHeartRate = minimumHeartRate,
+        maximumHeartRate = maximumHeartRate,
+        activityLevelCounts = activityLevelCounts.toMap(),
+        activityTypeCounts = activityTypeCounts.toMap(),
+        summaryFieldKeys = summaryFieldKeys.toList(),
         warnings = warnings.map { (code, count) -> if (count == 1) code else "$code x$count" },
     )
 
@@ -480,20 +540,29 @@ internal object MiWearActivityFileCodec {
             5 -> 4
             else -> return MiWearActivityFileRecords(id, 0, warningCode = "unsupported_daily_summary_version")
         }
-        val valueOffset = FILE_ID_BYTES + 1 + headerSize
-        if (dataEnd - valueOffset < INT32_BYTES) {
+        val headerOffset = FILE_ID_BYTES + 1
+        val valueOffset = headerOffset + headerSize
+        if (dataEnd < valueOffset) {
             return MiWearActivityFileRecords(id, 0, warningCode = "daily_summary_truncated")
         }
-        val hasSteps = ((bytes[FILE_ID_BYTES + 1].toInt() and 0xff) and 0x80) != 0
-        val rawSteps = if (hasSteps) readInt32Le(bytes, valueOffset) else null
-        if (rawSteps != null && rawSteps !in 0..MAX_PLAUSIBLE_DAILY_STEPS) {
+        val summaryFieldCount = if (id.version == 5) DAILY_SUMMARY_V5_FIELDS else DAILY_SUMMARY_BASE_FIELDS
+        val summaryFieldKeys = (0 until summaryFieldCount)
+            .filter { isSummaryFieldPresent(bytes, headerOffset, headerSize, it) }
+            .map { DAILY_SUMMARY_FIELD_KEYS[it] }
+        val hasSteps = isSummaryFieldPresent(bytes, headerOffset, headerSize, SUMMARY_STEPS_FIELD)
+        if (hasSteps && dataEnd - valueOffset < INT32_BYTES) {
+            return MiWearActivityFileRecords(id, 0, warningCode = "daily_summary_truncated")
+        }
+        val rawSteps = if (hasSteps) readUInt32Le(bytes, valueOffset) else null
+        if (rawSteps != null && rawSteps !in 0..MAX_PLAUSIBLE_DAILY_STEPS.toLong()) {
             return MiWearActivityFileRecords(id, 0, warningCode = "daily_summary_steps_implausible")
         }
-        val steps = rawSteps?.coerceAtLeast(0)
+        val steps = rawSteps?.toInt()
         return MiWearActivityFileRecords(
             fileId = id,
-            recordCount = if (steps != null) 1 else 0,
+            recordCount = if (summaryFieldKeys.isNotEmpty()) 1 else 0,
             dailySteps = steps?.let { MiWearTimedValue(id.timestampSeconds, it) },
+            summaryFieldKeys = summaryFieldKeys,
             warningCode = if (steps == null) "daily_summary_steps_absent" else null,
         )
     }
@@ -520,6 +589,23 @@ internal object MiWearActivityFileCodec {
         }
         val cursor = ActivityCursor(bytes, valuesOffset, dataEnd)
         val samples = mutableListOf<MiWearMinuteSample>()
+        val recordWidthCounts = mutableMapOf<Int, Int>()
+        fun parsedRecords(warningCode: String? = null) = MiWearActivityFileRecords(
+            fileId = id,
+            recordCount = samples.size,
+            minuteSamples = samples.toList(),
+            recordWidthCounts = recordWidthCounts.toMap(),
+            heartRates = samples.mapNotNull { sample ->
+                sample.heartRate?.let { MiWearTimedValue(sample.timestampSeconds, it) }
+            },
+            spo2Values = samples.mapNotNull { sample ->
+                sample.spo2?.let { MiWearTimedValue(sample.timestampSeconds, it) }
+            },
+            stressValues = samples.mapNotNull { sample ->
+                sample.stress?.let { MiWearTimedValue(sample.timestampSeconds, it) }
+            },
+            warningCode = warningCode,
+        )
         try {
             while (cursor.remaining > 0 && samples.size < MAX_MINUTE_RECORDS) {
                 val start = cursor.position
@@ -539,7 +625,13 @@ internal object MiWearActivityFileCodec {
                 val steps = group0?.takeIf { it.isFieldValid(2) }?.extract(2, 14)
                 if (group0?.isFieldValid(1) == true) extraByte = group0.extract(1, 1) == 1
                 readGroup(8)
-                readGroup(8)
+                val activityGroup = readGroup(8)
+                val activityLevel = activityGroup
+                    ?.takeIf { it.isFieldValid(0) }
+                    ?.extract(0, 3)
+                val activityType = activityGroup
+                    ?.takeIf { it.isFieldValid(0) }
+                    ?.extract(3, 5)
                 readGroup(16)
                 val heartRate = readGroup(8)?.takeIf { it.isFieldValid(0) }?.extract(0, 8)
                 readGroup(8)
@@ -572,28 +664,19 @@ internal object MiWearActivityFileCodec {
                     heartRate = heartRate?.takeIf { it in MIN_HEART_RATE..MAX_HEART_RATE },
                     spo2 = spo2?.takeIf { it in MIN_SPO2..MAX_SPO2 },
                     stress = stress?.takeIf { it in MIN_STRESS..MAX_STRESS },
+                    activityLevel = activityLevel,
+                    activityType = activityType,
                 )
+                val recordWidth = cursor.position - start
+                recordWidthCounts[recordWidth] = (recordWidthCounts[recordWidth] ?: 0) + 1
             }
         } catch (failure: ActivityParseFailure) {
-            return MiWearActivityFileRecords(id, samples.size, warningCode = failure.code)
+            return parsedRecords(failure.code)
         }
         if (cursor.remaining > 0) {
-            return MiWearActivityFileRecords(id, samples.size, warningCode = "daily_details_record_limit")
+            return parsedRecords("daily_details_record_limit")
         }
-        return MiWearActivityFileRecords(
-            fileId = id,
-            recordCount = samples.size,
-            minuteSamples = samples,
-            heartRates = samples.mapNotNull { sample ->
-                sample.heartRate?.let { MiWearTimedValue(sample.timestampSeconds, it) }
-            },
-            spo2Values = samples.mapNotNull { sample ->
-                sample.spo2?.let { MiWearTimedValue(sample.timestampSeconds, it) }
-            },
-            stressValues = samples.mapNotNull { sample ->
-                sample.stress?.let { MiWearTimedValue(sample.timestampSeconds, it) }
-            },
-        )
+        return parsedRecords()
     }
 
     private fun parseSleepDetails(
@@ -911,6 +994,18 @@ internal object MiWearActivityFileCodec {
     private fun isPlausibleTimestamp(timestamp: Long): Boolean =
         timestamp in MIN_PLAUSIBLE_TIMESTAMP..MAX_PLAUSIBLE_TIMESTAMP
 
+    private fun isSummaryFieldPresent(
+        bytes: ByteArray,
+        headerOffset: Int,
+        headerSize: Int,
+        fieldIndex: Int,
+    ): Boolean {
+        val byteIndex = fieldIndex / BITS_PER_BYTE
+        if (byteIndex >= headerSize) return false
+        val bit = 7 - fieldIndex % BITS_PER_BYTE
+        return (bytes[headerOffset + byteIndex].toInt() and (1 shl bit)) != 0
+    }
+
     private data class PackedGroup(
         val value: Int,
         val width: Int,
@@ -972,6 +1067,9 @@ internal object MiWearActivityFileCodec {
     private const val INT32_BYTES = 4
     private const val UINT16_BYTES = 2
     private const val CRC32_BYTES = 4
+    private const val SUMMARY_STEPS_FIELD = 0
+    private const val DAILY_SUMMARY_BASE_FIELDS = 21
+    private const val DAILY_SUMMARY_V5_FIELDS = 32
     private const val MIN_ACTIVITY_FILE_BYTES = FILE_ID_BYTES + 1 + CRC32_BYTES
     private const val GROUP_PRESENT = 0x08
     private const val MAX_MINUTE_RECORDS = 2_000
@@ -982,7 +1080,7 @@ internal object MiWearActivityFileCodec {
     private const val MAX_HEART_RATE = 250
     private const val MIN_SPO2 = 50
     private const val MAX_SPO2 = 100
-    private const val MIN_STRESS = 0
+    private const val MIN_STRESS = 1
     private const val MAX_STRESS = 100
     private const val INVALID_STRESS_VALUE = 255
     private const val SLEEP_PACKET_HEADER_BYTES = 17
@@ -1021,6 +1119,41 @@ internal object MiWearActivityFileCodec {
     private const val MAX_PLAUSIBLE_TIMESTAMP = 4_102_444_800L
     private const val CRC32_BITS = 8
     private const val CRC32_REFLECTED_POLYNOMIAL = 0xedb8_8320L
+
+    private val DAILY_SUMMARY_FIELD_KEYS = listOf(
+        "steps",
+        "active-calories",
+        "reserved-2",
+        "heart-rate-resting",
+        "heart-rate-max",
+        "heart-rate-max-timestamp",
+        "heart-rate-min",
+        "heart-rate-min-timestamp",
+        "heart-rate-average",
+        "stress-average",
+        "stress-max",
+        "stress-min",
+        "standing-hours",
+        "calories",
+        "recovery-hours",
+        "reserved-15",
+        "spo2-max",
+        "spo2-max-timestamp",
+        "spo2-min",
+        "spo2-min-timestamp",
+        "spo2-average",
+        "training-load-day",
+        "training-load-week",
+        "training-load-level",
+        "vitality-increase-light",
+        "vitality-increase-moderate",
+        "vitality-increase-high",
+        "vitality-current",
+        "reserved-28",
+        "reserved-29",
+        "reserved-30",
+        "reserved-31",
+    )
 }
 
 private const val FILE_ID_BYTES = 7

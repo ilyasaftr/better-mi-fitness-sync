@@ -6,6 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 
 class MiWearActivityFilesTest {
     @Test
@@ -49,6 +50,7 @@ class MiWearActivityFilesTest {
         val records = assertNotNull(MiWearActivityFileCodec.verify(data, id))
         assertEquals(1, records.recordCount)
         assertEquals(MiWearTimedValue(id.timestampSeconds, 1234), records.dailySteps)
+        assertEquals(listOf("steps"), records.summaryFieldKeys)
         val mismatch = assertNotNull(
             MiWearActivityFileCodec.verify(data, id.copy(timestampSeconds = TEST_TIMESTAMP + 60)),
         )
@@ -98,6 +100,121 @@ class MiWearActivityFilesTest {
     }
 
     @Test
+    fun dailyDetailsV4DecodesSixByteBitmapAndVariableRecordWidths() {
+        val id = dailyDetailsId(timestampSeconds = TEST_TIMESTAMP, timezoneQuarterHours = -20)
+        val header = byteArrayOf(0xff.toByte(), 0xff.toByte(), 0xf8.toByte(), 0xcf.toByte(), 0xff.toByte(), 0xff.toByte())
+        val data = encodeActivityFile(
+            id,
+            header +
+                dailyDetailsV4Record(steps = 12, heartRate = 72, spo2 = 97, stress = 36, extra = true) +
+                dailyDetailsV4Record(steps = 0, heartRate = 0, spo2 = 0, stress = 0),
+        )
+
+        val records = assertNotNull(MiWearActivityFileCodec.verify(data, id))
+        assertEquals(2, records.recordCount)
+        assertEquals(mapOf(16 to 1, 17 to 1), records.recordWidthCounts)
+        assertEquals(listOf(12, 0), records.minuteSamples.map { it.steps })
+        assertEquals(listOf(72), records.heartRates.map { it.value })
+        assertEquals(listOf(97), records.spo2Values.map { it.value })
+        assertEquals(listOf(36), records.stressValues.map { it.value })
+        assertEquals(3, records.minuteSamples.first().activityLevel)
+        assertEquals(2, records.minuteSamples.first().activityType)
+        assertEquals(TEST_TIMESTAMP, records.minuteSamples.first().timestampSeconds)
+        assertEquals(TEST_TIMESTAMP + 60, records.minuteSamples.last().timestampSeconds)
+
+        val previewBuilder = MiWearActivityPreviewBuilder(listOf(id), listOf(id))
+        assertTrue(previewBuilder.addFile(records))
+        val preview = previewBuilder.build()
+        assertEquals(1, preview.nonzeroStepMinuteCount)
+        assertEquals(12, preview.nonzeroStepMinuteSum)
+        assertEquals(72, preview.minimumHeartRate)
+        assertEquals(72, preview.maximumHeartRate)
+        assertEquals(3, preview.activityLevelCounts.keys.single())
+        assertEquals(2, preview.activityTypeCounts.keys.single())
+        assertEquals(36, preview.latestStress?.value)
+        assertTrue(preview.diagnosticLines().any { it.contains("nonzero-step-minutes=1 step-sum=12") })
+        assertTrue(preview.diagnosticLines().any { it.contains("heart-rate min=72 max=72") })
+    }
+
+    @Test
+    fun dailySummaryV5ReportsOnlyFieldsMarkedPresent() {
+        val id = dailySummaryId()
+        val data = encodeActivityFile(id, dailySummaryV5Body(setOf(0, 8, 9, 20), steps = 1234))
+
+        val records = assertNotNull(MiWearActivityFileCodec.verify(data, id))
+        assertEquals(MiWearTimedValue(id.timestampSeconds, 1234), records.dailySteps)
+        assertEquals(
+            listOf("steps", "heart-rate-average", "stress-average", "spo2-average"),
+            records.summaryFieldKeys,
+        )
+        assertNull(records.warningCode)
+    }
+
+    @Test
+    fun dailySummaryV5LeavesInvalidZeroFieldsUnavailable() {
+        val id = dailySummaryId()
+        val records = assertNotNull(
+            MiWearActivityFileCodec.verify(
+                encodeActivityFile(id, dailySummaryV5Body(setOf(8), steps = 0)),
+                id,
+            ),
+        )
+
+        assertNull(records.dailySteps)
+        assertEquals(listOf("heart-rate-average"), records.summaryFieldKeys)
+        assertEquals("daily_summary_steps_absent", records.warningCode)
+    }
+
+    @Test
+    fun activityFetcherQueuesByReceivedIdAndDoesNotCountUnlistedOrDuplicateFiles() = runTest {
+        val summaryId = dailySummaryId()
+        val detailsId = dailyDetailsId(timestampSeconds = TEST_TIMESTAMP + 60)
+        val orphanId = detailsId.copy(timestampSeconds = TEST_TIMESTAMP + 120)
+        val summaryFile = encodeActivityFile(summaryId, dailySummaryV5Body(setOf(0), steps = 1234))
+        val detailsFile = encodeActivityFile(
+            detailsId,
+            byteArrayOf(0xff.toByte(), 0xff.toByte(), 0xf8.toByte(), 0xcf.toByte(), 0xff.toByte(), 0xff.toByte()) +
+                dailyDetailsV4Record(steps = 10, heartRate = 70, spo2 = 96, stress = 35),
+        )
+        val orphanFile = encodeActivityFile(
+            orphanId,
+            byteArrayOf(0xff.toByte(), 0xff.toByte(), 0xf8.toByte(), 0xcf.toByte(), 0xff.toByte(), 0xff.toByte()) +
+                (0 until 4).fold(ByteArray(0)) { bytes, _ ->
+                    bytes + dailyDetailsV4Record(steps = 0, heartRate = 0, spo2 = 0, stress = 0)
+                },
+        )
+        val packets = mutableListOf(
+            chunk(total = 1, number = 1, payload = orphanFile),
+            chunk(total = 1, number = 1, payload = detailsFile),
+            chunk(total = 1, number = 1, payload = detailsFile),
+            chunk(total = 1, number = 1, payload = summaryFile),
+        )
+        val requestedFiles = mutableListOf<MiWearActivityFileId>()
+        val logs = mutableListOf<String>()
+        val fetcher = MiWearActivityFileFetcher(
+            updateDiagnosticStage = {},
+            onProgress = {},
+            onLog = { logs.add(it) },
+            requestFileList = { today -> if (today) listOf(summaryId, detailsId) else emptyList() },
+            requestFile = { requestedFiles += it },
+            nextChunk = { if (packets.isEmpty()) null else packets.removeAt(0) },
+            previewLines = { emptyList() },
+        )
+
+        val preview = fetcher.fetch()
+
+        assertEquals(listOf(summaryId), requestedFiles)
+        assertEquals(2, preview.downloadedFileCount)
+        assertEquals(1, preview.recordCounts["daily-details"])
+        assertEquals(1, preview.recordCounts["heart-rate"])
+        assertEquals(1, preview.recordCounts["spo2"])
+        assertEquals(1, preview.recordCounts["stress"])
+        assertTrue(logs.any { it.contains("pending-unrequested=1") })
+        assertTrue(logs.any { it.contains("duplicate=true") })
+        assertTrue(logs.any { it.contains("nonzero-step-minutes=1 step-sum=10") })
+    }
+
+    @Test
     fun sleepDetailsV2ReadsLatestStagePacket() {
         val id = MiWearActivityFileId(
             timestampSeconds = TEST_TIMESTAMP,
@@ -132,6 +249,12 @@ class MiWearActivityFilesTest {
         assertEquals(60, records.sleep?.lightMinutes)
         assertEquals(30, records.sleep?.remMinutes)
         assertEquals(15, records.sleep?.awakeMinutes)
+        val previewBuilder = MiWearActivityPreviewBuilder(listOf(id), listOf(id))
+        assertTrue(previewBuilder.addFile(records))
+        assertTrue(
+            previewBuilder.build().diagnosticLines()
+                .any { it.contains("sleep-stage-minutes deep=90 light=60 rem=30 awake=15") },
+        )
     }
 
     @Test
@@ -259,6 +382,61 @@ class MiWearActivityFilesTest {
         subtype = MiWearActivityFileId.SUBTYPE_DAILY,
         detailType = MiWearActivityFileId.DETAIL_SUMMARY,
     )
+
+    private fun dailyDetailsId(
+        timestampSeconds: Long,
+        timezoneQuarterHours: Int = 0,
+    ) = MiWearActivityFileId(
+        timestampSeconds = timestampSeconds,
+        timezoneQuarterHours = timezoneQuarterHours,
+        version = 4,
+        type = MiWearActivityFileId.TYPE_ACTIVITY,
+        subtype = MiWearActivityFileId.SUBTYPE_DAILY,
+        detailType = MiWearActivityFileId.DETAIL_DETAILS,
+    )
+
+    private fun dailyDetailsV4Record(
+        steps: Int,
+        heartRate: Int,
+        spo2: Int,
+        stress: Int,
+        extra: Boolean = false,
+    ): ByteArray {
+        val group0 = steps or if (extra) 0x4000 else 0
+        val activity = (3 shl 5) or 2
+        return littleEndian16(group0) +
+            byteArrayOf(8, activity.toByte()) +
+            littleEndian16(0x1234) +
+            byteArrayOf(heartRate.toByte(), 9) +
+            littleEndian16(0x4567) +
+            byteArrayOf(spo2.toByte(), stress.toByte()) +
+            (if (extra) byteArrayOf(0x55) else byteArrayOf()) +
+            littleEndian16(0x2345) +
+            littleEndian16(0x6789)
+    }
+
+    private fun dailySummaryV5Body(
+        presentFields: Set<Int>,
+        steps: Int,
+    ): ByteArray {
+        val header = ByteArray(4)
+        presentFields.forEach { field ->
+            val byteIndex = field / 8
+            val bit = 7 - field % 8
+            header[byteIndex] = (header[byteIndex].toInt() or (1 shl bit)).toByte()
+        }
+        val slotSizes = intArrayOf(
+            4, 2, 1, 1, 1, 4, 1, 4, 1, 1, 1, 1, 3, 2, 2, 1,
+            1, 4, 1, 4, 1, 2, 2, 1, 1, 1, 1, 2, 1, 1, 2, 2,
+        )
+        val values = ByteArray(slotSizes.sum())
+        ByteArray(4) { index -> (steps ushr (index * 8)).toByte() }
+            .copyInto(values)
+        return header + values
+    }
+
+    private fun littleEndian16(value: Int): ByteArray =
+        byteArrayOf(value.toByte(), (value ushr 8).toByte())
 
     private fun encodeActivityFile(id: MiWearActivityFileId, body: ByteArray): ByteArray {
         val withoutCrc = id.encode() + byteArrayOf(0) + body

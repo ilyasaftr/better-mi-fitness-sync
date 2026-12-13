@@ -7,8 +7,12 @@ internal class MiWearActivityFileFetcher(
     private val requestFileList: suspend (today: Boolean) -> List<MiWearActivityFileId>,
     private val requestFile: suspend (MiWearActivityFileId) -> Unit,
     private val nextChunk: suspend (timeoutMillis: Long) -> ByteArray?,
+    private val previewLines: (MiWearActivityPreview) -> List<String> = { it.displayLines() },
 ) {
+    private val queuedFiles = linkedMapOf<MiWearActivityFileId, MiWearActivityFileRecords>()
+
     suspend fun fetch(): MiWearActivityPreview {
+        queuedFiles.clear()
         updateDiagnosticStage(DirectBleProgress.FETCHING_ACTIVITY)
         onProgress(DirectBleProgress.FETCHING_ACTIVITY)
         onLog("activity fetch started health-write=disabled app-file-ack=not-sent")
@@ -27,11 +31,20 @@ internal class MiWearActivityFileFetcher(
         )
 
         val preview = MiWearActivityPreviewBuilder(allIds, selectedIds)
+        val selectedIdSet = selectedIds.toSet()
         selectedIds.forEachIndexed { index, fileId ->
-            downloadActivityFile(fileId, index + 1, selectedIds.size, preview)
+            downloadActivityFile(fileId, index + 1, selectedIds.size, selectedIdSet, preview)
         }
+        if (queuedFiles.isNotEmpty()) {
+            val pendingTypes = queuedFiles.values.groupingBy { it.fileId.kind.label }.eachCount().entries
+                .sortedBy { it.key }
+                .joinToString { "${it.key}=${it.value}" }
+            onLog("activity file queue pending-unrequested=${queuedFiles.size} types=$pendingTypes")
+        }
+        queuedFiles.clear()
         return preview.build().also { result ->
-            result.displayLines().forEach(onLog)
+            previewLines(result).forEach(onLog)
+            result.diagnosticLines().forEach(onLog)
             onLog("activity fetch complete app-file-ack=not-sent health-write=disabled")
         }
     }
@@ -40,8 +53,17 @@ internal class MiWearActivityFileFetcher(
         fileId: MiWearActivityFileId,
         index: Int,
         total: Int,
+        selectedFileIds: Set<MiWearActivityFileId>,
         preview: MiWearActivityPreviewBuilder,
     ) {
+        queuedFiles.remove(fileId)?.let { records ->
+            val added = preview.addFile(records)
+            onLog(
+                "activity file consumed queued=true kind=${fileId.kind.label} " +
+                    "records=${records.recordCount} duplicate=${!added}",
+            )
+            return
+        }
         if (preview.hasFile(fileId)) {
             onLog("activity file already received kind=${fileId.kind.label}")
             return
@@ -49,10 +71,10 @@ internal class MiWearActivityFileFetcher(
         for (attempt in 1..MAX_ACTIVITY_FILE_ATTEMPTS) {
             onLog(
                 "tx activity-file request=$index/$total kind=${fileId.kind.label} " +
-                    "version=${fileId.version} attempt=$attempt",
+                "version=${fileId.version} attempt=$attempt",
             )
             requestFile(fileId)
-            val failureCode = receiveActivityFile(fileId, preview)
+            val failureCode = receiveActivityFile(fileId, selectedFileIds, preview)
             if (failureCode == null) return
             if (attempt < MAX_ACTIVITY_FILE_ATTEMPTS) {
                 onLog("activity file retry kind=${fileId.kind.label} code=$failureCode")
@@ -65,6 +87,7 @@ internal class MiWearActivityFileFetcher(
 
     private suspend fun receiveActivityFile(
         expectedId: MiWearActivityFileId,
+        selectedFileIds: Set<MiWearActivityFileId>,
         preview: MiWearActivityPreviewBuilder,
     ): String? {
         val assembler = MiWearActivityChunkAssembler()
@@ -86,7 +109,7 @@ internal class MiWearActivityFileFetcher(
                     return result.code
                 }
                 is MiWearActivityChunkResult.Complete -> {
-                    val processed = processCompletedFile(result.bytes, expectedId, preview)
+                    val processed = processCompletedFile(result.bytes, expectedId, selectedFileIds, preview)
                     if (processed.failureCode != null) return processed.failureCode
                     if (processed.requestMatched) return null
                     unexpectedFiles++
@@ -99,6 +122,7 @@ internal class MiWearActivityFileFetcher(
     private fun processCompletedFile(
         fileBytes: ByteArray,
         expectedId: MiWearActivityFileId,
+        selectedFileIds: Set<MiWearActivityFileId>,
         preview: MiWearActivityPreviewBuilder,
     ): ActivityFileProcessingResult {
         try {
@@ -106,18 +130,31 @@ internal class MiWearActivityFileFetcher(
                 onLog("activity file rejected code=activity_file_crc32_failed")
                 return ActivityFileProcessingResult(failureCode = "activity_file_crc32_failed")
             }
-            val records = MiWearActivityFileCodec.verify(fileBytes, expectedId)
+            val records = MiWearActivityFileCodec.verify(fileBytes)
                 ?: run {
                     onLog("activity file rejected code=activity_file_invalid")
                     return ActivityFileProcessingResult(failureCode = "activity_file_invalid")
                 }
             val requestMatched = records.fileId == expectedId
-            val added = preview.addFile(records)
+            val duplicate = preview.hasFile(records.fileId) || records.fileId in queuedFiles
+            val queued = !requestMatched && !duplicate && queuedFiles.size < MAX_QUEUED_ACTIVITY_FILES
+            if (queued) queuedFiles[records.fileId] = records
+            val added = if (requestMatched) preview.addFile(records) else false
+            val recordWidths = records.recordWidthCounts.entries.sortedBy { it.key }
+                .joinToString { "${it.key}:${it.value}" }
+                .ifBlank { "none" }
             onLog(
                 "activity file crc32=ok kind=${records.fileId.kind.label} records=${records.recordCount} " +
-                    "requested-match=$requestMatched duplicate=${!added}" +
+                    "requested-match=$requestMatched duplicate=$duplicate queued=$queued " +
+                    "requested-later=${records.fileId in selectedFileIds} record-widths=$recordWidths" +
                     (records.warningCode?.let { " warning=$it" } ?: ""),
             )
+            if (records.fileId.kind == MiWearActivityFileKind.DAILY_SUMMARY) {
+                onLog(
+                    "activity summary field-keys=" +
+                        records.summaryFieldKeys.joinToString().ifBlank { "none" },
+                )
+            }
             if (!requestMatched) {
                 onLog(
                     "activity file id mismatch requested=${expectedId.kind.label} " +
@@ -139,5 +176,6 @@ internal class MiWearActivityFileFetcher(
         const val ACTIVITY_CHUNK_TIMEOUT_MS = 5_000L
         const val MAX_ACTIVITY_FILE_ATTEMPTS = 2
         const val MAX_UNEXPECTED_ACTIVITY_FILES = 4
+        const val MAX_QUEUED_ACTIVITY_FILES = 32
     }
 }
