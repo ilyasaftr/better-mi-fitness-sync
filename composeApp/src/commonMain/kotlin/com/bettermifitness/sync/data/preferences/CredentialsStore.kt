@@ -201,7 +201,7 @@ class CredentialsStore(
      */
     override suspend fun ensureDeviceId(): String = resolveDeviceId()
 
-    private suspend fun resolveDeviceId(candidateDeviceId: String? = null): String =
+    private suspend fun resolveDeviceId(): String =
         deviceIdMutex.withLock {
             val preferences = dataStore.data.first()
             val stored = preferences[DEVICE_ID_KEY]?.takeIf { it.isNotBlank() }
@@ -222,9 +222,7 @@ class CredentialsStore(
                 PlatformDeviceIdResult.Missing,
                 PlatformDeviceIdResult.Unavailable -> null
             }
-            val deviceId = platformDeviceId
-                ?: candidateDeviceId?.takeIf { it.isNotBlank() }
-                ?: PassportAuthUtils.generateDeviceId()
+            val deviceId = platformDeviceId ?: PassportAuthUtils.generateDeviceId()
             persistResolvedDeviceId(
                 deviceId,
                 authenticationPending = platformDeviceId == null,
@@ -295,8 +293,18 @@ class CredentialsStore(
     /** Current stored device identity, or empty when never generated. */
     override suspend fun loadDeviceId(): String = dataStore.data.first()[DEVICE_ID_KEY] ?: ""
 
-    /** Uses a trusted browser ID only when neither DataStore nor the platform has an ID. */
-    suspend fun restoreDeviceId(deviceId: String): String = resolveDeviceId(deviceId)
+    /**
+     * Adopts the ID from Xiaomi's completed browser trust redirect, even when
+     * it differs from the locally derived or previously stored ID. Persist it
+     * before password login so an OTP/captcha challenge cannot lose the grant.
+     */
+    suspend fun adoptBrowserTrustedDeviceId(deviceId: String) {
+        require(deviceId.isNotBlank()) { "A browser-trusted device ID must not be blank." }
+        deviceIdMutex.withLock {
+            persistResolvedDeviceId(deviceId, authenticationPending = false)
+            savePlatformDeviceIdBestEffort(deviceId)
+        }
+    }
 
     /**
      * Persist auto-discovery winner and metadata for Settings.

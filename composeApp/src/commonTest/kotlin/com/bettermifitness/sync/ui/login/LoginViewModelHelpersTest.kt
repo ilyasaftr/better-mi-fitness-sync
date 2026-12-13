@@ -34,6 +34,14 @@ class LoginViewModelHelpersTest {
     }
 
     @Test
+    fun extractDeviceId_blankDParamReturnsEmpty() {
+        assertEquals(
+            "",
+            LoginViewModel.extractDeviceId("https://sts-hlth.io.mi.com/healthapp/sts?d=&p_ur=ID"),
+        )
+    }
+
+    @Test
     fun shouldFallbackToBrowser_detectsKnownHints() {
         assertTrue(
             LoginViewModel.shouldFallbackToBrowser(
