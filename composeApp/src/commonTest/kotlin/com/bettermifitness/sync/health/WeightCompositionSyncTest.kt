@@ -152,9 +152,16 @@ class WeightCompositionSyncTest {
             leanBodyMassKg = 54.0,
             bmi = 23.0,
         )
+        // Mi still has no muscle values for this measurement, so one upload
+        // fills in the derived muscle_rate; once Mi carries it, no repeat.
+        assertEquals(
+            WeightSyncDirection.HEALTH_TO_MI,
+            WeightCompositionSync.direction(mi, healthAfterBackfill, iosFields),
+        )
+        val miWithMuscle = mi.copy(muscleMassKg = 54.0, musclePercent = 77.14)
         assertEquals(
             WeightSyncDirection.NONE,
-            WeightCompositionSync.direction(mi, healthAfterBackfill, iosFields),
+            WeightCompositionSync.direction(miWithMuscle, healthAfterBackfill, iosFields),
         )
     }
 
@@ -188,6 +195,34 @@ class WeightCompositionSyncTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun sameMeasurementWithoutMiMuscleBackfillsDerivedMuscleOnce() {
+        val mi = WeightMeasurement(
+            timestamp = 1_700_000_000L,
+            weightKg = 70.0,
+            leanBodyMassKg = 54.0,
+        )
+        val health = mi.copy(timestamp = mi.timestamp + 10, boneMassKg = 2.8)
+
+        assertEquals(
+            WeightSyncDirection.HEALTH_TO_MI,
+            WeightCompositionSync.direction(mi, health),
+        )
+        // After the upload Mi carries muscle values: no further uploads.
+        val miAfterUpload = mi.copy(boneMassKg = 2.8, muscleMassKg = 51.2, musclePercent = 73.14)
+        assertEquals(
+            WeightSyncDirection.NONE,
+            WeightCompositionSync.direction(miAfterUpload, health),
+        )
+        // A real Mi muscle value is never replaced by the derivation.
+        val merged = WeightCompositionSync.mergeHealthCompositionIntoMi(
+            miAfterUpload,
+            health.copy(muscleMassKg = 40.0, musclePercent = 57.0),
+        )
+        assertEquals(51.2, merged.muscleMassKg)
+        assertEquals(73.14, merged.musclePercent)
     }
 
     @Test

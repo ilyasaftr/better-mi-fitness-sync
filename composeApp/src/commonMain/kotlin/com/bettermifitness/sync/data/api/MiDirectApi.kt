@@ -27,7 +27,8 @@ internal object WeightUploadPayload {
             measurement.bodyWaterPercent != null ||
             measurement.boneMassKg != null ||
             measurement.basalMetabolismKcal != null ||
-            measurement.fatMassKg != null
+            measurement.fatMassKg != null ||
+            measurement.muscleValuesForMi() != null
 
     fun valueJson(measurement: WeightMeasurement, includeComposition: Boolean = true): String {
         val waterPercent = measurement.bodyWaterPercent
@@ -36,6 +37,7 @@ internal object WeightUploadPayload {
             }
         val fatMass = measurement.fatMassKg
             ?: measurement.bodyFatPercent?.let { measurement.weightKg * it / 100.0 }
+        val muscle = measurement.muscleValuesForMi()
         return buildString {
             append("""{"weight":${measurement.weightKg},"time":${measurement.timestamp}""")
             measurement.tzIn15Min?.let { append(""","timezone":$it""") }
@@ -47,6 +49,8 @@ internal object WeightUploadPayload {
                     "body_moisture_mass" to measurement.bodyWaterMassKg,
                     "moisture_rate" to waterPercent,
                     "bone_mass" to measurement.boneMassKg,
+                    "muscle_mass" to muscle?.massKg,
+                    "muscle_rate" to muscle?.percent,
                     "basal_metabolism" to measurement.basalMetabolismKcal,
                     "fat_mass" to fatMass,
                 ).forEach { (key, value) ->
@@ -83,6 +87,8 @@ internal object WeightUploadPayload {
         "fat_mass".takeIf {
             measurement.fatMassKg != null || measurement.bodyFatPercent != null
         },
+        "muscle_mass".takeIf { measurement.muscleValuesForMi() != null },
+        "muscle_rate".takeIf { measurement.muscleValuesForMi() != null },
     )
 
     fun rejectionCode(result: JsonElement): Int? = try {
