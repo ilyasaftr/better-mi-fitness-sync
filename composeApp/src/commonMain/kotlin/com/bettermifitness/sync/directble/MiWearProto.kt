@@ -1,5 +1,10 @@
 package com.bettermifitness.sync.directble
 
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+import kotlin.time.Instant
+
 internal data class MiWearWatchNonce(
     val nonce: ByteArray,
     val hmac: ByteArray,
@@ -8,7 +13,6 @@ internal data class MiWearWatchNonce(
 internal data class MiWearCommand(
     val type: Int,
     val subtype: Int,
-    val status: Int? = null,
     val watchNonce: MiWearWatchNonce? = null,
     val batteryPercent: Int? = null,
 )
@@ -41,13 +45,53 @@ internal object MiWearProto {
 
     fun batteryRequest(): ByteArray = command(SYSTEM_COMMAND_TYPE, BATTERY_SUBTYPE, null)
 
+    fun systemGet(subtype: Int): ByteArray = ProtoWriter()
+        .varintField(1, SYSTEM_COMMAND_TYPE.toLong())
+        .varintField(2, subtype.toLong())
+        .toByteArray()
+
+    fun clockCommand(
+        instant: Instant = Clock.System.now(),
+        clockInfo: MiWearClockInfo = platformMiWearClockInfo(instant),
+    ): ByteArray {
+        val localTime = instant.toLocalDateTime(TimeZone.of(clockInfo.timeZoneId))
+        val date = ProtoWriter()
+            .varintField(1, localTime.year.toLong())
+            .varintField(2, (localTime.month.ordinal + 1).toLong())
+            .varintField(3, localTime.day.toLong())
+            .toByteArray()
+        val time = ProtoWriter()
+            .varintField(1, localTime.hour.toLong())
+            .varintField(2, localTime.minute.toLong())
+            .varintField(3, localTime.second.toLong())
+            .varintField(4, (localTime.nanosecond / NANOS_PER_MILLISECOND).toLong())
+            .toByteArray()
+        val zone = ProtoWriter()
+            .sint32Field(1, clockInfo.standardOffsetQuarterHours)
+            .sint32Field(2, clockInfo.daylightSavingOffsetQuarterHours)
+            .stringField(3, clockInfo.timeZoneId)
+            .toByteArray()
+        val clock = ProtoWriter()
+            .bytesField(1, date)
+            .bytesField(2, time)
+            .bytesField(3, zone)
+            .varintField(4, if (clockInfo.is24Hour) 0 else 1)
+            .toByteArray()
+        val system = ProtoWriter().bytesField(CLOCK_FIELD, clock).toByteArray()
+        return ProtoWriter()
+            .varintField(1, SYSTEM_COMMAND_TYPE.toLong())
+            .varintField(2, CLOCK_SUBTYPE.toLong())
+            .bytesField(SYSTEM_FIELD, system)
+            .toByteArray()
+    }
+
     fun deviceInfo(profile: MiWearDeviceProfile, region: String): ByteArray =
         ProtoWriter()
             .varintField(1, profile.deviceTypeCode.toLong())
-            .fixed32Field(2, FLOAT_SCREEN_SIZE_36.toBits())
+            .fixed32Field(2, profile.phoneApiLevel.toBits())
             .stringField(3, profile.model)
-            .varintField(4, DEVICE_CAPABILITY)
-            .stringField(5, region)
+            .varintField(4, profile.capabilityCode)
+            .stringField(5, region.uppercase())
             .toByteArray()
 
     fun parseCommand(bytes: ByteArray): MiWearCommand? {
@@ -68,7 +112,6 @@ internal object MiWearProto {
         return MiWearCommand(
             type = type,
             subtype = subtype,
-            status = fields.firstVarint(STATUS_FIELD)?.toInt(),
             watchNonce = watchNonce,
             batteryPercent = battery,
         )
@@ -101,11 +144,11 @@ internal object MiWearProto {
     private const val AUTH_WATCH_NONCE_FIELD = 31
     private const val AUTH_STEP3_FIELD = 32
     private const val BATTERY_LEVEL_FIELD = 1
-    private const val STATUS_FIELD = 100
+    private const val CLOCK_SUBTYPE = 3
+    private const val CLOCK_FIELD = 4
     private const val AUTH_NONCE_BYTES = 16
     private const val HMAC_BYTES = 32
-    private const val DEVICE_CAPABILITY = 25_171_686L
-    private const val FLOAT_SCREEN_SIZE_36 = 36f
+    private const val NANOS_PER_MILLISECOND = 1_000_000
 }
 
 private data class ProtoField(
@@ -134,6 +177,11 @@ private class ProtoWriter {
     fun stringField(number: Int, value: String): ProtoWriter =
         bytesField(number, value.encodeToByteArray())
 
+    fun sint32Field(number: Int, value: Int): ProtoWriter {
+        val zigzag = ((value shl 1) xor (value shr 31)).toLong() and UINT32_MASK
+        return varintField(number, zigzag)
+    }
+
     fun fixed32Field(number: Int, value: Int): ProtoWriter {
         writeVarint((number.toLong() shl 3) or WIRE_FIXED32.toLong())
         repeat(FIXED32_BYTES) { index ->
@@ -161,6 +209,7 @@ private class ProtoWriter {
         const val VARINT_CONTINUATION_MASK = -128L
         const val VARINT_VALUE_MASK = 0x7fL
         const val VARINT_CONTINUATION_BIT = 0x80L
+        const val UINT32_MASK = 0xffff_ffffL
     }
 }
 

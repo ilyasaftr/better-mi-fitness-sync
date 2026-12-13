@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Instant
 import platform.CoreBluetooth.CBAdvertisementDataLocalNameKey
 import platform.CoreBluetooth.CBAdvertisementDataServiceUUIDsKey
 import platform.CoreBluetooth.CBCentralManager
@@ -24,15 +25,19 @@ import platform.CoreBluetooth.CBCentralManagerStateResetting
 import platform.CoreBluetooth.CBCentralManagerStateUnauthorized
 import platform.CoreBluetooth.CBCentralManagerStateUnsupported
 import platform.CoreBluetooth.CBCharacteristic
-import platform.CoreBluetooth.CBCharacteristicWriteWithResponse
+import platform.CoreBluetooth.CBCharacteristicWriteWithoutResponse
 import platform.CoreBluetooth.CBPeripheral
 import platform.CoreBluetooth.CBPeripheralDelegateProtocol
 import platform.CoreBluetooth.CBService
 import platform.CoreBluetooth.CBUUID
 import platform.Foundation.NSData
+import platform.Foundation.NSDate
+import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSError
 import platform.Foundation.NSNumber
+import platform.Foundation.NSLocale
 import platform.Foundation.NSUUID
+import platform.Foundation.NSTimeZone
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
 import platform.UIKit.UIDevice
@@ -62,13 +67,32 @@ private const val BATTERY_READ_TIMEOUT_MS = 3_000L
 private const val BATTERY_DISCOVERY_TIMEOUT_MS = 2_000L
 private const val MIN_WRITE_CHUNK_BYTES = 20
 private const val PERIPHERAL_IDENTIFIER_PREFERENCE_PREFIX = "direct_ble_peripheral."
+private const val IOS_APP_CAPABILITY = 0xFFFF_FFFFL
+private const val SECONDS_PER_QUARTER_HOUR = 900
 
 internal actual fun createPlatformDirectBleTransport(): DirectBleTransport = IosDirectBleTransport()
+
+@OptIn(ExperimentalForeignApi::class)
+internal actual fun platformMiWearClockInfo(instant: Instant): MiWearClockInfo {
+    val date = NSDate.dateWithTimeIntervalSince1970(instant.toEpochMilliseconds().toDouble() / 1_000.0)
+    val timeZone = NSTimeZone.localTimeZone
+    val daylightSavingSeconds = timeZone.daylightSavingTimeOffsetForDate(date).toInt()
+    val standardOffsetSeconds = timeZone.secondsFromGMTForDate(date) - daylightSavingSeconds
+    val hourFormat = NSDateFormatter.dateFormatFromTemplate("j", 0uL, NSLocale.currentLocale).orEmpty()
+    return MiWearClockInfo(
+        standardOffsetQuarterHours = standardOffsetSeconds / SECONDS_PER_QUARTER_HOUR,
+        daylightSavingOffsetQuarterHours = daylightSavingSeconds / SECONDS_PER_QUARTER_HOUR,
+        timeZoneId = timeZone.name,
+        is24Hour = 'a' !in hourFormat,
+    )
+}
 
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearDeviceProfile(
     deviceTypeCode = 1,
     model = UIDevice.currentDevice.model.ifBlank { "iPhone" },
+    phoneApiLevel = UIDevice.currentDevice.systemVersion.substringBefore('.').toFloatOrNull() ?: 0f,
+    capabilityCode = IOS_APP_CAPABILITY,
 )
 
 private class IosDirectBleTransport : DirectBleTransport {
@@ -78,6 +102,10 @@ private class IosDirectBleTransport : DirectBleTransport {
 
     override fun updateDiagnosticStage(progress: DirectBleProgress) {
         delegate.updateDiagnosticStage(progress)
+    }
+
+    override fun updateDiagnosticStep(step: String) {
+        delegate.updateDiagnosticStep(step)
     }
 
     override suspend fun connect(
@@ -97,7 +125,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
     private val central = CBCentralManager(delegate = this, queue = dispatch_get_main_queue())
     private val notifications = Channel<ByteArray>(Channel.UNLIMITED)
     private val batteryReads = Channel<ByteArray>(Channel.BUFFERED)
-    private val writeCallbacks = Channel<Boolean>(Channel.BUFFERED)
+    private val writeReady = Channel<Unit>(Channel.CONFLATED)
     private val writeMutex = Mutex()
     private var poweredOn = CompletableDeferred<Unit>()
     private var preferredScanPeripheral = CompletableDeferred<CBPeripheral>()
@@ -124,6 +152,10 @@ private class IosCoreBluetoothDelegate : NSObject(),
 
     fun updateDiagnosticStage(progress: DirectBleProgress) {
         diagnosticStage = progress.name.lowercase()
+    }
+
+    fun updateDiagnosticStep(step: String) {
+        diagnosticStage = step
     }
 
     suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
@@ -204,20 +236,20 @@ private class IosCoreBluetoothDelegate : NSObject(),
     suspend fun write(value: ByteArray) {
         val connectedPeripheral = peripheral ?: error("Bluetooth is not connected")
         val characteristic = writeCharacteristic ?: error("Band write channel is unavailable")
-        val mtu = connectedPeripheral.maximumWriteValueLengthForType(CBCharacteristicWriteWithResponse).toInt()
+        val mtu = connectedPeripheral.maximumWriteValueLengthForType(CBCharacteristicWriteWithoutResponse).toInt()
         val chunkSize = mtu.coerceAtLeast(MIN_WRITE_CHUNK_BYTES)
         writeMutex.withLock {
             var offset = 0
             while (offset < value.size) {
+                while (!connectedPeripheral.canSendWriteWithoutResponse) {
+                    withDirectBleTimeout(WRITE_TIMEOUT_MS) { writeReady.receive() }
+                }
                 val end = minOf(value.size, offset + chunkSize)
                 connectedPeripheral.writeValue(
                     value.copyOfRange(offset, end).toNSData(),
                     forCharacteristic = characteristic,
-                    type = CBCharacteristicWriteWithResponse,
+                    type = CBCharacteristicWriteWithoutResponse,
                 )
-                if (!withDirectBleTimeout(WRITE_TIMEOUT_MS) { writeCallbacks.receive() }) {
-                    error("Band write failed")
-                }
                 offset = end
             }
         }
@@ -386,13 +418,8 @@ private class IosCoreBluetoothDelegate : NSObject(),
         }
     }
 
-    @ObjCSignatureOverride
-    override fun peripheral(
-        peripheral: CBPeripheral,
-        didWriteValueForCharacteristic: CBCharacteristic,
-        error: NSError?,
-    ) {
-        writeCallbacks.trySend(error == null)
+    override fun peripheralIsReadyToSendWriteWithoutResponse(peripheral: CBPeripheral) {
+        if (peripheral == this.peripheral) writeReady.trySend(Unit)
     }
 
     private fun nameMatches(advertisedName: String, expected: DirectBleTarget): Boolean {

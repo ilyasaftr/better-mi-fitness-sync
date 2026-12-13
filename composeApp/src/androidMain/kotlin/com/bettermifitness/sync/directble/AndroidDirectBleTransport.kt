@@ -17,6 +17,7 @@ import android.bluetooth.le.ScanSettings
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
+import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
 import com.bettermifitness.sync.di.androidAppContext
 import java.util.UUID
@@ -25,13 +26,32 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Instant
 
 internal actual fun createPlatformDirectBleTransport(): DirectBleTransport = AndroidDirectBleTransport()
 
 internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearDeviceProfile(
     deviceTypeCode = 0,
     model = Build.MODEL.orEmpty().ifBlank { "Android" },
+    phoneApiLevel = Build.VERSION.SDK_INT.toFloat(),
+    capabilityCode = 224L,
 )
+
+internal actual fun platformMiWearClockInfo(instant: Instant): MiWearClockInfo {
+    val javaInstant = java.time.Instant.ofEpochMilli(instant.toEpochMilliseconds())
+    val timeZone = java.time.ZoneId.systemDefault()
+    val rules = timeZone.rules
+    val daylightSavingSeconds = rules.getDaylightSavings(javaInstant).seconds.toInt()
+    val standardOffsetSeconds = rules.getStandardOffset(javaInstant).totalSeconds
+    return MiWearClockInfo(
+        standardOffsetQuarterHours = standardOffsetSeconds / SECONDS_PER_QUARTER_HOUR,
+        daylightSavingOffsetQuarterHours = daylightSavingSeconds / SECONDS_PER_QUARTER_HOUR,
+        timeZoneId = timeZone.id,
+        is24Hour = DateFormat.is24HourFormat(androidAppContext()),
+    )
+}
+
+private const val SECONDS_PER_QUARTER_HOUR = 900
 
 private class AndroidDirectBleTransport : DirectBleTransport {
     private val context = androidAppContext()
@@ -63,6 +83,10 @@ private class AndroidDirectBleTransport : DirectBleTransport {
 
     override fun updateDiagnosticStage(progress: DirectBleProgress) {
         diagnosticStage = progress.name.lowercase()
+    }
+
+    override fun updateDiagnosticStep(step: String) {
+        diagnosticStage = step
     }
 
     override suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {

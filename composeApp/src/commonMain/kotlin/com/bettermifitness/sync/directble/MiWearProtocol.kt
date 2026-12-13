@@ -6,6 +6,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Instant
 
 internal data class MiWearFrame(
     val type: Int,
@@ -14,14 +15,17 @@ internal data class MiWearFrame(
 )
 
 internal object MiWearFrameCodec {
+    const val TYPE_NACK = 0
     const val TYPE_ACK = 1
     const val TYPE_SESSION_CONFIG = 2
     const val TYPE_DATA = 3
     const val CHANNEL_PROTOBUF = 1
     const val OPCODE_PLAIN = 1
     const val OPCODE_ENCRYPTED = 2
+    const val SESSION_CONFIG_RESPONSE_OPCODE = 2
+    const val TX_WINDOW = 32
     private const val HEADER_BYTES = 8
-    private const val MAX_BODY_BYTES = 32_768
+    private const val MAX_BODY_BYTES = 0xfc00
     private val SESSION_CONFIG_BODY = byteArrayOf(
         0x01, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00,
         0xfc.toByte(), 0x03, 0x02, 0x00, 0x20, 0x00, 0x04, 0x02, 0x00, 0x10, 0x27,
@@ -31,11 +35,21 @@ internal object MiWearFrameCodec {
 
     fun acknowledgement(sequence: Int): ByteArray = encode(MiWearFrame(TYPE_ACK, sequence, byteArrayOf()))
 
+    fun resendSequences(next: Int, expected: Int): List<Int> {
+        val pending = (next - expected) and 0xff
+        if (pending !in 1..TX_WINDOW) return emptyList()
+        return (0 until pending).map { (expected + it) and 0xff }
+    }
+
+    fun isSessionConfigResponse(frame: MiWearFrame): Boolean =
+        frame.type == TYPE_SESSION_CONFIG &&
+            frame.body.firstOrNull()?.toInt()?.and(0xff) == SESSION_CONFIG_RESPONSE_OPCODE
+
     fun data(sequence: Int, channel: Int, opcode: Int, payload: ByteArray): ByteArray =
         encode(MiWearFrame(TYPE_DATA, sequence, byteArrayOf(channel.toByte(), opcode.toByte()) + payload))
 
     fun encode(frame: MiWearFrame): ByteArray {
-        require(frame.type in 1..3)
+        require(frame.type in TYPE_NACK..TYPE_DATA)
         require(frame.sequence in 0..255)
         require(frame.body.size <= MAX_BODY_BYTES)
         val output = ByteArray(HEADER_BYTES + frame.body.size)
@@ -60,7 +74,7 @@ internal object MiWearFrameCodec {
         if (bodyLength > MAX_BODY_BYTES || bytes.size != HEADER_BYTES + bodyLength) return null
         val body = bytes.copyOfRange(HEADER_BYTES, bytes.size)
         val expectedCrc = (bytes[6].toInt() and 0xff) or ((bytes[7].toInt() and 0xff) shl 8)
-        if (crc16Arc(body) != expectedCrc || bytes[2].toInt() !in TYPE_ACK..TYPE_DATA) return null
+        if (crc16Arc(body) != expectedCrc || bytes[2].toInt() !in TYPE_NACK..TYPE_DATA) return null
         return MiWearFrame(
             type = bytes[2].toInt() and 0xff,
             sequence = bytes[3].toInt() and 0xff,
@@ -88,6 +102,11 @@ internal object MiWearFrameCodec {
 
 internal class MiWearFrameDecoder {
     private var pending = ByteArray(0)
+
+    fun reset() {
+        pending.fill(0)
+        pending = ByteArray(0)
+    }
 
     fun append(chunk: ByteArray): List<MiWearFrame> {
         pending += chunk
@@ -127,13 +146,34 @@ internal class MiWearFrameDecoder {
     }
 
     private companion object {
-        const val MAX_FRAME_BODY_BYTES = 32_768
+        const val MAX_FRAME_BODY_BYTES = 0xfc00
     }
+}
+
+internal class MiWearSequenceCounter(initialSequence: Int = 0) {
+    private var nextSequence = initialSequence.also { require(it in 0..0xff) }
+
+    fun next(): Int {
+        val result = nextSequence
+        nextSequence = (nextSequence + 1) and 0xff
+        return result
+    }
+
+    fun peek(): Int = nextSequence
 }
 
 internal data class MiWearDeviceProfile(
     val deviceTypeCode: Int,
     val model: String,
+    val phoneApiLevel: Float,
+    val capabilityCode: Long,
+)
+
+internal data class MiWearClockInfo(
+    val standardOffsetQuarterHours: Int,
+    val daylightSavingOffsetQuarterHours: Int,
+    val timeZoneId: String,
+    val is24Hour: Boolean,
 )
 
 internal data class DirectBleDiagnostics(
@@ -194,6 +234,7 @@ internal enum class DirectBleProgress {
 internal interface DirectBleTransport {
     fun diagnostics(): DirectBleDiagnostics? = null
     fun updateDiagnosticStage(progress: DirectBleProgress) = Unit
+    fun updateDiagnosticStep(step: String) = Unit
     suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit)
     suspend fun write(value: ByteArray)
     suspend fun receiveNotification(): ByteArray
@@ -245,6 +286,9 @@ private fun String.normalizedWearableName(): String =
 
 internal expect fun createPlatformDirectBleTransport(): DirectBleTransport
 internal expect fun platformMiWearDeviceProfile(): MiWearDeviceProfile
+internal expect fun platformMiWearClockInfo(instant: Instant): MiWearClockInfo
+
+private class MiWearSessionRestartSignal : Exception()
 
 internal class MiWearV2Connection(
     private val transport: DirectBleTransport,
@@ -253,12 +297,22 @@ internal class MiWearV2Connection(
 ) {
     private val frameDecoder = MiWearFrameDecoder()
     private val pendingFrames = ArrayDeque<MiWearFrame>()
-    private var sequence = 1
+    private val sequenceCounter = MiWearSequenceCounter()
+    private val unacknowledgedFrames = linkedMapOf<Int, ByteArray>()
     private var sessionKeys: MiWearSessionKeys? = null
+    private var authenticated = false
 
     suspend fun authenticate(authKey: ByteArray): MiWearSessionKeys {
         transport.connect(currentTarget ?: error("Missing BLE target"), onProgress)
+        return authenticateCurrentSession(authKey, sessionConfigReceived = false)
+    }
+
+    private suspend fun authenticateCurrentSession(
+        authKey: ByteArray,
+        sessionConfigReceived: Boolean,
+    ): MiWearSessionKeys {
         transport.updateDiagnosticStage(DirectBleProgress.AUTHENTICATING)
+        transport.updateDiagnosticStep(if (sessionConfigReceived) "session_restart_auth" else "session_config")
         onProgress(DirectBleProgress.AUTHENTICATING)
         var derivedKeys: MiWearSessionKeys? = null
         var phoneNonce: ByteArray? = null
@@ -268,66 +322,97 @@ internal class MiWearV2Connection(
         var ccmNonce: ByteArray? = null
         var encryptedDeviceInfo: ByteArray? = null
         try {
-            transport.write(MiWearFrameCodec.sessionConfig())
-            nextFrame(timeoutMillis = SESSION_TIMEOUT_MS) {
-                it.type == MiWearFrameCodec.TYPE_SESSION_CONFIG
-            } ?: throw DirectBleTimeoutException()
-
-            val phoneNonceBytes = CryptographyRandom.Default.nextBytes(AUTH_NONCE_BYTES)
-            phoneNonce = phoneNonceBytes
-            sendPlainCommand(MiWearProto.phoneNonceCommand(phoneNonceBytes))
-            val receivedWatchNonce = nextCommand(timeoutMillis = AUTH_TIMEOUT_MS) { command ->
-                command.type == AUTH_COMMAND_TYPE && command.subtype == AUTH_NONCE_SUBTYPE
-            }?.watchNonce ?: throw DirectBleTimeoutException()
-            watchNonce = receivedWatchNonce
-
-            val keys = MiWearCrypto.deriveSessionKeys(authKey, phoneNonceBytes, receivedWatchNonce.nonce)
-            derivedKeys = keys
-            sessionKeys = keys
-            val validProof = MiWearCrypto.verifyWatchProof(
-                decryptionKey = keys.decryptionKey,
-                watchNonce = receivedWatchNonce.nonce,
-                phoneNonce = phoneNonceBytes,
-                receivedHmac = receivedWatchNonce.hmac,
-            )
-            if (!validProof) {
-                keys.clear()
-                throw DirectBleAuthenticationException()
+            if (!sessionConfigReceived) {
+                transport.updateDiagnosticStep("session_config")
+                transport.write(MiWearFrameCodec.sessionConfig())
+                nextFrame(
+                    timeoutMillis = SESSION_TIMEOUT_MS,
+                    predicate = MiWearFrameCodec::isSessionConfigResponse,
+                )
+                    ?: throw DirectBleTimeoutException()
             }
 
+            var keys: MiWearSessionKeys? = null
+            var nonceAttempts = 0
+            while (keys == null) {
+                val phoneNonceBytes = CryptographyRandom.Default.nextBytes(AUTH_NONCE_BYTES)
+                phoneNonce = phoneNonceBytes
+                transport.updateDiagnosticStep("phone_nonce")
+                sendPlainCommand(MiWearProto.phoneNonceCommand(phoneNonceBytes))
+
+                transport.updateDiagnosticStep("watch_nonce")
+                val receivedWatchNonce = nextCommand(timeoutMillis = AUTH_TIMEOUT_MS) { command ->
+                    command.type == AUTH_COMMAND_TYPE && command.subtype == AUTH_NONCE_SUBTYPE
+                }?.watchNonce ?: throw DirectBleTimeoutException()
+                watchNonce = receivedWatchNonce
+
+                val candidateKeys = MiWearCrypto.deriveSessionKeys(
+                    authKey,
+                    phoneNonceBytes,
+                    receivedWatchNonce.nonce,
+                )
+                val validProof = MiWearCrypto.verifyWatchProof(
+                    decryptionKey = candidateKeys.decryptionKey,
+                    watchNonce = receivedWatchNonce.nonce,
+                    phoneNonce = phoneNonceBytes,
+                    receivedHmac = receivedWatchNonce.hmac,
+                )
+                if (validProof) {
+                    keys = candidateKeys
+                } else {
+                    candidateKeys.clear()
+                    nonceAttempts++
+                    if (nonceAttempts >= MAX_AUTH_NONCE_ATTEMPTS) {
+                        throw DirectBleAuthenticationException()
+                    }
+                    phoneNonceBytes.fill(0)
+                    receivedWatchNonce.nonce.fill(0)
+                    receivedWatchNonce.hmac.fill(0)
+                    phoneNonce = null
+                    watchNonce = null
+                }
+            }
+
+            val session = keys
+            derivedKeys = session
+            sessionKeys = session
+            val confirmedPhoneNonce = phoneNonce ?: error("Phone nonce is unavailable")
+            val confirmedWatchNonce = watchNonce ?: error("Watch nonce is unavailable")
             val encryptedNonceProof = MiWearCrypto.hmacSha256(
-                keys.encryptionKey,
-                phoneNonceBytes + receivedWatchNonce.nonce,
+                session.encryptionKey,
+                confirmedPhoneNonce + confirmedWatchNonce.nonce,
             )
             encryptedNonces = encryptedNonceProof
             val deviceInfoBytes = MiWearProto.deviceInfo(profile, currentTarget?.region ?: DEFAULT_REGION)
             deviceInfo = deviceInfoBytes
-            val ccmNonceBytes = keys.encryptionNonce + ByteArray(CCM_NONCE_SUFFIX_BYTES)
+            val ccmNonceBytes = session.encryptionNonce + ByteArray(CCM_NONCE_SUFFIX_BYTES)
             ccmNonce = ccmNonceBytes
             val encryptedDeviceInfoBytes = MiWearCrypto.encryptCcm(
-                key = keys.encryptionKey,
+                key = session.encryptionKey,
                 nonce = ccmNonceBytes,
                 plaintext = deviceInfoBytes,
             )
             encryptedDeviceInfo = encryptedDeviceInfoBytes
+            transport.updateDiagnosticStep("auth_step3")
             sendPlainCommand(
                 MiWearProto.authStep3Command(encryptedNonceProof, encryptedDeviceInfoBytes),
             )
+            transport.updateDiagnosticStep("auth_confirmation")
             val confirmed = nextCommand(timeoutMillis = AUTH_TIMEOUT_MS) { command ->
                 command.type == AUTH_COMMAND_TYPE && command.subtype == AUTH_STEP3_SUBTYPE
             }
             if (confirmed == null) {
-                keys.clear()
+                session.clear()
                 throw DirectBleTimeoutException()
             }
-            if (confirmed.status?.let { it != 0 } == true) {
-                keys.clear()
-                throw DirectBleAuthenticationException()
-            }
-            return keys
+            authenticated = true
+            transport.updateDiagnosticStep("post_auth_init")
+            sendPostAuthInitialization(session)
+            return session
         } catch (error: Throwable) {
             derivedKeys?.clear()
             sessionKeys = null
+            authenticated = false
             throw error
         } finally {
             phoneNonce?.fill(0)
@@ -342,32 +427,86 @@ internal class MiWearV2Connection(
         }
     }
 
-    suspend fun readBattery(keys: MiWearSessionKeys): Int {
+    private suspend fun sendPostAuthInitialization(keys: MiWearSessionKeys) {
+        listOf(
+            MiWearProto.clockCommand(),
+            MiWearProto.systemGet(DEVICE_INFO_SUBTYPE),
+            MiWearProto.systemGet(DEVICE_STATE_SUBTYPE),
+            MiWearProto.batteryRequest(),
+        ).forEach { command -> sendEncryptedCommand(keys, command) }
+    }
+
+    suspend fun readBattery(keys: MiWearSessionKeys, authKey: ByteArray): Int {
         transport.updateDiagnosticStage(DirectBleProgress.READING_BATTERY)
         onProgress(DirectBleProgress.READING_BATTERY)
-        val standardLevel = try {
-            transport.readBatteryLevel()
-        } catch (error: kotlinx.coroutines.CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            null
-        }
-        standardLevel?.takeIf { it in 0..100 }?.let { return it }
+        var activeKeys = keys
+        var sessionRestarts = 0
+        while (true) {
+            try {
+                transport.updateDiagnosticStep("battery_response")
+                nextBatteryResponse()?.let { return it }
 
-        sendEncryptedCommand(keys, MiWearProto.batteryRequest())
-        return nextCommand(timeoutMillis = BATTERY_TIMEOUT_MS) { command ->
+                val standardLevel = try {
+                    transport.readBatteryLevel()
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+                standardLevel?.takeIf { it in 0..100 }?.let { return it }
+
+                transport.updateDiagnosticStep("battery_request_retry")
+                sendEncryptedCommand(activeKeys, MiWearProto.batteryRequest())
+                return nextBatteryResponse() ?: throw DirectBleTimeoutException()
+            } catch (_: MiWearSessionRestartSignal) {
+                if (sessionRestarts >= MAX_SESSION_RESTARTS) {
+                    transport.updateDiagnosticStep("session_restart_limit")
+                    throw DirectBleTimeoutException()
+                }
+                sessionRestarts++
+                activeKeys = restartSession(authKey)
+            }
+        }
+    }
+
+    private suspend fun nextBatteryResponse(): Int? =
+        nextCommand(timeoutMillis = BATTERY_TIMEOUT_MS) { command ->
             command.type == SYSTEM_COMMAND_TYPE && command.subtype == BATTERY_SUBTYPE
-        }?.batteryPercent ?: throw DirectBleTimeoutException()
+        }?.batteryPercent
+
+    private suspend fun restartSession(authKey: ByteArray): MiWearSessionKeys {
+        transport.updateDiagnosticStep("session_restart")
+        sessionKeys?.clear()
+        sessionKeys = null
+        authenticated = false
+        pendingFrames.clear()
+        frameDecoder.reset()
+        clearUnacknowledgedFrames()
+        return authenticateCurrentSession(authKey, sessionConfigReceived = true)
+    }
+
+    fun clearSessionKeys() {
+        sessionKeys?.clear()
+        sessionKeys = null
+        authenticated = false
+        clearUnacknowledgedFrames()
+    }
+
+    private fun clearUnacknowledgedFrames() {
+        unacknowledgedFrames.values.forEach { it.fill(0) }
+        unacknowledgedFrames.clear()
     }
 
     private suspend fun sendPlainCommand(command: ByteArray) {
+        val sequence = nextSequence()
         val frame = MiWearFrameCodec.data(
-            sequence = nextSequence(),
+            sequence = sequence,
             channel = MiWearFrameCodec.CHANNEL_PROTOBUF,
             opcode = MiWearFrameCodec.OPCODE_PLAIN,
             payload = command,
         )
         try {
+            rememberUnacknowledgedFrame(sequence, frame)
             transport.write(frame)
         } finally {
             command.fill(0)
@@ -377,18 +516,43 @@ internal class MiWearV2Connection(
 
     private suspend fun sendEncryptedCommand(keys: MiWearSessionKeys, command: ByteArray) {
         val encrypted = MiWearCrypto.encryptCtr(keys.encryptionKey, command)
+        val sequence = nextSequence()
         val frame = MiWearFrameCodec.data(
-            sequence = nextSequence(),
+            sequence = sequence,
             channel = MiWearFrameCodec.CHANNEL_PROTOBUF,
             opcode = MiWearFrameCodec.OPCODE_ENCRYPTED,
             payload = encrypted,
         )
         try {
+            rememberUnacknowledgedFrame(sequence, frame)
             transport.write(frame)
         } finally {
             command.fill(0)
             encrypted.fill(0)
             frame.fill(0)
+        }
+    }
+
+    private fun rememberUnacknowledgedFrame(sequence: Int, frame: ByteArray) {
+        unacknowledgedFrames.put(sequence, frame.copyOf())?.fill(0)
+        while (unacknowledgedFrames.size > MiWearFrameCodec.TX_WINDOW) {
+            val oldestSequence = unacknowledgedFrames.keys.first()
+            unacknowledgedFrames.remove(oldestSequence)?.fill(0)
+        }
+    }
+
+    private fun acknowledgeFramesThrough(sequence: Int) {
+        val queuedSequences = unacknowledgedFrames.keys.toList()
+        val acknowledgedIndex = queuedSequences.indexOf(sequence)
+        if (acknowledgedIndex < 0) return
+        queuedSequences.take(acknowledgedIndex + 1).forEach { ackedSequence ->
+            unacknowledgedFrames.remove(ackedSequence)?.fill(0)
+        }
+    }
+
+    private suspend fun resendFramesFrom(expectedSequence: Int) {
+        MiWearFrameCodec.resendSequences(sequenceCounter.peek(), expectedSequence).forEach { sequence ->
+            unacknowledgedFrames[sequence]?.let { transport.write(it) }
         }
     }
 
@@ -401,6 +565,10 @@ internal class MiWearV2Connection(
             val frame = nextFrame(timeoutMillis = (deadline - currentTimeMillis()).coerceAtLeast(1)) {
                 true
             } ?: return null
+            if (MiWearFrameCodec.isSessionConfigResponse(frame)) {
+                if (authenticated) throw MiWearSessionRestartSignal()
+                continue
+            }
             if (frame.type != MiWearFrameCodec.TYPE_DATA || frame.body.size < DATA_PREFIX_BYTES) continue
             val channel = frame.body[0].toInt() and 0xff
             val opcode = frame.body[1].toInt() and 0xff
@@ -445,19 +613,21 @@ internal class MiWearV2Connection(
             val remaining = (deadline - currentTimeMillis()).coerceAtLeast(1)
             val notification = withTimeoutOrNull(remaining) { transport.receiveNotification() } ?: return null
             val decoded = frameDecoder.append(notification)
-            decoded.filter { it.type == MiWearFrameCodec.TYPE_DATA }.forEach { frame ->
-                transport.write(MiWearFrameCodec.acknowledgement(frame.sequence))
+            decoded.forEach { frame ->
+                when (frame.type) {
+                    MiWearFrameCodec.TYPE_DATA -> transport.write(
+                        MiWearFrameCodec.acknowledgement(frame.sequence),
+                    )
+                    MiWearFrameCodec.TYPE_ACK -> acknowledgeFramesThrough(frame.sequence)
+                    MiWearFrameCodec.TYPE_NACK -> resendFramesFrom(frame.sequence)
+                }
             }
             pendingFrames.addAll(decoded)
         }
         return null
     }
 
-    private fun nextSequence(): Int {
-        val result = sequence
-        sequence = (sequence + 1) and 0xff
-        return result
-    }
+    private fun nextSequence(): Int = sequenceCounter.next()
 
     private var currentTarget: DirectBleTarget? = null
 
@@ -473,6 +643,8 @@ internal class MiWearV2Connection(
         const val AUTH_STEP3_SUBTYPE = 27
         const val SYSTEM_COMMAND_TYPE = 2
         const val BATTERY_SUBTYPE = 1
+        const val DEVICE_INFO_SUBTYPE = 2
+        const val DEVICE_STATE_SUBTYPE = 78
         const val AUTH_NONCE_BYTES = 16
         const val CCM_NONCE_SUFFIX_BYTES = 8
         const val DATA_PREFIX_BYTES = 2
@@ -480,6 +652,8 @@ internal class MiWearV2Connection(
         const val AUTH_TIMEOUT_MS = 15_000L
         const val BATTERY_TIMEOUT_MS = 4_000L
         const val DEFAULT_REGION = "CN"
+        const val MAX_AUTH_NONCE_ATTEMPTS = 3
+        const val MAX_SESSION_RESTARTS = 3
     }
 }
 
@@ -493,15 +667,18 @@ internal class DirectBleConnector(
         onProgress: (DirectBleProgress) -> Unit,
     ): Int {
         var transport: DirectBleTransport? = null
+        var connection: MiWearV2Connection? = null
         var keys: MiWearSessionKeys? = null
         return try {
             val createdTransport = transportFactory()
             transport = createdTransport
-            val connection = MiWearV2Connection(createdTransport, profile, onProgress).apply {
+            val createdConnection = MiWearV2Connection(createdTransport, profile, onProgress).apply {
                 setTarget(target)
             }
-            keys = connection.authenticate(authKey)
-            connection.readBattery(keys)
+            connection = createdConnection
+            val authenticatedKeys = createdConnection.authenticate(authKey)
+            keys = authenticatedKeys
+            createdConnection.readBattery(authenticatedKeys, authKey)
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: DirectBleException) {
@@ -510,6 +687,7 @@ internal class DirectBleConnector(
         } catch (error: Exception) {
             throw DirectBleTransportException(transport?.diagnostics(), error)
         } finally {
+            connection?.clearSessionKeys()
             keys?.clear()
             authKey.fill(0)
             transport?.let {

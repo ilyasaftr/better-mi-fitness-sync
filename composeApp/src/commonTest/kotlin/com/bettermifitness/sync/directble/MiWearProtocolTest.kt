@@ -1,6 +1,6 @@
 package com.bettermifitness.sync.directble
 
-import kotlinx.coroutines.test.runTest
+import kotlin.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -29,13 +29,13 @@ class MiWearProtocolTest {
             deviceId = "account-device",
             name = "Xiaomi Smart Band 10",
             model = "miwear.watch.o66gl",
-            bluetoothAddress = "AA:BB:CC:DD:D3:51",
+            bluetoothAddress = "AA:BB:CC:DD:A1:B2",
             region = "CN",
         )
 
-        assertTrue(matchesWearableIdentity("Xiaomi Smart Band 10 D351", target))
-        assertTrue(matchesWearableIdentity("Unknown Wearable D351", target))
-        assertFalse(matchesWearableIdentity("Unknown Wearable 8C9F", target))
+        assertTrue(matchesWearableIdentity("Xiaomi Smart Band 10 A1B2", target))
+        assertTrue(matchesWearableIdentity("Unknown Wearable A1B2", target))
+        assertFalse(matchesWearableIdentity("Unknown Wearable C3D4", target))
         assertTrue(matchesWearableAdvertisement("Unknown Wearable", target, advertisesMiWearService = true))
         assertFalse(matchesWearableAdvertisement("Unknown Wearable", target, advertisesMiWearService = false))
     }
@@ -65,6 +65,43 @@ class MiWearProtocolTest {
         val decoded = MiWearFrameCodec.decode(MiWearFrameCodec.sessionConfig())
         assertNotNull(decoded)
         assertEquals(MiWearFrameCodec.TYPE_SESSION_CONFIG, decoded.type)
+    }
+
+    @Test
+    fun sequenceCounterStartsAtZeroAndWrapsAtOneByte() {
+        val counter = MiWearSequenceCounter()
+        assertEquals(0, counter.next())
+        assertEquals(1, counter.next())
+
+        val wrappingCounter = MiWearSequenceCounter(0xff)
+        assertEquals(0xff, wrappingCounter.next())
+        assertEquals(0, wrappingCounter.next())
+    }
+
+    @Test
+    fun negativeAcknowledgementsAreDecodedAndResendWindowWraps() {
+        val decoded = MiWearFrameCodec.decode(
+            MiWearFrameCodec.encode(MiWearFrame(MiWearFrameCodec.TYPE_NACK, 0xfe, byteArrayOf())),
+        )
+
+        assertNotNull(decoded)
+        assertEquals(MiWearFrameCodec.TYPE_NACK, decoded.type)
+        assertEquals(listOf(0xfe, 0xff, 0), MiWearFrameCodec.resendSequences(next = 1, expected = 0xfe))
+        assertEquals(emptyList(), MiWearFrameCodec.resendSequences(next = 7, expected = 7))
+    }
+
+    @Test
+    fun sessionConfigResponseRequiresTheAcceptanceOpcode() {
+        assertTrue(
+            MiWearFrameCodec.isSessionConfigResponse(
+                MiWearFrame(MiWearFrameCodec.TYPE_SESSION_CONFIG, 0, byteArrayOf(2)),
+            ),
+        )
+        assertFalse(
+            MiWearFrameCodec.isSessionConfigResponse(
+                MiWearFrame(MiWearFrameCodec.TYPE_SESSION_CONFIG, 0, byteArrayOf(1)),
+            ),
+        )
     }
 
     @Test
@@ -99,10 +136,50 @@ class MiWearProtocolTest {
     }
 
     @Test
-    fun deviceInfoEncodesPlatformModelCapabilityAndRegion() {
+    fun iosDeviceInfoEncodesIosTypeApiLevelCapabilityAndUppercaseRegion() {
         assertHexEquals(
-            "080115000010421a066950686f6e6520e6ad800c2a027367",
-            MiWearProto.deviceInfo(MiWearDeviceProfile(deviceTypeCode = 1, model = "iPhone"), "sg"),
+            "0801150000d0411a066950686f6e6520ffffffff0f2a025347",
+            MiWearProto.deviceInfo(
+                MiWearDeviceProfile(
+                    deviceTypeCode = 1,
+                    model = "iPhone",
+                    phoneApiLevel = 26f,
+                    capabilityCode = 0xFFFF_FFFFL,
+                ),
+                "sg",
+            ),
+        )
+    }
+
+    @Test
+    fun androidDeviceInfoUsesAndroidTypeAndProtocolCapability() {
+        assertHexEquals(
+            "080015000010421a05506978656c20e0012a025347",
+            MiWearProto.deviceInfo(
+                MiWearDeviceProfile(
+                    deviceTypeCode = 0,
+                    model = "Pixel",
+                    phoneApiLevel = 36f,
+                    capabilityCode = 224L,
+                ),
+                "sg",
+            ),
+        )
+    }
+
+    @Test
+    fun clockInitializationCommandEncodesLocalTimeAndTimezone() {
+        assertHexEquals(
+            "08021003222222200a0708e80f10021803120808041005180620071a09080010001a035554432000",
+            MiWearProto.clockCommand(
+                instant = Instant.parse("2024-02-03T04:05:06.007Z"),
+                clockInfo = MiWearClockInfo(
+                    standardOffsetQuarterHours = 0,
+                    daylightSavingOffsetQuarterHours = 0,
+                    timeZoneId = "UTC",
+                    is24Hour = true,
+                ),
+            ),
         )
     }
 
