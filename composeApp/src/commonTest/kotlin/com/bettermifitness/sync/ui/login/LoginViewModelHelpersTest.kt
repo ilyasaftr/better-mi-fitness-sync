@@ -43,13 +43,25 @@ class LoginViewModelHelpersTest {
 
     @Test
     fun extractDeviceId_rejectsNonStsRedirects() {
-        assertEquals(
-            "",
-            LoginViewModel.extractDeviceId("https://example.com/healthapp/sts?d=wb_untrusted"),
+        val untrustedUrls = listOf(
+            "https://example.com/healthapp/sts?d=wb_untrusted",
+            "https://sts-hlth.io.mi.com.attacker/healthapp/sts?d=wb_untrusted",
+            "https://sts-hlth.io.mi.com/healthapp/sts-evil?d=wb_untrusted",
+            "https://sts-hlth.io.mi.com/healthapp/sts/extra?d=wb_untrusted",
+            "https://sts-hlth.io.mi.com/healthapp/sts#?d=wb_untrusted",
         )
+        untrustedUrls.forEach { url ->
+            assertEquals("", LoginViewModel.extractDeviceId(url), "must reject $url")
+        }
+    }
+
+    @Test
+    fun extractDeviceId_acceptsUppercaseCanonicalCallback() {
         assertEquals(
-            "",
-            LoginViewModel.extractDeviceId("https://sts-hlth.io.mi.com.attacker/healthapp/sts?d=wb_untrusted"),
+            "wb_trusted",
+            LoginViewModel.extractDeviceId(
+                "HTTPS://STS-HLTH.IO.MI.COM/HEALTHAPP/STS?d=wb_trusted",
+            ),
         )
     }
 
