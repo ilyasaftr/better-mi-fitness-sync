@@ -122,11 +122,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(BrandSpacing.Section),
         ) {
-            if (state.healthNeedsAction) {
+            if (state.healthNeedsAction || state.healthWeightReadMissing) {
                 StatusBanner(
                     title = state.healthStatusTitle,
                     detail = state.healthStatusDetail,
-                    tone = StatusTone.Error,
+                    tone = if (state.healthNeedsAction) StatusTone.Error else StatusTone.Warning,
                     actions = {
                         OutlinedButton(
                             onClick = viewModel::openHealthService,

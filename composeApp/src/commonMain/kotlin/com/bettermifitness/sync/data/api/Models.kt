@@ -140,6 +140,43 @@ data class SpO2Sample(
     val tzIn15Min: Int? = null,
 )
 
+/** Muscle mass (kg) and muscle rate (%) as Mi Fitness stores them. */
+data class MuscleValues(val massKg: Double, val percent: Double)
+
+/**
+ * Muscle values to send to Mi Fitness for this measurement.
+ *
+ * Mi's "Muscle" diagram reads `muscle_rate`, which Mi derives from soft lean
+ * mass: `muscle_rate = soft_lean_mass * 100 / weight` (normal range roughly
+ * 66-91% for men, so it is not skeletal-muscle percentage). Health Connect
+ * and HealthKit lean body mass is fat-free mass, and soft lean mass is
+ * fat-free mass minus bone, so when no real muscle value is present we
+ * derive `muscle_mass = lean - bone` (bone only when sane) and
+ * `muscle_rate = muscle_mass / weight * 100`.
+ *
+ * Real muscle values (e.g. measured by a Mi scale) always win and are never
+ * replaced by the derivation; a missing counterpart is filled from the real
+ * value. Returns null when there is nothing sane to send, so only the muscle
+ * fields are dropped, never the whole payload.
+ */
+fun WeightMeasurement.muscleValuesForMi(): MuscleValues? {
+    if (weightKg <= 0.0) return null
+    val realMass = muscleMassKg?.takeIf { it > 0.0 && it <= weightKg }
+    val realPercent = musclePercent?.takeIf { it in 1.0..100.0 }
+    if (realMass != null || realPercent != null) {
+        val mass = realMass ?: (realPercent!! * weightKg / 100.0)
+        val percent = realPercent ?: (mass / weightKg * 100.0)
+        return MuscleValues(mass, percent)
+    }
+    val lean = leanBodyMassKg?.takeIf { it > 0.0 } ?: return null
+    val bone = boneMassKg?.takeIf { it in 0.1..50.0 && it < lean && it <= weightKg } ?: 0.0
+    val mass = lean - bone
+    if (mass <= 0.0 || mass > weightKg) return null
+    val percent = mass / weightKg * 100.0
+    if (percent !in 30.0..95.0) return null
+    return MuscleValues(mass, percent)
+}
+
 // --- Distance (meters), interval start = epoch seconds ---
 
 @Serializable

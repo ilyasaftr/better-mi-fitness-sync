@@ -1,6 +1,7 @@
 package com.bettermifitness.sync.health
 
 import com.bettermifitness.sync.data.api.WeightMeasurement
+import com.bettermifitness.sync.data.api.muscleValuesForMi
 import kotlin.math.abs
 
 data class TimedHealthValue<T>(
@@ -74,6 +75,14 @@ object WeightCompositionSync {
             return when {
                 hasHealthCompositionDifference(mi, health, supportedFields) ->
                     WeightSyncDirection.HEALTH_TO_MI
+                // Same measurement already in Mi with lean mass but no muscle
+                // values (uploaded before muscle derivation existed): upload
+                // once so Mi's Muscle diagram fills in. After that Mi carries
+                // muscle_rate and this no longer triggers, so no sync loop.
+                WeightCompositionField.LEAN_BODY_MASS in supportedFields &&
+                    mi.muscleMassKg == null && mi.musclePercent == null &&
+                    health.muscleValuesForMi() != null ->
+                    WeightSyncDirection.HEALTH_TO_MI
                 hasMiCompositionDifference(mi, health, supportedFields) ->
                     WeightSyncDirection.MI_TO_HEALTH
                 else -> WeightSyncDirection.NONE
@@ -102,8 +111,11 @@ object WeightCompositionSync {
         leanBodyMassKg = health.leanBodyMassKg ?: mi.leanBodyMassKg,
         bodyWaterMassKg = health.bodyWaterMassKg ?: mi.bodyWaterMassKg,
         bodyWaterPercent = health.bodyWaterPercent ?: mi.bodyWaterPercent,
-        muscleMassKg = health.muscleMassKg ?: mi.muscleMassKg,
-        musclePercent = health.musclePercent ?: mi.musclePercent,
+        // A real muscle value already in Mi (e.g. from a Mi scale) must
+        // survive the merge; health stores do not carry muscle, so the
+        // upload derivation only fills it when Mi has none.
+        muscleMassKg = mi.muscleMassKg ?: health.muscleMassKg,
+        musclePercent = mi.musclePercent ?: health.musclePercent,
         boneMassKg = health.boneMassKg ?: mi.boneMassKg,
         basalMetabolismKcal = health.basalMetabolismKcal ?: mi.basalMetabolismKcal,
         visceralFat = health.visceralFat ?: mi.visceralFat,

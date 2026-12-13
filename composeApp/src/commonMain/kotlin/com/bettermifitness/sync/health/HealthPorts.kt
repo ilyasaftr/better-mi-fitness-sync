@@ -49,6 +49,13 @@ data class HealthReadiness(
     val permissionsGranted: Boolean,
     val serviceName: String,
     val hint: String?,
+    /**
+     * Write access is fine but the read access used to pick up body
+     * composition (body fat, lean body mass, ...) is missing, so those
+     * values silently stay behind on a weight sync. Surfaced as a
+     * non-blocking hint: weight sync still works without it.
+     */
+    val weightReadPermissionsMissing: Boolean = false,
 ) {
     val isReady: Boolean get() = available && permissionsGranted
 
@@ -56,6 +63,7 @@ data class HealthReadiness(
         get() = when {
             !available -> L10n.text(L10n.healthNotAvailable)
             !permissionsGranted -> L10n.text(L10n.healthPermissionsIncomplete)
+            weightReadPermissionsMissing -> L10n.text(L10n.healthAllowAccess)
             else -> L10n.text(L10n.healthReady)
         }
 
@@ -65,6 +73,8 @@ data class HealthReadiness(
                 hint ?: L10n.text(L10n.outcomeHealthDetail)
             !permissionsGranted ->
                 L10n.textFmt(L10n.homeAllowAccessDetail, serviceName)
+            weightReadPermissionsMissing ->
+                L10n.textFmt(L10n.healthWeightReadMissing, serviceName)
             else -> L10n.text(L10n.healthReady)
         }
 }
@@ -84,6 +94,13 @@ interface HealthAvailability {
      */
     suspend fun hasWritePermissions(): Boolean
 
+    /**
+     * Whether the read access for weight body composition is granted.
+     * Platforms that cannot report read access (HealthKit privacy)
+     * return true so no hint is shown.
+     */
+    suspend fun hasWeightReadPermissions(): Boolean
+
     suspend fun readiness(): HealthReadiness {
         val available = isAvailable()
         val granted = if (available) hasWritePermissions() else false
@@ -92,6 +109,7 @@ interface HealthAvailability {
             permissionsGranted = granted,
             serviceName = healthServiceName(),
             hint = availabilityHint(),
+            weightReadPermissionsMissing = available && granted && !hasWeightReadPermissions(),
         )
     }
 }

@@ -11,6 +11,8 @@
     <string name="health_checking">Đang kiểm tra…</string>
     <string name="health_not_available">Dịch vụ sức khỏe không khả dụng trên thiết bị này.</string>
     <string name="health_permissions_incomplete">Quyền ghi chưa đầy đủ — cấp quyền truy cập rồi thử lại.</string>
+    <string name="health_weight_read_missing">Cho phép %s đọc mỡ cơ thể và khối lượng không mỡ để đồng bộ với Mi Fitness. Cân nặng vẫn đồng bộ khi không có quyền này.</string>
+    <string name="weight_composition_rejected">Cân nặng đã đồng bộ với Mi Fitness, nhưng Mi đã từ chối các giá trị thành phần cơ thể (%s). Sẽ thử lại ở lần đồng bộ tiếp theo.</string>
     <string name="health_status_check_failed">Không thể kiểm tra trạng thái dịch vụ sức khỏe.</string>
     <string name="health_write_failed">Dịch vụ sức khỏe không khả dụng.</string>
 

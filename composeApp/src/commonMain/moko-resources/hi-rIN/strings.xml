@@ -11,6 +11,8 @@
     <string name="health_checking">जाँच रहे हैं…</string>
     <string name="health_not_available">इस डिवाइस पर Health सेवा उपलब्ध नहीं है।</string>
     <string name="health_permissions_incomplete">लिखने की अनुमतियाँ अधूरी हैं — एक्सेस दें और पुनः प्रयास करें।</string>
+    <string name="health_weight_read_missing">%s को शरीर की चर्बी और लीन बॉडी मास पढ़ने दें ताकि वे Mi Fitness से सिंक हों। इसके बिना भी वज़न सिंक होता है।</string>
+    <string name="weight_composition_rejected">वज़न Mi Fitness से सिंक हो गया, लेकिन Mi ने बॉडी कंपोज़िशन मान अस्वीकार कर दिए (%s)। अगले सिंक में फिर कोशिश होगी।</string>
     <string name="health_status_check_failed">Health सेवा की स्थिति जाँची नहीं जा सकी।</string>
     <string name="health_write_failed">Health सेवा उपलब्ध नहीं है।</string>
 

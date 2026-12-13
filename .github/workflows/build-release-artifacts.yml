@@ -228,11 +228,19 @@ jobs:
         run: ./gradlew :miclient:androidTest --stacktrace --build-cache --configuration-cache
 
       # PR/manual/dispatch builds stay on debug (fast, debuggable);
-      # v* tag builds ship assembleRelease (non-debuggable, debug-signed).
+      # v* tag builds ship assembleRelease signed with the private
+      # release key from GitHub secrets.
       - name: Build APK (debug for PR, release for tags)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
             TASK=:androidApp:assembleRelease
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
           else
             TASK=:androidApp:assembleDebug
           fi
@@ -249,10 +257,26 @@ jobs:
             fi
           fi
 
+      # Verify R8 release build on PRs too, so minification breakage is
+      # caught before tagging instead of during a release.
+      - name: Build release APK (R8 check, PR only)
+        if: steps.version.outputs.is_release != 'true'
+        run: |
+          ./gradlew :androidApp:assembleRelease \
+            -PversionName=${{ env.VERSION_NAME }} \
+            -PversionCode=${{ env.VERSION_CODE }} \
+            --stacktrace --build-cache --configuration-cache
+          ls -lh androidApp/build/outputs/apk/release/
+
       - name: Stage artifact
         run: |
           mkdir -p dist
-          APK=$(find androidApp/build/outputs/apk -name "*.apk" | head -1)
+          if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
+            APK=$(find androidApp/build/outputs/apk/release -name "*.apk" | head -1)
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK"
+          else
+            APK=$(find androidApp/build/outputs/apk/debug -name "*.apk" | head -1)
+          fi
           test -n "$APK"
           # Stable name for releases/latest/download/BetterMiFitnessSync.apk.
           # Artifact zip holds only this one file; the publish job makes the

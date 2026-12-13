@@ -1,0 +1,1 @@
+Body composition sync fixes and Health Connect sync fixes.

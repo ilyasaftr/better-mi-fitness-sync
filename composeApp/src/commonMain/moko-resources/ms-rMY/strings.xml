@@ -11,6 +11,8 @@
     <string name="health_checking">Menyemak…</string>
     <string name="health_not_available">Perkhidmatan Health tidak tersedia pada peranti ini.</string>
     <string name="health_permissions_incomplete">Kebenaran tulis tidak lengkap — benarkan akses dan cuba lagi.</string>
+    <string name="health_weight_read_missing">Benarkan %s membaca lemak badan dan jisim tanpa lemak supaya ia boleh disegerakkan ke Mi Fitness. Berat tetap disegerakkan tanpanya.</string>
+    <string name="weight_composition_rejected">Berat disegerakkan ke Mi Fitness, tetapi Mi menolak nilai komposisi badan (%s). Ia akan dicuba semula pada penyegerakan seterusnya.</string>
     <string name="health_status_check_failed">Tidak dapat menyemak status perkhidmatan Health.</string>
     <string name="health_write_failed">Perkhidmatan Health tidak tersedia.</string>
 

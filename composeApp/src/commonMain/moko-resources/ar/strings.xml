@@ -11,6 +11,8 @@
     <string name="health_checking">جارٍ التحقّق…</string>
     <string name="health_not_available">خدمة الصحة غير متوفّرة على هذا الجهاز.</string>
     <string name="health_permissions_incomplete">أذونات الكتابة غير مكتملة — امنح الوصول وأعد المحاولة.</string>
+    <string name="health_weight_read_missing">اسمح لـ %s بقراءة نسبة دهون الجسم وكتلة الجسم الخالية من الدهون حتى تتم مزامنتها مع Mi Fitness. تتم مزامنة الوزن بدونها أيضًا.</string>
+    <string name="weight_composition_rejected">تمت مزامنة الوزن مع Mi Fitness، لكن Mi رفض قيم تكوين الجسم (%s). ستتم إعادة المحاولة في المزامنة التالية.</string>
     <string name="health_status_check_failed">تعذّر التحقّق من حالة خدمة الصحة.</string>
     <string name="health_write_failed">خدمة الصحة غير متوفّرة.</string>
 

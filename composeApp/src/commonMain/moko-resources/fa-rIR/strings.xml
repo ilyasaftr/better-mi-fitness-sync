@@ -11,6 +11,8 @@
     <string name="health_checking">در حال بررسی…</string>
     <string name="health_not_available">سرویس Health در این دستگاه در دسترس نیست.</string>
     <string name="health_permissions_incomplete">مجوزهای نوشتن ناقص است — دسترسی بدهید و دوباره تلاش کنید.</string>
+    <string name="health_weight_read_missing">به %s اجازه دهید چربی بدن و توده بدون چربی را بخواند تا با Mi Fitness همگام شوند. وزن بدون آن هم همگام می‌شود.</string>
+    <string name="weight_composition_rejected">وزن با Mi Fitness همگام شد، اما Mi مقادیر ترکیب بدن را رد کرد (%s). در همگام‌سازی بعدی دوباره تلاش می‌شود.</string>
     <string name="health_status_check_failed">بررسی وضعیت سرویس Health امکان‌پذیر نبود.</string>
     <string name="health_write_failed">سرویس Health در دسترس نیست.</string>
 

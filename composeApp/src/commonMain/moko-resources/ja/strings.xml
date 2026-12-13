@@ -11,6 +11,8 @@
     <string name="health_checking">確認中…</string>
     <string name="health_not_available">このデバイスではヘルスサービスを利用できません。</string>
     <string name="health_permissions_incomplete">書き込み権限が不完全です — アクセスを許可してからもう一度お試しください。</string>
+    <string name="health_weight_read_missing">%s が体脂肪率と除脂肪量を読み取り、Mi Fitness に同期できるように許可してください。許可がなくても体重は同期されます。</string>
+    <string name="weight_composition_rejected">体重は Mi Fitness に同期されましたが、Mi が体組成の値を拒否しました (%s)。次回の同期で再試行されます。</string>
     <string name="health_status_check_failed">ヘルスサービスの状態を確認できませんでした。</string>
     <string name="health_write_failed">ヘルスサービスを利用できません。</string>
 

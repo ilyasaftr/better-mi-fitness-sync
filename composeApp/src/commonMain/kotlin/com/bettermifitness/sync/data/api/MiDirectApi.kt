@@ -28,7 +28,8 @@ internal object WeightUploadPayload {
             measurement.bodyWaterPercent != null ||
             measurement.boneMassKg != null ||
             measurement.basalMetabolismKcal != null ||
-            measurement.fatMassKg != null
+            measurement.fatMassKg != null ||
+            measurement.muscleValuesForMi() != null
 
     fun valueJson(measurement: WeightMeasurement, includeComposition: Boolean = true): String {
         val waterPercent = measurement.bodyWaterPercent
@@ -37,6 +38,7 @@ internal object WeightUploadPayload {
             }
         val fatMass = measurement.fatMassKg
             ?: measurement.bodyFatPercent?.let { measurement.weightKg * it / 100.0 }
+        val muscle = measurement.muscleValuesForMi()
         return buildString {
             append("""{"weight":${measurement.weightKg},"time":${measurement.timestamp}""")
             measurement.tzIn15Min?.let { append(""","timezone":$it""") }
@@ -48,12 +50,17 @@ internal object WeightUploadPayload {
                     "body_moisture_mass" to measurement.bodyWaterMassKg,
                     "moisture_rate" to waterPercent,
                     "bone_mass" to measurement.boneMassKg,
+                    "muscle_mass" to muscle?.massKg,
+                    "muscle_rate" to muscle?.percent,
                     "basal_metabolism" to measurement.basalMetabolismKcal,
                     "fat_mass" to fatMass,
                 ).forEach { (key, value) ->
                     value?.let {
+                        // Mi's Weight.basal_metabolism is int32; a fractional
+                        // value (e.g. openScale 2141.75) rejects the whole
+                        // composition payload, so always send an integer.
                         val serialized = if (key == "basal_metabolism") {
-                            formatIntegralIfWhole(it)
+                            kotlin.math.floor(it + 0.5).toLong().toString()
                         } else {
                             it.toString()
                         }
@@ -65,10 +72,38 @@ internal object WeightUploadPayload {
         }
     }
 
-    private fun formatIntegralIfWhole(value: Double): String =
-        if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
-
     fun shouldRetryWithoutComposition(result: JsonElement): Boolean = !isAccepted(result)
+
+    /** Composition field names present in the payload, for diagnostics (never values). */
+    fun compositionFieldNames(measurement: WeightMeasurement): List<String> = listOfNotNull(
+        "body_fat_rate".takeIf { measurement.bodyFatPercent != null },
+        "fat_free_body".takeIf { measurement.leanBodyMassKg != null },
+        "bmi".takeIf { measurement.bmi != null },
+        "body_moisture_mass".takeIf { measurement.bodyWaterMassKg != null },
+        "moisture_rate".takeIf {
+            measurement.bodyWaterPercent != null || measurement.bodyWaterMassKg != null
+        },
+        "bone_mass".takeIf { measurement.boneMassKg != null },
+        "basal_metabolism".takeIf { measurement.basalMetabolismKcal != null },
+        "fat_mass".takeIf {
+            measurement.fatMassKg != null || measurement.bodyFatPercent != null
+        },
+        "muscle_mass".takeIf { measurement.muscleValuesForMi() != null },
+        "muscle_rate".takeIf { measurement.muscleValuesForMi() != null },
+    )
+
+    fun rejectionCode(result: JsonElement): Int? = try {
+        result.jsonObject["code"]?.jsonPrimitive?.content?.toIntOrNull()
+    } catch (_: Exception) {
+        null
+    }
+
+    fun rejectionMessage(result: JsonElement): String? = try {
+        val obj = result.jsonObject
+        (obj["message"] ?: obj["msg"])?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+        null
+    }
 
     fun isAccepted(result: JsonElement): Boolean {
         val code = try {
@@ -78,6 +113,19 @@ internal object WeightUploadPayload {
         }
         return code == null || code == 0
     }
+}
+
+sealed interface WeightUploadResult {
+    data object Accepted : WeightUploadResult
+
+    /** Weight was stored, but Mi rejected the body composition fields. */
+    data class AcceptedWithoutComposition(
+        val fields: List<String>,
+        val rejectionCode: Int?,
+        val rejectionMessage: String?,
+    ) : WeightUploadResult
+
+    data class Rejected(val code: Int?, val message: String?) : WeightUploadResult
 }
 
 /**
@@ -387,7 +435,7 @@ class MiDirectApi(private val client: MiDataClient) {
     suspend fun uploadWeight(
         measurement: WeightMeasurement,
         phoneIdOverride: String? = null,
-    ): Boolean {
+    ): WeightUploadResult {
         val phoneId = phoneIdOverride?.takeIf { it.isNotBlank() } ?: client.phoneId
         val tzUnits = measurement.tzIn15Min
         val offsetSec = tzUnits?.let {
@@ -398,16 +446,58 @@ class MiDirectApi(private val client: MiDataClient) {
             postWeight(phoneId, measurement, offsetSec, includeComposition = true)
         } catch (e: MiApiException.Server) {
             if (!hasComposition || e.httpOrBusinessCode !in 400..499) throw e
-            return WeightUploadPayload.isAccepted(
-                postWeight(phoneId, measurement, offsetSec, includeComposition = false),
+            return retryWeightOnly(
+                phoneId,
+                measurement,
+                offsetSec,
+                rejectionCode = e.httpOrBusinessCode,
+                rejectionMessage = e.message,
             )
         }
         if (hasComposition && WeightUploadPayload.shouldRetryWithoutComposition(result)) {
-            return WeightUploadPayload.isAccepted(
-                postWeight(phoneId, measurement, offsetSec, includeComposition = false),
+            return retryWeightOnly(
+                phoneId,
+                measurement,
+                offsetSec,
+                rejectionCode = WeightUploadPayload.rejectionCode(result),
+                rejectionMessage = WeightUploadPayload.rejectionMessage(result),
             )
         }
-        return WeightUploadPayload.isAccepted(result)
+        return if (WeightUploadPayload.isAccepted(result)) {
+            WeightUploadResult.Accepted
+        } else {
+            WeightUploadResult.Rejected(
+                code = WeightUploadPayload.rejectionCode(result),
+                message = WeightUploadPayload.rejectionMessage(result),
+            )
+        }
+    }
+
+    /**
+     * Mi refused the payload with body composition: keep the weight by
+     * retrying without it, but report the drop instead of plain success
+     * so the sync result shows a partial failure with Mi's reason.
+     */
+    private suspend fun retryWeightOnly(
+        phoneId: String,
+        measurement: WeightMeasurement,
+        offsetSec: Int,
+        rejectionCode: Int?,
+        rejectionMessage: String?,
+    ): WeightUploadResult {
+        val retry = postWeight(phoneId, measurement, offsetSec, includeComposition = false)
+        return if (WeightUploadPayload.isAccepted(retry)) {
+            WeightUploadResult.AcceptedWithoutComposition(
+                fields = WeightUploadPayload.compositionFieldNames(measurement),
+                rejectionCode = rejectionCode,
+                rejectionMessage = rejectionMessage,
+            )
+        } else {
+            WeightUploadResult.Rejected(
+                code = WeightUploadPayload.rejectionCode(retry),
+                message = WeightUploadPayload.rejectionMessage(retry),
+            )
+        }
     }
 
     private suspend fun postWeight(

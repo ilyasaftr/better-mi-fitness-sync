@@ -11,6 +11,8 @@
     <string name="health_checking">جانچ ہو رہی ہے…</string>
     <string name="health_not_available">اس ڈیوائس پر Health سروس دستیاب نہیں ہے۔</string>
     <string name="health_permissions_incomplete">لکھنے کی اجازتیں نامکمل ہیں — رسائی دیں اور دوبارہ کوشش کریں۔</string>
+    <string name="health_weight_read_missing">%s کو جسمانی چربی اور بغیر چربی کے وزن کو پڑھنے کی اجازت دیں تاکہ وہ Mi Fitness سے ہم آہنگ ہو سکیں۔ وزن اس کے بغیر بھی ہم آہنگ ہوتا ہے۔</string>
+    <string name="weight_composition_rejected">وزن Mi Fitness سے ہم آہنگ ہو گیا، لیکن Mi نے جسمانی ساخت کی اقدار مسترد کر دیں (%s)۔ اگلی ہم آہنگی میں دوبارہ کوشش کی جائے گی۔</string>
     <string name="health_status_check_failed">Health سروس کی حالت جانچ نہیں جا سکی۔</string>
     <string name="health_write_failed">Health سروس دستیاب نہیں ہے۔</string>
 

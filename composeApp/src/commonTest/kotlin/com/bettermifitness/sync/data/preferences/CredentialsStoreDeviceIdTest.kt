@@ -201,44 +201,41 @@ class CredentialsStoreDeviceIdTest {
     }
 
     @Test
-    fun browserCandidateCannotReplaceExistingDeviceId() = runTest {
-        val existing = "wb_existing-device-id"
-        val dataStore = FakeDataStore(initialDeviceId = existing)
-        val platformStore = FakePlatformDeviceIdStore()
-
-        val deviceId = CredentialsStore(dataStore, platformStore)
-            .restoreDeviceId("wb_browser-device-id")
-
-        assertEquals(existing, deviceId)
-        assertEquals(existing, dataStore.deviceId())
-        assertEquals(listOf(existing), platformStore.savedDeviceIds)
-    }
-
-    @Test
-    fun platformIdTakesPrecedenceOverBrowserCandidate() = runTest {
-        val stable = "wb_platform-device-id"
+    fun browserRedirectIdReplacesPlatformIdAndSurvivesResolution() = runTest {
+        val platformId = "wb_android-derived-id"
+        val browserId = "wb_browser-cookie-id"
         val dataStore = FakeDataStore()
-        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = stable)
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = platformId)
+        val credentials = CredentialsStore(dataStore, platformStore)
 
-        val deviceId = CredentialsStore(dataStore, platformStore)
-            .restoreDeviceId("wb_browser-device-id")
+        credentials.adoptBrowserTrustedDeviceId(browserId)
 
-        assertEquals(stable, deviceId)
-        assertEquals(stable, dataStore.deviceId())
-        assertTrue(platformStore.savedDeviceIds.isEmpty())
-    }
-
-    @Test
-    fun browserCandidateIsPersistedWhenNoStoredOrPlatformIdExists() = runTest {
-        val browserId = "wb_browser-device-id"
-        val dataStore = FakeDataStore()
-        val platformStore = FakePlatformDeviceIdStore()
-
-        val deviceId = CredentialsStore(dataStore, platformStore).restoreDeviceId(browserId)
-
-        assertEquals(browserId, deviceId)
         assertEquals(browserId, dataStore.deviceId())
-        assertTrue(dataStore.deviceIdPendingPlatform())
+        assertFalse(dataStore.deviceIdPendingPlatform())
+        assertEquals(browserId, credentials.ensureDeviceId())
+        assertEquals(0, platformStore.loadCount)
+        assertEquals(listOf(browserId, browserId), platformStore.savedDeviceIds)
+    }
+
+    @Test
+    fun browserRedirectIdReplacesDifferentStoredId() = runTest {
+        val existing = "wb_existing-device-id"
+        val browserId = "wb_browser-cookie-id"
+        val dataStore = FakeDataStore(
+            initialDeviceId = existing,
+            initialDeviceIdPendingPlatform = true,
+        )
+        val platformStore = FakePlatformDeviceIdStore(stableDeviceId = existing).apply {
+            saveFailure = IllegalStateException("Keychain unavailable")
+        }
+        val credentials = CredentialsStore(dataStore, platformStore)
+
+        credentials.adoptBrowserTrustedDeviceId(browserId)
+
+        assertEquals(browserId, dataStore.deviceId())
+        assertFalse(dataStore.deviceIdPendingPlatform())
+        assertEquals(browserId, credentials.ensureDeviceId())
+        assertEquals(0, platformStore.loadCount)
         assertTrue(platformStore.savedDeviceIds.isEmpty())
     }
 
@@ -318,7 +315,7 @@ class CredentialsStoreDeviceIdTest {
     }
 
     @Test
-    fun pendingIdStaysFixedThroughoutOtpAndBrowserFallback() = runTest {
+    fun pendingIdStaysFixedBeforeBrowserRedirectIsPasted() = runTest {
         val provisional = "wb_provisional-fallback"
         val dataStore = FakeDataStore(
             initialDeviceId = provisional,
@@ -328,7 +325,6 @@ class CredentialsStoreDeviceIdTest {
         val credentials = CredentialsStore(dataStore, platformStore)
 
         assertEquals(provisional, credentials.ensureDeviceId())
-        assertEquals(provisional, credentials.restoreDeviceId("wb_browser-redirect-id"))
         credentials.backfillPlatformDeviceIdIfPresent()
 
         assertEquals(provisional, dataStore.deviceId())

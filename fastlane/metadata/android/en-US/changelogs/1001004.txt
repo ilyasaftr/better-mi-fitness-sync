@@ -1,0 +1,1 @@
+Muscle mass and rate now sync to Mi Fitness. Android release signing key changed, reinstall once if update fails.

@@ -10,6 +10,8 @@
     <string name="health_checking">Memeriksa…</string>
     <string name="health_not_available">Layanan kesehatan tidak tersedia di perangkat ini.</string>
     <string name="health_permissions_incomplete">Izin tulis belum lengkap — izinkan akses lalu coba lagi.</string>
+    <string name="health_weight_read_missing">Izinkan %s membaca lemak tubuh dan massa bebas lemak agar dapat disinkronkan ke Mi Fitness. Berat badan tetap tersinkron tanpa itu.</string>
+    <string name="weight_composition_rejected">Berat badan tersinkron ke Mi Fitness, tetapi Mi menolak nilai komposisi tubuh (%s). Akan dicoba lagi pada sinkronisasi berikutnya.</string>
     <string name="health_status_check_failed">Tidak dapat memeriksa status layanan kesehatan.</string>
     <string name="health_write_failed">Layanan kesehatan tidak tersedia.</string>
 

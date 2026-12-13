@@ -1,6 +1,7 @@
 package com.bettermifitness.sync.health
 
 import android.content.Context
+import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.BasalMetabolicRateRecord
 import androidx.health.connect.client.records.BodyFatRecord
@@ -266,8 +267,12 @@ internal class AndroidWeightHealthStore(
             } while (pageToken != null)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            // A missing companion permission must not hide the weight sample.
+        } catch (e: Exception) {
+            // A missing companion permission must not hide the weight
+            // sample, but it must not be silent either: without this
+            // log, "no body composition" and "no read permission" look
+            // identical when diagnosing a weight-only sync.
+            Log.w(TAG, "could not read weight companions for ${T::class.simpleName}", e)
         }
         return records
     }
@@ -290,6 +295,7 @@ internal class AndroidWeightHealthStore(
     }
 
     private companion object {
+        const val TAG = "WeightHealthStore"
         const val HEALTH_WRITE_CHUNK_SIZE = 300
     }
 }

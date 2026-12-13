@@ -36,6 +36,7 @@ expect class HealthWriter : HealthStore {
     override fun supportedWeightCompositionFields(): Set<WeightCompositionField>
     override suspend fun isAvailable(): Boolean
     override suspend fun hasWritePermissions(): Boolean
+    override suspend fun hasWeightReadPermissions(): Boolean
     override suspend fun requestPermissions()
     override fun healthServiceName(): String
     override suspend fun availabilityHint(): String?

@@ -10,8 +10,8 @@ fun appVersionProp(name: String, envKey: String, default: String): String =
         ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
         ?: default
 
-val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "1.0.6")
-val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "1000006").toInt()
+val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "1.1.4")
+val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "1001004").toInt()
 
 android {
     namespace = "com.bettermifitness.sync"
@@ -40,11 +40,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // Release variant for tagged GitHub releases; PR builds stay on debug.
-    // Signed with the committed debug keystore below (public debug credentials,
-    // stable across CI runners) so updates install without uninstall; the release
-    // build type still applies the real release flags (non-debuggable)
-    // so public downloads never ship a debuggable APK.
+    // Release builds use the private release key when its environment
+    // variables are set (GitHub release CI). Without them, for example
+    // F-Droid and local builds, the release APK is left unsigned so the
+    // builder can sign it with its own key.
+    val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
     signingConfigs {
         getByName("debug") {
             storeFile = file("debug.keystore")
@@ -52,11 +52,22 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        if (!releaseKeystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

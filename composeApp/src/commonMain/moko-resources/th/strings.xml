@@ -11,6 +11,8 @@
     <string name="health_checking">กำลังตรวจสอบ…</string>
     <string name="health_not_available">บริการสุขภาพไม่พร้อมใช้งานบนอุปกรณ์นี้</string>
     <string name="health_permissions_incomplete">สิทธิ์การเขียนไม่สมบูรณ์ — อนุญาตการเข้าถึงแล้วลองอีกครั้ง</string>
+    <string name="health_weight_read_missing">อนุญาตให้ %s อ่านไขมันในร่างกายและมวลร่างกายไร้ไขมัน เพื่อซิงค์ไปยัง Mi Fitness น้ำหนักยังซิงค์ได้แม้ไม่อนุญาต</string>
+    <string name="weight_composition_rejected">ซิงค์น้ำหนักไปยัง Mi Fitness แล้ว แต่ Mi ปฏิเสธค่าองค์ประกอบร่างกาย (%s) จะลองอีกครั้งในการซิงค์ถัดไป</string>
     <string name="health_status_check_failed">ไม่สามารถตรวจสอบสถานะบริการสุขภาพได้</string>
     <string name="health_write_failed">บริการสุขภาพไม่พร้อมใช้งาน</string>
 
