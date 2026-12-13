@@ -11,6 +11,8 @@
     <string name="health_checking">Prüfe…</string>
     <string name="health_not_available">Der Gesundheitsdienst ist auf diesem Gerät nicht verfügbar.</string>
     <string name="health_permissions_incomplete">Schreibberechtigungen unvollständig — gewähre Zugriff und versuche es erneut.</string>
+    <string name="health_weight_read_missing">Erlaube %s, Körperfett und fettfreie Masse zu lesen, damit sie mit Mi Fitness synchronisiert werden. Das Gewicht wird auch ohne synchronisiert.</string>
+    <string name="weight_composition_rejected">Das Gewicht wurde mit Mi Fitness synchronisiert, aber Mi hat die Körperzusammensetzungswerte abgelehnt (%s). Sie werden bei der nächsten Synchronisierung erneut versucht.</string>
     <string name="health_status_check_failed">Status des Gesundheitsdienstes konnte nicht geprüft werden.</string>
     <string name="health_write_failed">Der Gesundheitsdienst ist nicht verfügbar.</string>
 

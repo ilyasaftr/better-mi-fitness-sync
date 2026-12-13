@@ -11,6 +11,8 @@
     <string name="health_checking">检查中…</string>
     <string name="health_not_available">此设备上无法使用健康服务。</string>
     <string name="health_permissions_incomplete">写入权限不完整 — 请授予访问权限后重试。</string>
+    <string name="health_weight_read_missing">允许 %s 读取体脂率和去脂体重，以便同步到 Mi Fitness。没有此权限体重仍可同步。</string>
+    <string name="weight_composition_rejected">体重已同步到 Mi Fitness，但 Mi 拒绝了身体成分值（%s）。下次同步时将重试。</string>
     <string name="health_status_check_failed">无法检查健康服务状态。</string>
     <string name="health_write_failed">健康服务不可用。</string>
 

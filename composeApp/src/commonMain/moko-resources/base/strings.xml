@@ -11,6 +11,8 @@
     <string name="health_checking">Checking…</string>
     <string name="health_not_available">Health service is not available on this device.</string>
     <string name="health_permissions_incomplete">Write permissions incomplete — grant access and try again.</string>
+    <string name="health_weight_read_missing">Allow %s to read body fat and lean body mass so they can sync to Mi Fitness. Weight still syncs without it.</string>
+    <string name="weight_composition_rejected">Weight synced to Mi Fitness, but Mi rejected the body composition values (%s). They will be retried on the next sync.</string>
     <string name="health_status_check_failed">Could not check health service status.</string>
     <string name="health_write_failed">Health service is not available.</string>
 

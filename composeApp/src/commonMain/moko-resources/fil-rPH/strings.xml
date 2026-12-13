@@ -11,6 +11,8 @@
     <string name="health_checking">Sinusuri…</string>
     <string name="health_not_available">Hindi available ang serbisyo ng Health sa device na ito.</string>
     <string name="health_permissions_incomplete">Hindi kumpleto ang mga write permission — payagan ang access at subukan ulit.</string>
+    <string name="health_weight_read_missing">Payagan ang %s na basahin ang body fat at lean body mass para ma-sync ang mga ito sa Mi Fitness. Nasi-sync pa rin ang timbang kahit wala ito.</string>
+    <string name="weight_composition_rejected">Na-sync ang timbang sa Mi Fitness, pero tinanggihan ng Mi ang mga value ng body composition (%s). Susubukan ulit sa susunod na sync.</string>
     <string name="health_status_check_failed">Hindi masuri ang status ng serbisyo ng Health.</string>
     <string name="health_write_failed">Hindi available ang serbisyo ng Health.</string>
 

@@ -11,6 +11,8 @@
     <string name="health_checking">Kontrol ediliyor…</string>
     <string name="health_not_available">Sağlık hizmeti bu cihazda kullanılamıyor.</string>
     <string name="health_permissions_incomplete">Yazma izinleri eksik — erişim verin ve tekrar deneyin.</string>
+    <string name="health_weight_read_missing">Vücut yağı ve yağsız vücut kütlesinin Mi Fitness ile senkronize edilebilmesi için %s uygulamasının bunları okumasına izin verin. Kilo, bu olmadan da senkronize edilir.</string>
+    <string name="weight_composition_rejected">Kilo Mi Fitness ile senkronize edildi ancak Mi, vücut kompozisyonu değerlerini reddetti (%s). Bir sonraki senkronizasyonda tekrar denenecek.</string>
     <string name="health_status_check_failed">Sağlık hizmeti durumu kontrol edilemedi.</string>
     <string name="health_write_failed">Sağlık hizmeti kullanılamıyor.</string>
 

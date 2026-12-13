@@ -11,6 +11,8 @@
     <string name="health_checking">Ellenőrzés…</string>
     <string name="health_not_available">Health szolgáltatás nem érhető el ezen az eszközön.</string>
     <string name="health_permissions_incomplete">Az írási engedélyek hiányosak – engedélyezze a hozzáférést és próbálja újra.</string>
+    <string name="health_weight_read_missing">Engedélyezd, hogy a %s olvassa a testzsírt és a zsírmentes testtömeget, hogy szinkronizálódjanak a Mi Fitnesszel. A súly enélkül is szinkronizálódik.</string>
+    <string name="weight_composition_rejected">A súly szinkronizálódott a Mi Fitnesszel, de a Mi elutasította a testösszetétel-értékeket (%s). A következő szinkronizáláskor újra megpróbáljuk.</string>
     <string name="health_status_check_failed">Nem sikerült ellenőrizni a Health szolgáltatás állapotát.</string>
     <string name="health_write_failed">Health szolgáltatás nem érhető el.</string>
 

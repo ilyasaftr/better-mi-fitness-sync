@@ -224,7 +224,9 @@ fun HomeScreen(
                 state = state,
                 healthName = healthName,
                 onHealthClick = {
-                    if (state.healthNeedsAction) viewModel.openHealthService()
+                    if (state.healthNeedsAction || state.healthWeightReadMissing) {
+                        viewModel.openHealthService()
+                    }
                 },
                 onSyncOptionsClick = onSettingsClick,
             )
@@ -315,6 +317,13 @@ private fun blockingBanner(state: HomeUiState, healthName: String): Banner? {
             error = true,
         )
     }
+    if (state.healthWeightReadMissing) {
+        return Banner(
+            title = L10n.text(L10n.healthAllowAccess),
+            detail = state.healthStatusDetail,
+            error = false,
+        )
+    }
     if (state.enabledMetricsCount == 0) {
         return Banner(
             title = L10n.text(L10n.homeNothingSelectedTitle),
@@ -385,7 +394,8 @@ private fun SetupSection(
                     },
                     title = healthName,
                     trailing = when {
-                        state.healthNeedsAction -> L10n.string(L10n.healthAllowAccess)
+                        state.healthNeedsAction || state.healthWeightReadMissing ->
+                            L10n.string(L10n.healthAllowAccess)
                         state.healthReady -> L10n.string(L10n.healthReady)
                         else -> state.healthStatusTitle.ifBlank { L10n.string(L10n.healthChecking) }
                     },
@@ -394,8 +404,12 @@ private fun SetupSection(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    showChevron = state.healthNeedsAction,
-                    onClick = if (state.healthNeedsAction) onHealthClick else null,
+                    showChevron = state.healthNeedsAction || state.healthWeightReadMissing,
+                    onClick = if (state.healthNeedsAction || state.healthWeightReadMissing) {
+                        onHealthClick
+                    } else {
+                        null
+                    },
                 )
                 HorizontalDivider(Modifier.padding(start = 52.dp))
                 SetupRow(

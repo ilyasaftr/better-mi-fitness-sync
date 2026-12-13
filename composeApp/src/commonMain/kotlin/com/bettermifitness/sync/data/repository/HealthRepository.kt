@@ -4,6 +4,7 @@ import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.SessionRefreshResult
 import com.bettermifitness.sync.data.api.HeartRateEntry
 import com.bettermifitness.sync.data.api.MiDirectApi
+import com.bettermifitness.sync.data.api.WeightUploadResult
 import com.bettermifitness.sync.data.api.SleepEntry
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
@@ -19,6 +20,7 @@ import com.bettermifitness.sync.health.HealthTimePolicy
 import com.bettermifitness.sync.health.WeightCompositionSync
 import com.bettermifitness.sync.health.WeightSyncDirection
 import com.bettermifitness.sync.health.WorkoutWritePlanner
+import com.bettermifitness.sync.i18n.L10n
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -587,10 +589,25 @@ class HealthRepository(
                     } else {
                         healthMeasurement
                     }
-                    if (!api.uploadWeight(upload)) {
-                        throw IllegalStateException("Mi weight upload failed")
+                    when (val result = api.uploadWeight(upload)) {
+                        WeightUploadResult.Accepted -> 1
+                        is WeightUploadResult.AcceptedWithoutComposition -> {
+                            // Weight is stored; surface the composition
+                            // drop as a partial failure instead of plain
+                            // success. The next sync sees the composition
+                            // difference again and retries it.
+                            val reason = listOfNotNull(
+                                result.rejectionCode?.let { "code $it" },
+                                result.rejectionMessage,
+                                result.fields.joinToString(", ").takeIf { it.isNotEmpty() },
+                            ).joinToString(": ")
+                            throw IllegalStateException(
+                                L10n.textFmt(L10n.weightCompositionRejected, reason),
+                            )
+                        }
+                        is WeightUploadResult.Rejected ->
+                            throw IllegalStateException("Mi weight upload failed")
                     }
-                    1
                 }
             }
         }
