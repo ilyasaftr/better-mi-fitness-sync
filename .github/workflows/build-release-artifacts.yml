@@ -249,6 +249,17 @@ jobs:
             fi
           fi
 
+      # Verify R8 release build on PRs too, so minification breakage is
+      # caught before tagging instead of during a release.
+      - name: Build release APK (R8 check, PR only)
+        if: steps.version.outputs.is_release != 'true'
+        run: |
+          ./gradlew :androidApp:assembleRelease \
+            -PversionName=${{ env.VERSION_NAME }} \
+            -PversionCode=${{ env.VERSION_CODE }} \
+            --stacktrace --build-cache --configuration-cache
+          ls -lh androidApp/build/outputs/apk/release/
+
       - name: Stage artifact
         run: |
           mkdir -p dist
