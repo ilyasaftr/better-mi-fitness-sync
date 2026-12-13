@@ -20,6 +20,9 @@ import com.bettermifitness.sync.directble.DirectBleTimeoutException
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
+import com.bettermifitness.sync.health.HealthSampleWriter
+import com.bettermifitness.sync.directble.MiWearActivityPreview
+import com.bettermifitness.sync.directble.MiWearDirectHealthSyncer
 import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.util.RelativeTime
 import com.mifitness.miclient.api.MiPairedDevice
@@ -74,6 +77,8 @@ data class SettingsUiState(
     val directError: String? = null,
     val directActivitySummary: String? = null,
     val directDebugLog: List<String> = emptyList(),
+    val directHealthSyncStatus: String? = null,
+    val directHealthSyncSummary: String? = null,
 )
 
 data class DirectDeviceSummary(
@@ -94,6 +99,7 @@ class SettingsViewModel internal constructor(
     private val syncPreferences: SyncPreferences,
     private val healthAvailability: HealthAvailability,
     private val healthPermissions: HealthPermissionRequester,
+    private val healthWriter: HealthSampleWriter,
     private val tokenStore: TokenStore,
     private val session: MiSessionManager,
     private val directAuthKeys: DirectAuthKeyStore,
@@ -105,6 +111,7 @@ class SettingsViewModel internal constructor(
 
     private val showShortcutsHelp = AutoSyncPlatform.supportsShortcutsHelp()
     private var directTargets: Map<String, DirectBleTarget> = emptyMap()
+    private var directActivityPreview: MiWearActivityPreview? = null
     private var directConnectJob: Job? = null
 
     private val localState = MutableStateFlow(
@@ -195,6 +202,8 @@ class SettingsViewModel internal constructor(
             directError = local.directError,
             directActivitySummary = local.directActivitySummary,
             directDebugLog = local.directDebugLog,
+            directHealthSyncStatus = local.directHealthSyncStatus,
+            directHealthSyncSummary = local.directHealthSyncSummary,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -221,6 +230,7 @@ class SettingsViewModel internal constructor(
 
     fun refreshDirectDevices() {
         if (localState.value.directDevicesLoading) return
+        directActivityPreview = null
         localState.update {
             it.copy(
                 directDevicesLoading = true,
@@ -228,6 +238,9 @@ class SettingsViewModel internal constructor(
                 directConnectedDeviceId = null,
                 directBatteryLevel = null,
                 directStatusText = L10n.text(L10n.settingsDirectIdle),
+                directActivitySummary = null,
+                directHealthSyncStatus = null,
+                directHealthSyncSummary = null,
             )
         }
         viewModelScope.launch {
@@ -307,6 +320,114 @@ class SettingsViewModel internal constructor(
         runDirectBleAction(deviceId, fetchActivity = true)
     }
 
+    fun syncDirectActivityToHealth() {
+        if (localState.value.directBusy) return
+        val preview = directActivityPreview ?: return
+        localState.update {
+            it.copy(
+                directBusy = true,
+                directError = null,
+                directHealthSyncStatus = L10n.text(L10n.settingsDirectHealthSyncing),
+                directHealthSyncSummary = null,
+            )
+        }
+        appendDirectDebugLog("health sync requested manual=true foreground-only=true background-ble=unavailable")
+        directConnectJob = viewModelScope.launch {
+            try {
+                val enabledMetrics = uiState.value.enabledMetrics
+                appendDirectDebugLog(
+                    "health sync enabled-metrics=${enabledMetrics.sorted().joinToString().ifBlank { "none" }}",
+                )
+                if (enabledMetrics.isEmpty()) {
+                    val result = MiWearDirectHealthSyncer(healthWriter).sync(
+                        preview,
+                        enabledMetrics,
+                    ) { metric, index, total ->
+                        val progress = "${L10n.text(L10n.settingsDirectHealthSyncing)} $metric ($index/$total)"
+                        localState.update {
+                            it.copy(
+                                directStatusText = progress,
+                                directHealthSyncStatus = progress,
+                            )
+                        }
+                    }
+                    result.summaryLines().forEach(::appendDirectDebugLog)
+                    localState.update {
+                        it.copy(
+                            directStatusText = L10n.text(L10n.settingsDirectConnected),
+                            directHealthSyncStatus = L10n.text(L10n.settingsDirectHealthSyncComplete),
+                            directHealthSyncSummary = result.summaryText(),
+                        )
+                    }
+                    return@launch
+                }
+                var readiness = healthAvailability.readiness()
+                healthState.value = readiness
+                if (!readiness.available) {
+                    appendDirectDebugLog("health sync blocked code=health_service_unavailable")
+                    localState.update { it.copy(directHealthSyncStatus = readiness.statusDetail) }
+                    return@launch
+                }
+                if (!readiness.permissionsGranted) {
+                    appendDirectDebugLog("health permissions requested for explicit direct sync")
+                    healthPermissions.requestPermissions()
+                    readiness = healthAvailability.readiness()
+                    healthState.value = readiness
+                }
+                if (!readiness.isReady) {
+                    appendDirectDebugLog("health sync blocked code=health_permissions_incomplete")
+                    localState.update {
+                        it.copy(directHealthSyncStatus = readiness.statusDetail)
+                    }
+                    return@launch
+                }
+
+                val result = MiWearDirectHealthSyncer(healthWriter).sync(
+                    preview,
+                    enabledMetrics,
+                ) { metric, index, total ->
+                    val progress = "${L10n.text(L10n.settingsDirectHealthSyncing)} $metric ($index/$total)"
+                    localState.update {
+                        it.copy(
+                            directStatusText = progress,
+                            directHealthSyncStatus = progress,
+                        )
+                    }
+                }
+                result.summaryLines().forEach(::appendDirectDebugLog)
+                localState.update {
+                    it.copy(
+                        directStatusText = L10n.text(L10n.settingsDirectConnected),
+                        directHealthSyncStatus = L10n.text(
+                            if (result.hasFailures) {
+                                L10n.settingsDirectHealthSyncFailed
+                            } else {
+                                L10n.settingsDirectHealthSyncComplete
+                            },
+                        ),
+                        directHealthSyncSummary = result.summaryText(),
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                appendDirectDebugLog("health sync failed code=health_writer_failure")
+                localState.update {
+                    it.copy(
+                        directStatusText = L10n.text(L10n.settingsDirectConnected),
+                        directHealthSyncStatus = L10n.text(L10n.settingsDirectHealthSyncFailed),
+                        directHealthSyncSummary = "health-write failed before metric results were available",
+                    )
+                }
+            } finally {
+                directConnectJob = null
+                if (localState.value.directBusy) {
+                    localState.update { it.copy(directBusy = false) }
+                }
+            }
+        }
+    }
+
     private fun runDirectBleAction(deviceId: String, fetchActivity: Boolean) {
         if (localState.value.directBusy) return
         val target = directTargets[deviceId] ?: run {
@@ -314,15 +435,18 @@ class SettingsViewModel internal constructor(
             return
         }
         val accountId = session.activeUserIdOrNull ?: return
+        directActivityPreview = null
         localState.update {
             it.copy(
                 directBusy = true,
                 directError = null,
                 directBatteryLevel = if (fetchActivity) it.directBatteryLevel else null,
                 directConnectedDeviceId = if (fetchActivity) it.directConnectedDeviceId else null,
-                directActivitySummary = if (fetchActivity) it.directActivitySummary else null,
+                directActivitySummary = null,
                 directDebugLog = if (fetchActivity) it.directDebugLog else emptyList(),
                 directStatusText = L10n.text(L10n.settingsDirectSearching),
+                directHealthSyncStatus = null,
+                directHealthSyncSummary = null,
             )
         }
         appendDirectDebugLog(if (fetchActivity) "activity fetch requested" else "connection requested")
@@ -344,6 +468,7 @@ class SettingsViewModel internal constructor(
                         onLog = ::appendDirectDebugLog,
                     )
                     if (session.activeUserIdOrNull != accountId) return@launch
+                    directActivityPreview = result.preview
                     val previewText = result.preview.displayLines().joinToString("\n")
                     localState.update {
                         it.copy(
@@ -524,6 +649,7 @@ class SettingsViewModel internal constructor(
         viewModelScope.launch {
             directConnectJob?.cancel()
             directConnectJob = null
+            directActivityPreview = null
             session.clear()
             directTargets = emptyMap()
             localState.update {
@@ -537,6 +663,8 @@ class SettingsViewModel internal constructor(
                     directStatusText = L10n.text(L10n.settingsDirectIdle),
                     directActivitySummary = null,
                     directDebugLog = emptyList(),
+                    directHealthSyncStatus = null,
+                    directHealthSyncSummary = null,
                 )
             }
             var committed = false
@@ -587,6 +715,8 @@ class SettingsViewModel internal constructor(
         val directError: String? = null,
         val directActivitySummary: String? = null,
         val directDebugLog: List<String> = emptyList(),
+        val directHealthSyncStatus: String? = null,
+        val directHealthSyncSummary: String? = null,
     )
 
     private fun MiPairedDevice.toSummary() = DirectDeviceSummary(

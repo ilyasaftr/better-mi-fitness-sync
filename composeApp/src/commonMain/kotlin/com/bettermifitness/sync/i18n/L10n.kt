@@ -237,6 +237,9 @@ object L10n {
     val settingsDirectLatestSteps get() = MR.strings.settings_direct_latest_steps
     val settingsDirectDailySteps get() = MR.strings.settings_direct_daily_steps
     val settingsDirectLatestHeartRate get() = MR.strings.settings_direct_latest_heart_rate
+    val settingsDirectLatestRestingHeartRate get() = MR.strings.settings_direct_latest_resting_heart_rate
+    val settingsDirectDailyActiveCalories get() = MR.strings.settings_direct_daily_active_calories
+    val settingsDirectActivityTotals get() = MR.strings.settings_direct_activity_totals
     val settingsDirectLatestSpo2 get() = MR.strings.settings_direct_latest_spo2
     val settingsDirectLatestStress get() = MR.strings.settings_direct_latest_stress
     val settingsDirectLatestSleep get() = MR.strings.settings_direct_latest_sleep
@@ -255,7 +258,12 @@ object L10n {
     val settingsDirectNoLog get() = MR.strings.settings_direct_no_log
     val settingsDirectShowLog get() = MR.strings.settings_direct_show_log
     val settingsDirectHideLog get() = MR.strings.settings_direct_hide_log
-    val settingsDirectPreviewOnly get() = MR.strings.settings_direct_preview_only
+    val settingsDirectExperimental get() = MR.strings.settings_direct_experimental
+    val settingsDirectSyncToHealth get() = MR.strings.settings_direct_sync_to_health
+    val settingsDirectHealthSyncing get() = MR.strings.settings_direct_health_syncing
+    val settingsDirectHealthSyncComplete get() = MR.strings.settings_direct_health_sync_complete
+    val settingsDirectHealthSyncFailed get() = MR.strings.settings_direct_health_sync_failed
+    val settingsDirectHealthSyncManualOnly get() = MR.strings.settings_direct_health_sync_manual_only
     val settingsDaysPicker get() = MR.strings.settings_days_picker
     val settingsRange1Day get() = MR.strings.settings_range_1_day
     val settingsRangeNDays get() = MR.strings.settings_range_n_days

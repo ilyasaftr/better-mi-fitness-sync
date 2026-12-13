@@ -160,7 +160,7 @@ struct SettingsView: View {
                     }
                     .disabled(store.state.directBusy)
                 }
-                Text(L10n.settingsDirectPreviewOnly)
+                Text(L10n.settingsDirectExperimental)
                     .font(.caption)
                     .foregroundStyle(Brand.secondaryLabel)
                 if let summary = store.state.directActivitySummary {
@@ -172,6 +172,30 @@ struct SettingsView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                    Text(L10n.settingsDirectHealthSyncManualOnly)
+                        .font(.caption)
+                        .foregroundStyle(Brand.secondaryLabel)
+                    Button {
+                        store.syncDirectActivityToHealth()
+                    } label: {
+                        if store.state.directBusy && store.state.directHealthSyncStatus != nil {
+                            ProgressView()
+                        } else {
+                            Label(L10n.settingsDirectSyncToHealth, systemImage: "heart.text.square")
+                        }
+                    }
+                    .disabled(store.state.directBusy)
+                    if let status = store.state.directHealthSyncStatus {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                    if let results = store.state.directHealthSyncSummary {
+                        Text(results)
+                            .font(.system(.caption2, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 DisclosureGroup(isExpanded: $directDebugLogExpanded) {
                     if store.state.directDebugLog.isEmpty {

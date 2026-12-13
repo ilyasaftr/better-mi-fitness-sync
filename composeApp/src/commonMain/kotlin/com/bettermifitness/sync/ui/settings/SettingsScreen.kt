@@ -302,7 +302,7 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
             )
             Text(
-                L10n.string(L10n.settingsDirectPreviewOnly),
+                L10n.string(L10n.settingsDirectExperimental),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
@@ -313,6 +313,39 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             )
+            Text(
+                L10n.string(L10n.settingsDirectHealthSyncManualOnly),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            )
+            TextButton(
+                onClick = viewModel::syncDirectActivityToHealth,
+                enabled = !state.directBusy,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            ) {
+                if (state.directBusy && state.directHealthSyncStatus != null) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(L10n.string(L10n.settingsDirectSyncToHealth))
+            }
+            state.directHealthSyncStatus?.let { status ->
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+            }
+            state.directHealthSyncSummary?.let { result ->
+                Text(
+                    result,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+            }
         }
         state.directError?.let { error ->
             Text(

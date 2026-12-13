@@ -152,7 +152,12 @@ enum L10n {
     static var settingsDirectLogShareFailed: String { s(strings.settings_direct_log_share_failed) }
     static var settingsDirectLogFileLocation: String { s(strings.settings_direct_log_file_location) }
     static var settingsDirectNoLog: String { s(strings.settings_direct_no_log) }
-    static var settingsDirectPreviewOnly: String { s(strings.settings_direct_preview_only) }
+    static var settingsDirectExperimental: String { s(strings.settings_direct_experimental) }
+    static var settingsDirectSyncToHealth: String { s(strings.settings_direct_sync_to_health) }
+    static var settingsDirectHealthSyncing: String { s(strings.settings_direct_health_syncing) }
+    static var settingsDirectHealthSyncComplete: String { s(strings.settings_direct_health_sync_complete) }
+    static var settingsDirectHealthSyncFailed: String { s(strings.settings_direct_health_sync_failed) }
+    static var settingsDirectHealthSyncManualOnly: String { s(strings.settings_direct_health_sync_manual_only) }
     static func settingsDirectBattery(_ level: Int) -> String { f(strings.settings_direct_battery, [level]) }
     static var settingsDaysPicker: String { s(strings.settings_days_picker) }
     static var settingsRange1Day: String { s(strings.settings_range_1_day) }

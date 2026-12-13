@@ -109,6 +109,10 @@ object IosAppBridge : KoinComponent {
         vm.fetchDirectActivityData(deviceId)
     }
 
+    fun syncDirectActivityToHealth(vm: SettingsViewModel) {
+        vm.syncDirectActivityToHealth()
+    }
+
     fun directDebugLogFileContents(vm: SettingsViewModel): String {
         val state = vm.uiState.value
         return directBleDebugLogFileContents(state.directDebugLog, state.directActivitySummary)

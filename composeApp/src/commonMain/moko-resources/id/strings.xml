@@ -254,5 +254,13 @@
     <string name="settings_direct_no_log">No diagnostic events yet.</string>
     <string name="settings_direct_show_log">Show</string>
     <string name="settings_direct_hide_log">Hide</string>
-    <string name="settings_direct_preview_only">Preview only. Activity data is not written to Health, and cloud sync is unchanged.</string>
+    <string name="settings_direct_experimental">Experimental direct BLE. Data is fetched from the band; Health writes happen only when you tap Sync. Mi Cloud sync is unchanged.</string>
+    <string name="settings_direct_sync_to_health">Sync direct data to Health</string>
+    <string name="settings_direct_health_syncing">Writing direct activity data to Health</string>
+    <string name="settings_direct_health_sync_complete">Direct Health sync complete</string>
+    <string name="settings_direct_health_sync_failed">Direct Health sync finished with errors</string>
+    <string name="settings_direct_health_sync_manual_only">Experimental: sync runs only while this app is open; background BLE sync is not available.</string>
+    <string name="settings_direct_latest_resting_heart_rate">Resting heart rate: %1$s</string>
+    <string name="settings_direct_daily_active_calories">Daily active calories: %1$s</string>
+    <string name="settings_direct_activity_totals">Recent files: %1$d m distance, %2$d kcal active energy, %3$d workouts</string>
 </resources>

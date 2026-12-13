@@ -1,5 +1,7 @@
 package com.bettermifitness.sync.directble
 
+import kotlin.time.Clock
+
 internal class MiWearActivityFileFetcher(
     private val updateDiagnosticStage: (DirectBleProgress) -> Unit,
     private val onProgress: (DirectBleProgress) -> Unit,
@@ -8,6 +10,7 @@ internal class MiWearActivityFileFetcher(
     private val requestFile: suspend (MiWearActivityFileId) -> Unit,
     private val nextChunk: suspend (timeoutMillis: Long) -> ByteArray?,
     private val previewLines: (MiWearActivityPreview) -> List<String> = { it.displayLines() },
+    private val nowEpochSeconds: () -> Long = { Clock.System.now().epochSeconds },
 ) {
     private val queuedFiles = linkedMapOf<MiWearActivityFileId, MiWearActivityFileRecords>()
 
@@ -20,14 +23,15 @@ internal class MiWearActivityFileFetcher(
         val todayIds = requestFileList(true)
         val pastIds = requestFileList(false)
         val allIds = (todayIds + pastIds).distinct()
-        val selectedIds = MiWearActivityFileSelection.select(todayIds, pastIds)
+        val selectedIds = MiWearActivityFileSelection.select(todayIds, pastIds, nowEpochSeconds())
         val typeCounts = allIds.groupingBy { it.kind.label }.eachCount().entries
             .sortedBy { it.key }
             .joinToString { "${it.key}=${it.value}" }
             .ifBlank { "none" }
         onLog(
             "activity lists today=${todayIds.size} past=${pastIds.size} unique=${allIds.size} " +
-                "selected=${selectedIds.size} types=$typeCounts",
+                "selected=${selectedIds.size} lookback-days=${MiWearActivityFileSelection.LOOKBACK_DAYS} " +
+                "selection-limit=${MiWearActivityFileSelection.MAX_SELECTED_FILES} types=$typeCounts",
         )
 
         val preview = MiWearActivityPreviewBuilder(allIds, selectedIds)
@@ -144,7 +148,8 @@ internal class MiWearActivityFileFetcher(
                 .joinToString { "${it.key}:${it.value}" }
                 .ifBlank { "none" }
             onLog(
-                "activity file crc32=ok kind=${records.fileId.kind.label} records=${records.recordCount} " +
+                "activity file crc32=ok kind=${records.fileId.kind.label} subtype=${records.fileId.subtype} " +
+                    "version=${records.fileId.version} records=${records.recordCount} " +
                     "requested-match=$requestMatched duplicate=$duplicate queued=$queued " +
                     "requested-later=${records.fileId in selectedFileIds} record-widths=$recordWidths" +
                     (records.warningCode?.let { " warning=$it" } ?: ""),

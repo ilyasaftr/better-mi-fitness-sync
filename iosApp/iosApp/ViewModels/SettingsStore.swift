@@ -39,6 +39,8 @@ final class SettingsStore: ObservableObject {
         var directConnectedDeviceId: String?
         var directBatteryLevel: Int32?
         var directActivitySummary: String?
+        var directHealthSyncStatus: String?
+        var directHealthSyncSummary: String?
         var directDebugLog: [String] = []
         var directError: String?
     }
@@ -101,6 +103,8 @@ final class SettingsStore: ObservableObject {
         snap.directConnectedDeviceId = s.directConnectedDeviceId
         snap.directBatteryLevel = s.directBatteryLevel?.int32Value
         snap.directActivitySummary = s.directActivitySummary
+        snap.directHealthSyncStatus = s.directHealthSyncStatus
+        snap.directHealthSyncSummary = s.directHealthSyncSummary
         snap.directDebugLog = s.directDebugLog as? [String] ?? []
         snap.directError = s.directError
         state = snap
@@ -123,6 +127,9 @@ final class SettingsStore: ObservableObject {
     func connectDirect(_ deviceId: String) { vm.connectDirectDevice(deviceId: deviceId) }
     func fetchDirectActivityData(_ deviceId: String) {
         IosAppBridge.shared.fetchDirectActivityData(vm: vm, deviceId: deviceId)
+    }
+    func syncDirectActivityToHealth() {
+        IosAppBridge.shared.syncDirectActivityToHealth(vm: vm)
     }
     func createDirectDebugLogFile() throws -> URL {
         guard let documentsDirectory = FileManager.default.urls(
