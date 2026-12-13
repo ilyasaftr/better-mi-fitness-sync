@@ -14,6 +14,7 @@ import com.bettermifitness.sync.data.preferences.AvatarStore
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
 import com.bettermifitness.sync.directble.DirectBleConnector
+import com.bettermifitness.sync.directble.DirectAutoSyncRunner
 import com.bettermifitness.sync.data.repository.HealthRepository
 import com.bettermifitness.sync.data.repository.HealthSyncRunner
 import com.bettermifitness.sync.health.HealthAvailability
@@ -97,6 +98,17 @@ fun commonAppModule(): Module = module {
             healthAvailability = get<HealthAvailability>(),
             healthPermissions = get<HealthPermissionRequester>(),
             repository = get<HealthSyncRunner>(),
+        )
+    }
+    single {
+        DirectAutoSyncRunner(
+            session = get(),
+            tokenStore = get(),
+            preferences = get(),
+            directAuthKeys = get(),
+            connector = get(),
+            healthAvailability = get(),
+            healthWriter = get(),
         )
     }
 

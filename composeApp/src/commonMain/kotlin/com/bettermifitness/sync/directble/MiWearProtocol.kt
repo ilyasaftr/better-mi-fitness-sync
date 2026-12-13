@@ -6,6 +6,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Instant
 
 internal data class MiWearFrame(
@@ -266,6 +268,9 @@ internal interface DirectBleTransport {
     suspend fun receiveNotification(): ByteArray
     suspend fun readBatteryLevel(): Int?
     suspend fun disconnect()
+    suspend fun retainConnection() {
+        disconnect()
+    }
 }
 
 internal class DirectBleTarget(
@@ -563,12 +568,15 @@ internal class MiWearV2Connection(
             command.type == SYSTEM_COMMAND_TYPE && command.subtype == BATTERY_SUBTYPE
         }?.batteryPercent
 
-    suspend fun fetchActivityPreview(authKey: ByteArray): MiWearActivityPreview {
+    suspend fun fetchActivityPreview(
+        authKey: ByteArray,
+        lookbackDays: Int = MiWearActivityFileSelection.LOOKBACK_DAYS,
+    ): MiWearActivityPreview {
         var activeKeys = sessionKeys ?: throw DirectBleAuthenticationException()
         var sessionRestarts = 0
         while (true) {
             try {
-                return fetchActivityPreviewOnce(activeKeys)
+                return fetchActivityPreviewOnce(activeKeys, lookbackDays)
             } catch (_: MiWearSessionRestartSignal) {
                 if (sessionRestarts >= MAX_SESSION_RESTARTS) {
                     transport.updateDiagnosticStage(DirectBleProgress.FETCHING_ACTIVITY)
@@ -582,7 +590,25 @@ internal class MiWearV2Connection(
         }
     }
 
-    private suspend fun fetchActivityPreviewOnce(keys: MiWearSessionKeys): MiWearActivityPreview {
+    suspend fun acknowledgeActivityFiles(fileIds: List<MiWearActivityFileId>) {
+        val keys = sessionKeys ?: throw DirectBleAuthenticationException()
+        fileIds.distinct().forEach { fileId ->
+            val sequence = sendEncryptedCommand(keys, MiWearProto.activityFileAckRequest(fileId))
+            val acknowledgement = nextFrame(ACK_TIMEOUT_MS) { frame ->
+                frame.type == MiWearFrameCodec.TYPE_ACK && frame.sequence == sequence
+            }
+            if (acknowledgement == null) {
+                onLog("activity app-file-ack transport-timeout kind=${fileId.kind.label}")
+                throw DirectBleTimeoutException()
+            }
+            onLog("activity app-file-ack sent kind=${fileId.kind.label} transport-ack=received")
+        }
+    }
+
+    private suspend fun fetchActivityPreviewOnce(
+        keys: MiWearSessionKeys,
+        lookbackDays: Int,
+    ): MiWearActivityPreview {
         return MiWearActivityFileFetcher(
             updateDiagnosticStage = transport::updateDiagnosticStage,
             onProgress = onProgress,
@@ -590,6 +616,7 @@ internal class MiWearV2Connection(
             requestFileList = { today -> requestActivityFileList(keys, today) },
             requestFile = { fileId -> sendEncryptedCommand(keys, MiWearProto.activityFileRequest(fileId)) },
             nextChunk = ::nextActivityChunk,
+            lookbackDays = lookbackDays,
         ).fetch()
     }
 
@@ -723,7 +750,7 @@ internal class MiWearV2Connection(
         }
     }
 
-    private suspend fun sendEncryptedCommand(keys: MiWearSessionKeys, command: ByteArray) {
+    private suspend fun sendEncryptedCommand(keys: MiWearSessionKeys, command: ByteArray): Int {
         val encrypted = MiWearCrypto.encryptCtr(keys.encryptionKey, command)
         val sequence = nextSequence()
         val frame = MiWearFrameCodec.data(
@@ -741,6 +768,7 @@ internal class MiWearV2Connection(
         try {
             rememberUnacknowledgedFrame(sequence, frame)
             transport.write(frame)
+            return sequence
         } finally {
             command.fill(0)
             encrypted.fill(0)
@@ -898,6 +926,7 @@ internal class MiWearV2Connection(
         const val AUTH_TIMEOUT_MS = 15_000L
         const val BATTERY_TIMEOUT_MS = 4_000L
         const val ACTIVITY_LIST_TIMEOUT_MS = 8_000L
+        const val ACK_TIMEOUT_MS = 5_000L
         const val MAX_AUTH_NONCE_ATTEMPTS = 3
         const val MAX_SESSION_RESTARTS = 3
         const val CHANNEL_MASK = 0x0f
@@ -911,12 +940,21 @@ internal class DirectBleConnector(
     private val transportFactory: () -> DirectBleTransport = ::createPlatformDirectBleTransport,
     private val profile: MiWearDeviceProfile = platformMiWearDeviceProfile(),
 ) {
+    private val operationMutex = Mutex()
+
     suspend fun connectAndReadBattery(
         target: DirectBleTarget,
         authKey: ByteArray,
         onProgress: (DirectBleProgress) -> Unit,
         onLog: (String) -> Unit = {},
-    ): Int = withAuthenticatedConnection(target, authKey, onProgress, onLog) { connection, keys ->
+        keepConnectionAlive: Boolean = false,
+    ): Int = withAuthenticatedConnection(
+        target = target,
+        authKey = authKey,
+        onProgress = onProgress,
+        onLog = onLog,
+        keepConnectionAlive = keepConnectionAlive,
+    ) { connection, keys ->
         connection.readBattery(keys, authKey)
     }
 
@@ -925,20 +963,51 @@ internal class DirectBleConnector(
         authKey: ByteArray,
         onProgress: (DirectBleProgress) -> Unit,
         onLog: (String) -> Unit = {},
+        lookbackDays: Int = MiWearActivityFileSelection.LOOKBACK_DAYS,
+        keepConnectionAlive: Boolean = false,
     ): DirectBleActivityFetchResult =
-        withAuthenticatedConnection(target, authKey, onProgress, onLog) { connection, keys ->
+        withAuthenticatedConnection(
+            target = target,
+            authKey = authKey,
+            onProgress = onProgress,
+            onLog = onLog,
+            keepConnectionAlive = keepConnectionAlive,
+        ) { connection, keys ->
             val battery = connection.readBattery(keys, authKey)
-            val activity = connection.fetchActivityPreview(authKey)
+            val activity = connection.fetchActivityPreview(authKey, lookbackDays)
             DirectBleActivityFetchResult(battery, activity)
         }
+
+    suspend fun acknowledgeActivityFiles(
+        target: DirectBleTarget,
+        authKey: ByteArray,
+        fileIds: List<MiWearActivityFileId>,
+        onLog: (String) -> Unit = {},
+        keepConnectionAlive: Boolean = false,
+    ) {
+        if (fileIds.isEmpty()) {
+            authKey.fill(0)
+            return
+        }
+        withAuthenticatedConnection(
+            target = target,
+            authKey = authKey,
+            onProgress = {},
+            onLog = onLog,
+            keepConnectionAlive = keepConnectionAlive,
+        ) { connection, _ ->
+            connection.acknowledgeActivityFiles(fileIds)
+        }
+    }
 
     private suspend fun <T> withAuthenticatedConnection(
         target: DirectBleTarget,
         authKey: ByteArray,
         onProgress: (DirectBleProgress) -> Unit,
         onLog: (String) -> Unit,
+        keepConnectionAlive: Boolean,
         action: suspend (MiWearV2Connection, MiWearSessionKeys) -> T,
-    ): T {
+    ): T = operationMutex.withLock {
         var transport: DirectBleTransport? = null
         var connection: MiWearV2Connection? = null
         var keys: MiWearSessionKeys? = null
@@ -964,13 +1033,18 @@ internal class DirectBleConnector(
             keys?.clear()
             authKey.fill(0)
             transport?.let {
-                onLog("disconnect requested")
+                onLog(if (keepConnectionAlive) "connection retain requested" else "disconnect requested")
                 withContext(NonCancellable) {
                     try {
-                        it.disconnect()
-                        onLog("disconnect completed")
+                        if (keepConnectionAlive) {
+                            it.retainConnection()
+                            onLog("connection retained by platform policy")
+                        } else {
+                            it.disconnect()
+                            onLog("disconnect completed")
+                        }
                     } catch (_: Exception) {
-                        onLog("disconnect failed code=transport_disconnect")
+                        onLog("connection cleanup failed code=transport_cleanup")
                     }
                 }
             }

@@ -43,6 +43,15 @@ final class SettingsStore: ObservableObject {
         var directHealthSyncSummary: String?
         var directDebugLog: [String] = []
         var directError: String?
+        var directAutoSyncEnabled: Bool = false
+        var directAcknowledgementPolicyKey: String = "never"
+        var directSelectedDeviceId: String?
+        var directLastSyncLabel: String = L10n.homeNever
+        var directLastSyncStatus: String?
+        var directLastSyncSummary: String?
+        var directAutoSyncRunning: Bool = false
+        var directAutoSyncProgress: String?
+        var directAutoSyncNextState: String = ""
     }
 
     let metricKeys: [String]
@@ -107,6 +116,15 @@ final class SettingsStore: ObservableObject {
         snap.directHealthSyncSummary = s.directHealthSyncSummary
         snap.directDebugLog = s.directDebugLog as? [String] ?? []
         snap.directError = s.directError
+        snap.directAutoSyncEnabled = s.directAutoSyncEnabled
+        snap.directAcknowledgementPolicyKey = s.directAcknowledgementPolicyKey
+        snap.directSelectedDeviceId = s.directSelectedDeviceId
+        snap.directLastSyncLabel = s.directLastSyncLabel
+        snap.directLastSyncStatus = s.directLastSyncStatus
+        snap.directLastSyncSummary = s.directLastSyncSummary
+        snap.directAutoSyncRunning = s.directAutoSyncRunning
+        snap.directAutoSyncProgress = s.directAutoSyncProgress
+        snap.directAutoSyncNextState = s.directAutoSyncNextState
         state = snap
     }
 
@@ -130,6 +148,12 @@ final class SettingsStore: ObservableObject {
     }
     func syncDirectActivityToHealth() {
         IosAppBridge.shared.syncDirectActivityToHealth(vm: vm)
+    }
+    func setDirectAutoSync(_ enabled: Bool) {
+        vm.setDirectAutoSync(enabled: enabled)
+    }
+    func setDirectAcknowledgementPolicy(_ key: String) {
+        vm.setDirectAcknowledgementPolicyKey(policyKey: key)
     }
     func createDirectDebugLogFile() throws -> URL {
         guard let documentsDirectory = FileManager.default.urls(

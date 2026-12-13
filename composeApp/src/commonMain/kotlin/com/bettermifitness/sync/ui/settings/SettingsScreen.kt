@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.directble.rememberDirectBlePermissionRequest
+import com.bettermifitness.sync.data.preferences.DirectActivityAckPolicy
 import com.bettermifitness.sync.directble.directBleDebugLogFileContents
 import com.bettermifitness.sync.directble.directBleDebugLogFileName
 import com.bettermifitness.sync.directble.rememberDirectBleLogExportActions
@@ -184,14 +186,23 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
 @Composable
 private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsViewModel) {
     var pendingAction by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var pendingAutoSyncPermission by rememberSaveable { mutableStateOf(false) }
     val requestConnection = rememberDirectBlePermissionRequest(
         onGranted = {
-            pendingAction?.let { (deviceId, fetchActivity) ->
-                if (fetchActivity) viewModel.fetchDirectActivityData(deviceId)
-                else viewModel.connectDirectDevice(deviceId)
+            if (pendingAutoSyncPermission) {
+                pendingAutoSyncPermission = false
+                viewModel.setDirectAutoSync(true)
+            } else {
+                pendingAction?.let { (deviceId, fetchActivity) ->
+                    if (fetchActivity) viewModel.fetchDirectActivityData(deviceId)
+                    else viewModel.connectDirectDevice(deviceId)
+                }
             }
         },
-        onDenied = viewModel::directBluetoothPermissionDenied,
+        onDenied = {
+            pendingAutoSyncPermission = false
+            viewModel.directBluetoothPermissionDenied()
+        },
     )
     SettingsGroup(title = L10n.string(L10n.settingsDirectConnection)) {
         Text(
@@ -206,147 +217,32 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
         )
-        TextButton(
-            onClick = viewModel::refreshDirectDevices,
-            enabled = !state.directDevicesLoading && !state.directBusy,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        ) {
-            if (state.directDevicesLoading) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.size(8.dp))
-            }
-            Text(L10n.string(L10n.settingsDirectRefresh))
-        }
-        when {
-            state.directDevicesLoading -> Unit
-            state.directDevices.isEmpty() && state.directError == null -> Text(
-                L10n.string(L10n.settingsDirectNoDevices),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-            else -> state.directDevices.forEachIndexed { index, device ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        Modifier.padding(start = 14.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
+        DirectAutoSyncControls(
+            state = state,
+            onAutoSyncChange = { enabled ->
+                if (enabled) {
+                    pendingAutoSyncPermission = true
+                    requestConnection()
+                } else {
+                    viewModel.setDirectAutoSync(false)
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            device.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            device.model,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        OutlinedButton(
-                            onClick = {
-                                pendingAction = device.deviceId to false
-                                requestConnection()
-                            },
-                            enabled = !state.directBusy,
-                        ) {
-                            Text(L10n.string(L10n.settingsDirectConnect))
-                        }
-                        if (state.directConnectedDeviceId == device.deviceId) {
-                            TextButton(
-                                onClick = {
-                                    pendingAction = device.deviceId to true
-                                    requestConnection()
-                                },
-                                enabled = !state.directBusy,
-                            ) {
-                                Text(L10n.string(L10n.settingsDirectFetchActivity))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Text(
-            state.directStatusText,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            },
+            onAcknowledgementPolicyChange = viewModel::setDirectAcknowledgementPolicy,
         )
-        state.directBatteryLevel?.let { battery ->
-            Text(
-                L10n.stringFmt(L10n.settingsDirectBattery, battery),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            )
-        }
-        state.directActivitySummary?.let { summary ->
-            HorizontalDivider(
-                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-            )
-            Text(
-                L10n.string(L10n.settingsDirectActivitySummary),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            )
-            Text(
-                L10n.string(L10n.settingsDirectExperimental),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-            )
-            Text(
-                summary,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            )
-            Text(
-                L10n.string(L10n.settingsDirectHealthSyncManualOnly),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-            )
-            TextButton(
-                onClick = viewModel::syncDirectActivityToHealth,
-                enabled = !state.directBusy,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            ) {
-                if (state.directBusy && state.directHealthSyncStatus != null) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.size(8.dp))
-                }
-                Text(L10n.string(L10n.settingsDirectSyncToHealth))
-            }
-            state.directHealthSyncStatus?.let { status ->
-                Text(
-                    status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-                )
-            }
-            state.directHealthSyncSummary?.let { result ->
-                Text(
-                    result,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-                )
-            }
-        }
+        DirectDevicesSection(
+            state = state,
+            onRefresh = viewModel::refreshDirectDevices,
+            onConnect = { deviceId ->
+                pendingAction = deviceId to false
+                requestConnection()
+            },
+            onFetch = { deviceId ->
+                pendingAction = deviceId to true
+                requestConnection()
+            },
+        )
+        DirectConnectionStatus(state)
+        DirectActivityHealthSection(state, viewModel::syncDirectActivityToHealth)
         state.directError?.let { error ->
             Text(
                 error,
@@ -356,6 +252,293 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
             )
         }
         DirectDebugLogSection(state)
+    }
+}
+
+@Composable
+private fun DirectAutoSyncControls(
+    state: SettingsUiState,
+    onAutoSyncChange: (Boolean) -> Unit,
+    onAcknowledgementPolicyChange: (DirectActivityAckPolicy) -> Unit,
+) {
+    var showAckWarning by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(L10n.string(L10n.settingsDirectAutoSync), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                L10n.string(L10n.settingsDirectAutoSyncDetail),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = state.directAutoSyncEnabled,
+            onCheckedChange = onAutoSyncChange,
+            enabled = !state.directBusy &&
+                (state.directSelectedDeviceId != null || state.directAutoSyncEnabled),
+        )
+    }
+    Text(
+        L10n.string(L10n.settingsDirectAutoSyncAndroidLimits),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(L10n.settingsDirectAutoSyncNextState, state.directAutoSyncNextState),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectAckPolicy),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+    )
+    listOf(
+        DirectActivityAckPolicy.NEVER,
+        DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE,
+    ).forEach { policy ->
+        val label = L10n.string(
+            if (policy == DirectActivityAckPolicy.NEVER) {
+                L10n.settingsDirectAckNever
+            } else {
+                L10n.settingsDirectAckAfterWrite
+            },
+        )
+        val selectPolicy = {
+            if (policy == DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE) {
+                showAckWarning = true
+            } else {
+                onAcknowledgementPolicyChange(policy)
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = selectPolicy)
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = state.directAcknowledgementPolicy == policy,
+                onClick = selectPolicy,
+            )
+            Text(label, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (state.directAcknowledgementPolicy == DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE) {
+        Text(
+            L10n.string(L10n.settingsDirectAckWarning),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
+    Text(
+        L10n.stringFmt(L10n.settingsDirectAutoSyncLastSync, state.directLastSyncLabel),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    state.directLastSyncStatus?.let { status ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectAutoSyncLastResult, status),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLastSyncSummary?.let { summary ->
+        Text(
+            summary,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    if (state.directAutoSyncRunning) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(
+                state.directAutoSyncProgress ?: L10n.string(L10n.settingsDirectAutoSyncRunning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    if (showAckWarning) {
+        AlertDialog(
+            onDismissRequest = { showAckWarning = false },
+            title = { Text(L10n.string(L10n.settingsDirectAckPolicy)) },
+            text = { Text(L10n.string(L10n.settingsDirectAckWarning)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAckWarning = false
+                        onAcknowledgementPolicyChange(
+                            DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE,
+                        )
+                    },
+                ) {
+                    Text(L10n.string(L10n.settingsDirectAckAfterWrite))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAckWarning = false }) {
+                    Text(L10n.string(L10n.commonCancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DirectDevicesSection(
+    state: SettingsUiState,
+    onRefresh: () -> Unit,
+    onConnect: (String) -> Unit,
+    onFetch: (String) -> Unit,
+) {
+    TextButton(
+        onClick = onRefresh,
+        enabled = !state.directDevicesLoading && !state.directBusy,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    ) {
+        if (state.directDevicesLoading) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.size(8.dp))
+        }
+        Text(L10n.string(L10n.settingsDirectRefresh))
+    }
+    when {
+        state.directDevicesLoading -> Unit
+        state.directDevices.isEmpty() && state.directError == null -> Text(
+            L10n.string(L10n.settingsDirectNoDevices),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+        else -> state.directDevices.forEachIndexed { index, device ->
+            if (index > 0) {
+                HorizontalDivider(
+                    Modifier.padding(start = 14.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(device.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        device.model,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    OutlinedButton(onClick = { onConnect(device.deviceId) }, enabled = !state.directBusy) {
+                        Text(L10n.string(L10n.settingsDirectConnect))
+                    }
+                    if (state.directConnectedDeviceId == device.deviceId) {
+                        TextButton(onClick = { onFetch(device.deviceId) }, enabled = !state.directBusy) {
+                            Text(L10n.string(L10n.settingsDirectFetchActivity))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectConnectionStatus(state: SettingsUiState) {
+    Text(
+        state.directStatusText,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+    )
+    state.directBatteryLevel?.let { battery ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectBattery, battery),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun DirectActivityHealthSection(
+    state: SettingsUiState,
+    onSyncToHealth: () -> Unit,
+) {
+    val summary = state.directActivitySummary ?: return
+    HorizontalDivider(
+        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectActivitySummary),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectExperimental),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        summary,
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectHealthSyncManualOnly),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    TextButton(onClick = onSyncToHealth, enabled = !state.directBusy) {
+        if (state.directBusy && state.directHealthSyncStatus != null) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.size(8.dp))
+        }
+        Text(L10n.string(L10n.settingsDirectSyncToHealth))
+    }
+    state.directHealthSyncStatus?.let { status ->
+        Text(
+            status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
+    state.directHealthSyncSummary?.let { result ->
+        Text(
+            result,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
     }
 }
 
@@ -396,7 +579,13 @@ private fun DirectDebugLogSection(state: SettingsUiState) {
                 onClick = {
                     exportActions.save(
                         directBleDebugLogFileName(),
-                        directBleDebugLogFileContents(state.directDebugLog, state.directActivitySummary),
+                        directBleDebugLogFileContents(
+                            state.directDebugLog,
+                            state.directActivitySummary ?: state.directLastSyncSummary,
+                            state.directAutoSyncEnabled,
+                            state.directAcknowledgementPolicy,
+                            state.directLastSyncStatus,
+                        ),
                     )
                 },
                 enabled = enabled,
@@ -407,7 +596,13 @@ private fun DirectDebugLogSection(state: SettingsUiState) {
                 onClick = {
                     exportActions.share(
                         directBleDebugLogFileName(),
-                        directBleDebugLogFileContents(state.directDebugLog, state.directActivitySummary),
+                        directBleDebugLogFileContents(
+                            state.directDebugLog,
+                            state.directActivitySummary ?: state.directLastSyncSummary,
+                            state.directAutoSyncEnabled,
+                            state.directAcknowledgementPolicy,
+                            state.directLastSyncStatus,
+                        ),
                     )
                 },
                 enabled = enabled,

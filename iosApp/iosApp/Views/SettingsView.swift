@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var directDebugLogCopied = false
     @State private var directLogExportStatus: String?
     @State private var directDebugLogShareFile: SharedDirectDebugLogFile?
+    @State private var ackConfirmationPresented = false
     /// Called after logout so RootView can return to login.
     var onLogout: (() -> Void)? = nil
 
@@ -102,6 +103,59 @@ struct SettingsView: View {
                 Text(L10n.settingsDirectPrivacy)
                     .font(.caption)
                     .foregroundStyle(Brand.secondaryLabel)
+
+                Toggle(L10n.settingsDirectAutoSync, isOn: Binding(
+                    get: { store.state.directAutoSyncEnabled },
+                    set: { store.setDirectAutoSync($0) }
+                ))
+                .disabled(store.state.directBusy ||
+                    (store.state.directSelectedDeviceId == nil && !store.state.directAutoSyncEnabled))
+                Text(L10n.settingsDirectAutoSyncDetail)
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryLabel)
+                Text(L10n.settingsDirectAutoSyncIosLimits)
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryLabel)
+                Text(L10n.settingsDirectAutoSyncNextState(store.state.directAutoSyncNextState))
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryLabel)
+                LabeledContent(
+                    L10n.settingsDirectAutoSyncLastSync(store.state.directLastSyncLabel),
+                    value: store.state.directLastSyncStatus ?? L10n.homeNever
+                )
+                if let summary = store.state.directLastSyncSummary {
+                    Text(L10n.settingsDirectAutoSyncLastResult(summary))
+                        .font(.system(.caption2, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if store.state.directAutoSyncRunning {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text(store.state.directAutoSyncProgress ?? L10n.settingsDirectAutoSyncRunning)
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                }
+                Picker(L10n.settingsDirectAckPolicy, selection: Binding(
+                    get: { store.state.directAcknowledgementPolicyKey },
+                    set: { key in
+                        if key == "after_successful_health_write" {
+                            ackConfirmationPresented = true
+                        } else {
+                            store.setDirectAcknowledgementPolicy(key)
+                        }
+                    }
+                )) {
+                    Text(L10n.settingsDirectAckNever).tag("never")
+                    Text(L10n.settingsDirectAckAfterWrite).tag("after_successful_health_write")
+                }
+                .pickerStyle(.menu)
+                if store.state.directAcknowledgementPolicyKey == "after_successful_health_write" {
+                    Text(L10n.settingsDirectAckWarning)
+                        .font(.caption)
+                        .foregroundStyle(Brand.danger)
+                }
 
                 Button {
                     store.refreshDirectDevices()
@@ -293,6 +347,14 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $directDebugLogShareFile) { file in
             DirectDebugLogShareSheet(fileURL: file.url)
+        }
+        .alert(L10n.settingsDirectAckPolicy, isPresented: $ackConfirmationPresented) {
+            Button(L10n.settingsDirectAckAfterWrite, role: .destructive) {
+                store.setDirectAcknowledgementPolicy("after_successful_health_write")
+            }
+            Button(L10n.commonCancel, role: .cancel) {}
+        } message: {
+            Text(L10n.settingsDirectAckWarning)
         }
         .onAppear { store.refreshHealth() }
         .onChange(of: store.state.loggedOut) { loggedOut in

@@ -5,6 +5,8 @@ import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.repository.SyncState
 import com.bettermifitness.sync.directble.directBleDebugLogFileContents
 import com.bettermifitness.sync.directble.directBleDebugLogFileName
+import com.bettermifitness.sync.directble.DirectAutoSyncLifecycle
+import com.bettermifitness.sync.directble.IosDirectBleBackgroundController
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.platform.FlowWatcher
 import com.bettermifitness.sync.platform.watchStateFlow
@@ -46,6 +48,17 @@ object IosAppBridge : KoinComponent {
     fun isSessionActive(): Boolean = sessionManager.isActive
 
     fun isSyncRunning(): Boolean = syncCoordinator.isRunning.value
+
+    fun initializeDirectBleBackground(restorationEnabled: Boolean) {
+        IosDirectBleBackgroundController.initialize(restorationEnabled)
+        IosDirectBleBackgroundController.setBackgroundEventHandler {
+            DirectAutoSyncLifecycle.onBluetoothEvent()
+        }
+    }
+
+    fun restoreDirectAutoSync() {
+        DirectAutoSyncLifecycle.restore(runImmediately = true)
+    }
 
     /**
      * Starts a user sync if idle (single-flight). Safe from Home before opening Sync.
@@ -115,7 +128,13 @@ object IosAppBridge : KoinComponent {
 
     fun directDebugLogFileContents(vm: SettingsViewModel): String {
         val state = vm.uiState.value
-        return directBleDebugLogFileContents(state.directDebugLog, state.directActivitySummary)
+        return directBleDebugLogFileContents(
+            state.directDebugLog,
+            state.directActivitySummary ?: state.directLastSyncSummary,
+            state.directAutoSyncEnabled,
+            state.directAcknowledgementPolicy,
+            state.directLastSyncStatus,
+        )
     }
 
     fun directDebugLogFileName(): String = directBleDebugLogFileName()

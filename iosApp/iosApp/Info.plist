@@ -76,6 +76,7 @@
 	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>bluetooth-central</string>
 		<string>fetch</string>
 		<string>processing</string>
 	</array>
@@ -83,6 +84,8 @@
 	<array>
 		<string>com.bettermifitness.sync.refresh</string>
 		<string>com.bettermifitness.sync.processing</string>
+		<string>com.bettermifitness.sync.direct.refresh</string>
+		<string>com.bettermifitness.sync.direct.processing</string>
 	</array>
 	<!-- Debug/Simulator test: bettermifitness://debug/bg-refresh (handler no-ops in Release) -->
 	<key>CFBundleURLTypes</key>

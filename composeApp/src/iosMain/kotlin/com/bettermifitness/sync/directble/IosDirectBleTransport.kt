@@ -8,8 +8,14 @@ import kotlinx.cinterop.convert
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -21,6 +27,8 @@ import platform.CoreBluetooth.CBAdvertisementDataLocalNameKey
 import platform.CoreBluetooth.CBAdvertisementDataServiceUUIDsKey
 import platform.CoreBluetooth.CBCentralManager
 import platform.CoreBluetooth.CBCentralManagerDelegateProtocol
+import platform.CoreBluetooth.CBCentralManagerOptionRestoreIdentifierKey
+import platform.CoreBluetooth.CBCentralManagerRestoredStatePeripheralsKey
 import platform.CoreBluetooth.CBCentralManagerStatePoweredOff
 import platform.CoreBluetooth.CBCentralManagerStatePoweredOn
 import platform.CoreBluetooth.CBCentralManagerStateResetting
@@ -29,6 +37,7 @@ import platform.CoreBluetooth.CBCentralManagerStateUnsupported
 import platform.CoreBluetooth.CBCharacteristic
 import platform.CoreBluetooth.CBCharacteristicWriteWithoutResponse
 import platform.CoreBluetooth.CBPeripheral
+import platform.CoreBluetooth.CBPeripheralStateConnected
 import platform.CoreBluetooth.CBPeripheralDelegateProtocol
 import platform.CoreBluetooth.CBService
 import platform.CoreBluetooth.CBUUID
@@ -71,11 +80,43 @@ private const val BATTERY_READ_TIMEOUT_MS = 3_000L
 private const val BATTERY_DISCOVERY_TIMEOUT_MS = 2_000L
 private const val MIN_WRITE_CHUNK_BYTES = 20
 private const val PERIPHERAL_IDENTIFIER_PREFERENCE_PREFIX = "direct_ble_peripheral."
+private const val IOS_RESTORE_IDENTIFIER = "com.bettermifitness.sync.directble.central"
+private const val IOS_HOLD_SESSION_KEY = "direct_ble_hold_session"
 private const val IOS_APP_CAPABILITY = 0xFFFF_FFFFL
 private const val SECONDS_PER_QUARTER_HOUR = 900
 private const val SECONDS_BETWEEN_UNIX_AND_COCOA_EPOCH = 978_307_200.0
 
-internal actual fun createPlatformDirectBleTransport(): DirectBleTransport = IosDirectBleTransport()
+internal actual fun createPlatformDirectBleTransport(): DirectBleTransport =
+    IosDirectBleTransportHolder.getOrCreate(restorationEnabled = false)
+
+private object IosDirectBleTransportHolder {
+    private var transport: IosDirectBleTransport? = null
+
+    fun initialize(restorationEnabled: Boolean) {
+        if (transport == null) transport = IosDirectBleTransport(restorationEnabled)
+    }
+
+    fun getOrCreate(restorationEnabled: Boolean): IosDirectBleTransport {
+        initialize(restorationEnabled)
+        return requireNotNull(transport)
+    }
+}
+
+internal object IosDirectBleBackgroundController {
+    fun initialize(restorationEnabled: Boolean) {
+        IosDirectBleTransportHolder.initialize(restorationEnabled)
+    }
+
+    fun setAutoReconnectEnabled(enabled: Boolean) {
+        IosDirectBleTransportHolder.getOrCreate(restorationEnabled = true)
+            .setAutoReconnectEnabled(enabled)
+    }
+
+    fun setBackgroundEventHandler(handler: () -> Unit) {
+        IosDirectBleTransportHolder.getOrCreate(restorationEnabled = true)
+            .setBackgroundEventHandler(handler)
+    }
+}
 
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun platformMiWearClockInfo(instant: Instant): MiWearClockInfo {
@@ -107,8 +148,8 @@ internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearD
         ?: "EN",
 )
 
-private class IosDirectBleTransport : DirectBleTransport {
-    private val delegate = IosCoreBluetoothDelegate()
+private class IosDirectBleTransport(restorationEnabled: Boolean) : DirectBleTransport {
+    private val delegate = IosCoreBluetoothDelegate(restorationEnabled)
 
     override fun diagnostics(): DirectBleDiagnostics = delegate.diagnostics()
 
@@ -136,17 +177,30 @@ private class IosDirectBleTransport : DirectBleTransport {
     override suspend fun receiveNotification(): ByteArray = delegate.receiveNotification()
     override suspend fun readBatteryLevel(): Int? = delegate.readBatteryLevel()
     override suspend fun disconnect() = delegate.disconnect()
+    override suspend fun retainConnection() = delegate.retainConnection()
+
+    fun setAutoReconnectEnabled(enabled: Boolean) = delegate.setAutoReconnectEnabled(enabled)
+    fun setBackgroundEventHandler(handler: () -> Unit) = delegate.setBackgroundEventHandler(handler)
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private class IosCoreBluetoothDelegate : NSObject(),
+private class IosCoreBluetoothDelegate(restorationEnabled: Boolean) : NSObject(),
     CBCentralManagerDelegateProtocol,
     CBPeripheralDelegateProtocol {
-    private val central = CBCentralManager(delegate = this, queue = dispatch_get_main_queue())
-    private val notifications = Channel<ByteArray>(Channel.UNLIMITED)
-    private val batteryReads = Channel<ByteArray>(Channel.BUFFERED)
-    private val writeReady = Channel<Unit>(Channel.CONFLATED)
+    private val central = CBCentralManager(
+        delegate = this,
+        queue = dispatch_get_main_queue(),
+        options = if (restorationEnabled) {
+            mapOf(CBCentralManagerOptionRestoreIdentifierKey to IOS_RESTORE_IDENTIFIER)
+        } else {
+            null
+        },
+    )
+    private var notifications = Channel<ByteArray>(Channel.UNLIMITED)
+    private var batteryReads = Channel<ByteArray>(Channel.BUFFERED)
+    private var writeReady = Channel<Unit>(Channel.CONFLATED)
     private val writeMutex = Mutex()
+    private val reconnectScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var poweredOn = CompletableDeferred<Unit>()
     private var preferredScanPeripheral = CompletableDeferred<CBPeripheral>()
     private var firstScanPeripheral = CompletableDeferred<CBPeripheral>()
@@ -166,6 +220,12 @@ private class IosCoreBluetoothDelegate : NSObject(),
     private var scanFoundCount = 0
     private var diagnosticCentralState = "unknown"
     private var diagnosticLogSink: (String) -> Unit = {}
+    private var autoReconnectEnabled = false
+    private var holdSession = false
+    private var operationActive = false
+    private var reconnectAttempt = 0
+    private var reconnectJob: Job? = null
+    private var backgroundEventHandler: () -> Unit = DirectAutoSyncLifecycle::onBluetoothEvent
 
     fun diagnostics(): DirectBleDiagnostics = DirectBleDiagnostics(
         stage = diagnosticStage,
@@ -194,14 +254,47 @@ private class IosCoreBluetoothDelegate : NSObject(),
         diagnosticLogSink = sink
     }
 
+    fun setBackgroundEventHandler(handler: () -> Unit) {
+        backgroundEventHandler = handler
+    }
+
+    fun setAutoReconnectEnabled(enabled: Boolean) {
+        autoReconnectEnabled = enabled
+        if (enabled) {
+            val wasHolding = holdSession ||
+                NSUserDefaults.standardUserDefaults.boolForKey(IOS_HOLD_SESSION_KEY)
+            holdSession = false
+            NSUserDefaults.standardUserDefaults.setBool(false, forKey = IOS_HOLD_SESSION_KEY)
+            if (wasHolding) disconnectNow()
+            diagnosticLogSink(
+                "ios direct background reconnect enabled=true strategy=opportunistic-reconnect " +
+                    "hold-session=false restore-identifier=stable",
+            )
+        } else {
+            holdSession = false
+            NSUserDefaults.standardUserDefaults.setBool(false, forKey = IOS_HOLD_SESSION_KEY)
+            reconnectJob?.cancel()
+            reconnectJob = null
+            disconnectNow()
+            diagnosticLogSink("ios direct background reconnect enabled=false")
+        }
+    }
+
     suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
         this.target = target
+        operationActive = true
         diagnosticStage = "waiting_for_bluetooth"
         diagnosticAuthStep = "not_started"
         diagnosticAuthResponseType = null
         diagnosticAuthResponseSubtype = null
         retrievedConnectedCount = 0
         scanFoundCount = 0
+        notifications.close()
+        batteryReads.close()
+        writeReady.close()
+        notifications = Channel(Channel.UNLIMITED)
+        batteryReads = Channel(Channel.BUFFERED)
+        writeReady = Channel(Channel.CONFLATED)
         connected = CompletableDeferred()
         notificationsReady = CompletableDeferred()
         batteryReady = CompletableDeferred()
@@ -214,11 +307,18 @@ private class IosCoreBluetoothDelegate : NSObject(),
         diagnosticStage = "connecting"
         onProgress(DirectBleProgress.CONNECTING)
         diagnosticLogSink("connect requested")
-        central.connectPeripheral(selected, options = null)
-        withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
-        diagnosticStage = "discovering_services"
-        diagnosticLogSink("service discovery requested services=FE95,180F")
-        selected.discoverServices(listOf(FE95_SERVICE, BATTERY_SERVICE))
+        if (selected.state == CBPeripheralStateConnected) {
+            diagnosticLogSink("connected peripheral reused=true")
+            connected.complete(Unit)
+        } else {
+            central.connectPeripheral(selected, options = null)
+            withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
+        }
+        if (!notificationsReady.isCompleted) {
+            diagnosticStage = "discovering_services"
+            diagnosticLogSink("service discovery requested services=FE95,180F")
+            selected.discoverServices(listOf(FE95_SERVICE, BATTERY_SERVICE))
+        }
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { notificationsReady.await() }
         diagnosticStage = "notifications_ready"
     }
@@ -318,12 +418,38 @@ private class IosCoreBluetoothDelegate : NSObject(),
     }
 
     suspend fun disconnect() {
+        disconnectNow()
+    }
+
+    suspend fun retainConnection() {
+        operationActive = false
+        holdSession = autoReconnectEnabled
+        NSUserDefaults.standardUserDefaults.setBool(holdSession, forKey = IOS_HOLD_SESSION_KEY)
+        if (holdSession) {
+            diagnosticLogSink("ios direct connection held for background reconnect")
+            peripheral
+                ?.takeIf { it.state != CBPeripheralStateConnected }
+                ?.let(::scheduleReconnect)
+        } else {
+            disconnectNow()
+        }
+    }
+
+    private fun disconnectNow() {
+        operationActive = false
+        holdSession = false
+        NSUserDefaults.standardUserDefaults.setBool(false, forKey = IOS_HOLD_SESSION_KEY)
+        reconnectJob?.cancel()
+        reconnectJob = null
         central.stopScan()
         peripheral?.let(central::cancelPeripheralConnection)
         peripheral = null
         writeCharacteristic = null
         notifyCharacteristic = null
         batteryCharacteristic = null
+        notifications.close()
+        batteryReads.close()
+        writeReady.close()
     }
 
     override fun centralManagerDidUpdateState(central: CBCentralManager) {
@@ -331,6 +457,24 @@ private class IosCoreBluetoothDelegate : NSObject(),
         diagnosticLogSink("central state=$diagnosticCentralState")
         if (central.state == CBCentralManagerStatePoweredOn) {
             poweredOn.complete(Unit)
+            peripheral?.let(::scheduleReconnect)
+        }
+    }
+
+    @ObjCSignatureOverride
+    override fun centralManager(
+        central: CBCentralManager,
+        willRestoreState: Map<Any?, *>,
+    ) {
+        val restoredPeripherals = willRestoreState[CBCentralManagerRestoredStatePeripheralsKey]
+            ?.let { it as? List<*> }
+            .orEmpty()
+            .filterIsInstance<CBPeripheral>()
+        diagnosticLogSink("ios central state restored peripherals=${restoredPeripherals.size}")
+        restoredPeripherals.firstOrNull()?.let { restored ->
+            peripheral = restored
+            restored.delegate = this
+            backgroundEventHandler()
         }
     }
 
@@ -357,13 +501,22 @@ private class IosCoreBluetoothDelegate : NSObject(),
     override fun centralManager(central: CBCentralManager, didConnectPeripheral: CBPeripheral) {
         diagnosticStage = "connected"
         diagnosticLogSink("connect callback success")
+        peripheral = didConnectPeripheral
+        reconnectAttempt = 0
+        reconnectJob = null
         target?.let { selectedTarget ->
             NSUserDefaults.standardUserDefaults.setObject(
                 didConnectPeripheral.identifier.UUIDString,
                 forKey = PERIPHERAL_IDENTIFIER_PREFERENCE_PREFIX + selectedTarget.deviceId,
             )
         }
-        connected.complete(Unit)
+        if (operationActive) {
+            connected.complete(Unit)
+        } else {
+            didConnectPeripheral.delegate = this
+            diagnosticLogSink("background reconnect service discovery requested")
+            didConnectPeripheral.discoverServices(listOf(FE95_SERVICE, BATTERY_SERVICE))
+        }
     }
 
     override fun centralManager(
@@ -373,7 +526,11 @@ private class IosCoreBluetoothDelegate : NSObject(),
     ) {
         diagnosticStage = "connect_failed"
         diagnosticLogSink("connect callback failed code=${error?.code ?: "none"}")
-        connected.completeExceptionally(IllegalStateException("Could not connect to the band"))
+        if (operationActive) {
+            connected.completeExceptionally(IllegalStateException("Could not connect to the band"))
+        } else {
+            scheduleReconnect(didFailToConnectPeripheral)
+        }
     }
 
     override fun centralManager(
@@ -384,7 +541,17 @@ private class IosCoreBluetoothDelegate : NSObject(),
         error: NSError?,
     ) {
         diagnosticLogSink("disconnect callback code=${error?.code ?: 0} reconnecting=$isReconnecting")
-        notifications.close()
+        if (didDisconnectPeripheral == peripheral) {
+            writeCharacteristic = null
+            notifyCharacteristic = null
+            batteryCharacteristic = null
+            notifications.close()
+            batteryReads.close()
+            writeReady.close()
+        }
+        if (!operationActive && autoReconnectEnabled && holdSession) {
+            scheduleReconnect(didDisconnectPeripheral)
+        }
     }
 
     override fun peripheral(peripheral: CBPeripheral, didDiscoverServices: NSError?) {
@@ -471,6 +638,10 @@ private class IosCoreBluetoothDelegate : NSObject(),
             if (error == null && didUpdateNotificationStateForCharacteristic.isNotifying) {
                 diagnosticStage = "notifications_ready"
                 notificationsReady.complete(Unit)
+                if (!operationActive && autoReconnectEnabled) {
+                    diagnosticLogSink("background reconnect ready; activity sync requested")
+                    backgroundEventHandler()
+                }
             } else {
                 diagnosticStage = "notification_setup_failed"
                 notificationsReady.completeExceptionally(
@@ -499,13 +670,15 @@ private class IosCoreBluetoothDelegate : NSObject(),
                 diagnosticLogSink(
                     "notification received uuid=${didUpdateValueForCharacteristic.UUID.UUIDString} bytes=${value.size}",
                 )
-                notifications.trySend(value)
+                if (operationActive) {
+                    notifications.trySend(value)
+                }
             }
             didUpdateValueForCharacteristic.UUID.isEqual(BATTERY_LEVEL_CHARACTERISTIC) -> {
                 diagnosticLogSink(
                     "battery notification uuid=${didUpdateValueForCharacteristic.UUID.UUIDString} bytes=${value.size}",
                 )
-                batteryReads.trySend(value)
+                if (operationActive) batteryReads.trySend(value)
             }
         }
     }
@@ -533,6 +706,19 @@ private class IosCoreBluetoothDelegate : NSObject(),
         CBCentralManagerStateUnsupported -> "unsupported"
         CBCentralManagerStateResetting -> "resetting"
         else -> "unknown"
+    }
+
+    private fun scheduleReconnect(disconnectedPeripheral: CBPeripheral) {
+        if (!autoReconnectEnabled || !holdSession || reconnectJob?.isActive == true) return
+        val delayMillis = (1_000L shl reconnectAttempt.coerceAtMost(5)).coerceAtMost(60_000L)
+        reconnectAttempt++
+        diagnosticLogSink("background reconnect scheduled attempt=$reconnectAttempt delay-ms=$delayMillis")
+        reconnectJob = reconnectScope.launch {
+            delay(delayMillis)
+            if (autoReconnectEnabled && holdSession && !operationActive) {
+                central.connectPeripheral(disconnectedPeripheral, options = null)
+            }
+        }
     }
 
     private fun ByteArray.toNSData(): NSData = usePinned { pinned ->

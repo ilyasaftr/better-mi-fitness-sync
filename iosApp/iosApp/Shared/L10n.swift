@@ -158,6 +158,30 @@ enum L10n {
     static var settingsDirectHealthSyncComplete: String { s(strings.settings_direct_health_sync_complete) }
     static var settingsDirectHealthSyncFailed: String { s(strings.settings_direct_health_sync_failed) }
     static var settingsDirectHealthSyncManualOnly: String { s(strings.settings_direct_health_sync_manual_only) }
+    static var settingsDirectAutoSync: String { s(strings.settings_direct_auto_sync) }
+    static var settingsDirectAutoSyncDetail: String { s(strings.settings_direct_auto_sync_detail) }
+    static var settingsDirectAutoSyncIosLimits: String { s(strings.settings_direct_auto_sync_ios_limits) }
+    static var settingsDirectAutoSyncAndroidLimits: String { s(strings.settings_direct_auto_sync_android_limits) }
+    static func settingsDirectAutoSyncLastSync(_ value: String) -> String {
+        f(strings.settings_direct_auto_sync_last_sync, [value])
+    }
+    static func settingsDirectAutoSyncNextState(_ value: String) -> String {
+        f(strings.settings_direct_auto_sync_next_state, [value])
+    }
+    static var settingsDirectAckPolicy: String { s(strings.settings_direct_ack_policy) }
+    static var settingsDirectAckNever: String { s(strings.settings_direct_ack_never) }
+    static var settingsDirectAckAfterWrite: String { s(strings.settings_direct_ack_after_write) }
+    static var settingsDirectAckWarning: String { s(strings.settings_direct_ack_warning) }
+    static var settingsDirectAutoSyncSelectDevice: String { s(strings.settings_direct_auto_sync_select_device) }
+    static var settingsDirectAutoSyncNeedsBluetooth: String { s(strings.settings_direct_auto_sync_needs_bluetooth) }
+    static var settingsDirectAutoSyncAndroidArmed: String { s(strings.settings_direct_auto_sync_android_armed) }
+    static var settingsDirectAutoSyncIosArmed: String { s(strings.settings_direct_auto_sync_ios_armed) }
+    static var settingsDirectAutoSyncPaused: String { s(strings.settings_direct_auto_sync_paused) }
+    static var settingsDirectAutoSyncRunning: String { s(strings.settings_direct_auto_sync_running) }
+    static func settingsDirectAutoSyncLastResult(_ value: String) -> String {
+        f(strings.settings_direct_auto_sync_last_result, [value])
+    }
+    static var commonCancel: String { s(strings.common_cancel) }
     static func settingsDirectBattery(_ level: Int) -> String { f(strings.settings_direct_battery, [level]) }
     static var settingsDaysPicker: String { s(strings.settings_days_picker) }
     static var settingsRange1Day: String { s(strings.settings_range_1_day) }

@@ -68,6 +68,30 @@ class SyncPreferences(
         it[DYNAMIC_COLOR_KEY]?.toBooleanStrictOrNull() ?: false
     }
 
+    val directAutoSyncSettings: StateFlow<DirectAutoSyncSettings> = dataStore.data.map { prefs ->
+        DirectAutoSyncSettings(
+            enabled = prefs[DIRECT_AUTO_SYNC_KEY]?.toBooleanStrictOrNull() ?: false,
+            acknowledgementPolicy = DirectActivityAckPolicy.fromStorageKey(
+                prefs[DIRECT_ACK_POLICY_KEY],
+            ),
+            selectedDeviceId = prefs[DIRECT_DEVICE_ID_KEY],
+            lastSyncTime = prefs[DIRECT_LAST_SYNC_TIME_KEY],
+            lastSyncStatus = prefs[DIRECT_LAST_SYNC_STATUS_KEY],
+            lastSyncSummary = prefs[DIRECT_LAST_SYNC_SUMMARY_KEY],
+            running = prefs[DIRECT_SYNC_RUNNING_KEY]?.toBooleanStrictOrNull() ?: false,
+            progress = prefs[DIRECT_SYNC_PROGRESS_KEY],
+            diagnosticLog = prefs[DIRECT_DIAGNOSTIC_LOG_KEY]
+                ?.lineSequence()
+                ?.filter(String::isNotBlank)
+                ?.toList()
+                .orEmpty(),
+        )
+    }.stateIn(
+        scope = prefsScope,
+        started = SharingStarted.Eagerly,
+        initialValue = DirectAutoSyncSettings(),
+    )
+
     /**
      * Hot snapshot shared by all screens: single DataStore subscription for the
      * whole process. Started eagerly so the first emission lands before screens
@@ -142,6 +166,69 @@ class SyncPreferences(
 
     suspend fun setDynamicColor(enabled: Boolean) {
         dataStore.edit { it[DYNAMIC_COLOR_KEY] = enabled.toString() }
+    }
+
+    suspend fun setDirectAutoSync(enabled: Boolean) {
+        dataStore.edit { it[DIRECT_AUTO_SYNC_KEY] = enabled.toString() }
+    }
+
+    suspend fun setDirectAcknowledgementPolicy(policy: DirectActivityAckPolicy) {
+        dataStore.edit { it[DIRECT_ACK_POLICY_KEY] = policy.storageKey }
+    }
+
+    suspend fun setSelectedDirectDevice(deviceId: String?) {
+        require(deviceId == null || deviceId.matches(DIRECT_DEVICE_ID_PATTERN))
+        dataStore.edit { prefs ->
+            if (deviceId == null) {
+                prefs.remove(DIRECT_DEVICE_ID_KEY)
+            } else {
+                prefs[DIRECT_DEVICE_ID_KEY] = deviceId
+            }
+        }
+    }
+
+    suspend fun setDirectSyncProgress(progress: String?) {
+        dataStore.edit { prefs ->
+            prefs[DIRECT_SYNC_RUNNING_KEY] = (progress != null).toString()
+            if (progress.isNullOrBlank()) {
+                prefs.remove(DIRECT_SYNC_PROGRESS_KEY)
+            } else {
+                prefs[DIRECT_SYNC_PROGRESS_KEY] = progress.take(MAX_DIRECT_PROGRESS_CHARS)
+            }
+        }
+    }
+
+    suspend fun recordDirectSyncOutcome(
+        timestamp: String,
+        status: String,
+        summary: String?,
+    ) {
+        dataStore.edit { prefs ->
+            prefs[DIRECT_LAST_SYNC_TIME_KEY] = timestamp
+            prefs[DIRECT_LAST_SYNC_STATUS_KEY] = status.take(MAX_DIRECT_STATUS_CHARS)
+            if (summary.isNullOrBlank()) {
+                prefs.remove(DIRECT_LAST_SYNC_SUMMARY_KEY)
+            } else {
+                prefs[DIRECT_LAST_SYNC_SUMMARY_KEY] = summary.take(MAX_DIRECT_SUMMARY_CHARS)
+            }
+            prefs[DIRECT_SYNC_RUNNING_KEY] = false.toString()
+            prefs.remove(DIRECT_SYNC_PROGRESS_KEY)
+        }
+    }
+
+    suspend fun appendDirectDiagnosticLines(lines: List<String>) {
+        if (lines.isEmpty()) return
+        dataStore.edit { prefs ->
+            val previous = prefs[DIRECT_DIAGNOSTIC_LOG_KEY]
+                ?.lineSequence()
+                ?.filter(String::isNotBlank)
+                ?.toList()
+                .orEmpty()
+            prefs[DIRECT_DIAGNOSTIC_LOG_KEY] = (previous + lines)
+                .map { it.take(MAX_DIRECT_LOG_LINE_CHARS) }
+                .takeLast(MAX_DIRECT_DIAGNOSTIC_LINES)
+                .joinToString("\n")
+        }
     }
 
     suspend fun setSyncRangeDays(days: Int) {
@@ -245,6 +332,15 @@ class SyncPreferences(
         remove(LAST_SYNC_MESSAGE_KEY)
         remove(LAST_BACKGROUND_SYNC_STATUS_KEY)
         remove(LAST_BACKGROUND_SYNC_MESSAGE_KEY)
+        remove(DIRECT_AUTO_SYNC_KEY)
+        remove(DIRECT_ACK_POLICY_KEY)
+        remove(DIRECT_DEVICE_ID_KEY)
+        remove(DIRECT_LAST_SYNC_TIME_KEY)
+        remove(DIRECT_LAST_SYNC_STATUS_KEY)
+        remove(DIRECT_LAST_SYNC_SUMMARY_KEY)
+        remove(DIRECT_SYNC_RUNNING_KEY)
+        remove(DIRECT_SYNC_PROGRESS_KEY)
+        remove(DIRECT_DIAGNOSTIC_LOG_KEY)
         // Synced-workout marks belong to the previous account; clearing
         // them on logout is also the escape hatch that forces workouts
         // to be rewritten on the next sync. Advancing the generation in
@@ -284,9 +380,46 @@ class SyncPreferences(
         private val ENABLED_METRICS_KEY = stringSetPreferencesKey("enabled_metrics")
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
         private val DYNAMIC_COLOR_KEY = stringPreferencesKey("dynamic_color")
+        private val DIRECT_AUTO_SYNC_KEY = stringPreferencesKey("direct_auto_sync")
+        private val DIRECT_ACK_POLICY_KEY = stringPreferencesKey("direct_ack_policy")
+        private val DIRECT_DEVICE_ID_KEY = stringPreferencesKey("direct_device_id")
+        private val DIRECT_LAST_SYNC_TIME_KEY = stringPreferencesKey("direct_last_sync_time")
+        private val DIRECT_LAST_SYNC_STATUS_KEY = stringPreferencesKey("direct_last_sync_status")
+        private val DIRECT_LAST_SYNC_SUMMARY_KEY = stringPreferencesKey("direct_last_sync_summary")
+        private val DIRECT_SYNC_RUNNING_KEY = stringPreferencesKey("direct_sync_running")
+        private val DIRECT_SYNC_PROGRESS_KEY = stringPreferencesKey("direct_sync_progress")
+        private val DIRECT_DIAGNOSTIC_LOG_KEY = stringPreferencesKey("direct_diagnostic_log")
         private val SYNCED_WORKOUTS_KEY = stringSetPreferencesKey("synced_workouts")
         private val SYNCED_WORKOUTS_GENERATION_KEY =
             longPreferencesKey("synced_workouts_generation")
         private const val MAX_SYNCED_WORKOUTS = 1000
+        private const val MAX_DIRECT_DIAGNOSTIC_LINES = 240
+        private const val MAX_DIRECT_LOG_LINE_CHARS = 600
+        private const val MAX_DIRECT_PROGRESS_CHARS = 120
+        private const val MAX_DIRECT_STATUS_CHARS = 64
+        private const val MAX_DIRECT_SUMMARY_CHARS = 2_000
+        val DIRECT_DEVICE_ID_PATTERN = Regex("[0-9a-f]{64}")
     }
 }
+
+enum class DirectActivityAckPolicy(val storageKey: String) {
+    NEVER("never"),
+    AFTER_SUCCESSFUL_HEALTH_WRITE("after_successful_health_write");
+
+    companion object {
+        fun fromStorageKey(value: String?): DirectActivityAckPolicy =
+            entries.firstOrNull { it.storageKey == value } ?: NEVER
+    }
+}
+
+data class DirectAutoSyncSettings(
+    val enabled: Boolean = false,
+    val acknowledgementPolicy: DirectActivityAckPolicy = DirectActivityAckPolicy.NEVER,
+    val selectedDeviceId: String? = null,
+    val lastSyncTime: String? = null,
+    val lastSyncStatus: String? = null,
+    val lastSyncSummary: String? = null,
+    val running: Boolean = false,
+    val progress: String? = null,
+    val diagnosticLog: List<String> = emptyList(),
+)

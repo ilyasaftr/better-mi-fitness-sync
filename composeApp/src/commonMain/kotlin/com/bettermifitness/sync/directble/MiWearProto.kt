@@ -71,6 +71,17 @@ internal object MiWearProto {
         }
     }
 
+    fun activityFileAckRequest(fileId: MiWearActivityFileId): ByteArray {
+        val encodedId = fileId.encode()
+        val health = ProtoWriter().bytesField(ACTIVITY_ACK_FILE_IDS_FIELD, encodedId).toByteArray()
+        encodedId.fill(0)
+        return try {
+            healthCommand(ACTIVITY_FILE_ACK_SUBTYPE, health)
+        } finally {
+            health.fill(0)
+        }
+    }
+
     fun systemGet(subtype: Int): ByteArray = ProtoWriter()
         .varintField(1, SYSTEM_COMMAND_TYPE.toLong())
         .varintField(2, subtype.toLong())
@@ -214,7 +225,9 @@ internal object MiWearProto {
     private const val ACTIVITY_LIST_TODAY_SUBTYPE = 1
     private const val ACTIVITY_LIST_PAST_SUBTYPE = 2
     private const val ACTIVITY_FILE_REQUEST_SUBTYPE = 3
+    private const val ACTIVITY_FILE_ACK_SUBTYPE = 5
     private const val ACTIVITY_REQUEST_FILE_IDS_FIELD = 2
+    private const val ACTIVITY_ACK_FILE_IDS_FIELD = 3
     private const val ACTIVITY_SYNC_REQUEST_TODAY_FIELD = 5
     private const val ACTIVITY_TODAY_REQUEST_FIELD = 1
     private const val ACTIVITY_FILE_ID_BYTES = 7

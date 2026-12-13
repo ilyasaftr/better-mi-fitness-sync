@@ -307,6 +307,9 @@ internal data class MiWearActivityPreview(
     val parsedFiles: List<MiWearActivityFileRecords>,
     val missingFileKinds: List<String>,
 ) {
+    fun acknowledgementCandidates(nowEpochSeconds: Long = Clock.System.now().epochSeconds): List<MiWearActivityFileId> =
+        MiWearActivityFileAcknowledger.eligibleFiles(parsedFiles, nowEpochSeconds)
+
     fun displayLines(): List<String> = buildList {
         add(
             L10n.textFmt(
@@ -436,7 +439,8 @@ internal data class MiWearActivityPreview(
                 "previously-acked-files-not-restorable-via-ble;close-mi-fitness-before-fetch",
         )
         add("activity history lookback-days=${MiWearActivityFileSelection.LOOKBACK_DAYS}")
-        add("activity sync mode=manual-foreground-only;background-ble=unavailable")
+        add("activity history ack-policy=never-by-default;opt-in-only-after-complete-health-write")
+        add("activity sync mode=manual-or-opt-in-background;os-scheduling-is-opportunistic")
         add(
             "activity health mapping stress=parsed-but-no-standard-health-record-type;" +
                 "workout-summary=parsed;workout-details-and-gps=not-parsed",
@@ -472,8 +476,10 @@ internal object MiWearActivityFileSelection {
         today: List<MiWearActivityFileId>,
         past: List<MiWearActivityFileId>,
         nowEpochSeconds: Long = Clock.System.now().epochSeconds,
+        lookbackDays: Int = LOOKBACK_DAYS,
     ): List<MiWearActivityFileId> {
-        val oldestIncluded = nowEpochSeconds - LOOKBACK_DAYS * SECONDS_PER_DAY
+        require(lookbackDays in 1..MAX_LOOKBACK_DAYS)
+        val oldestIncluded = nowEpochSeconds - lookbackDays * SECONDS_PER_DAY
         return (today + past).asSequence()
             .distinct()
             .filter { it.kind in supportedKinds }
@@ -491,7 +497,26 @@ internal object MiWearActivityFileSelection {
     }
 
     private const val SECONDS_PER_DAY = 86_400L
+    private const val MAX_LOOKBACK_DAYS = 30
     const val MAX_SELECTED_FILES = 64
+}
+
+internal object MiWearActivityFileAcknowledger {
+    const val MIN_SETTLED_AGE_SECONDS = 36 * 60 * 60L
+
+    fun eligibleFiles(
+        records: List<MiWearActivityFileRecords>,
+        nowEpochSeconds: Long,
+    ): List<MiWearActivityFileId> {
+        val oldestSettledTimestamp = nowEpochSeconds - MIN_SETTLED_AGE_SECONDS
+        return records.asSequence()
+            .filter { it.warningCode == null }
+            .map { it.fileId }
+            .filter { it.kind != MiWearActivityFileKind.UNKNOWN }
+            .filter { it.timestampSeconds <= oldestSettledTimestamp }
+            .distinct()
+            .toList()
+    }
 }
 
 internal class MiWearActivityPreviewBuilder(

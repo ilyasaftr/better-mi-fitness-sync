@@ -476,6 +476,10 @@ class MiWearActivityFilesTest {
             "0808100352091207${id.encode().hex()}",
             MiWearProto.activityFileRequest(id).hex(),
         )
+        assertEquals(
+            "0808100552091A07${id.encode().hex()}",
+            MiWearProto.activityFileAckRequest(id).hex(),
+        )
 
         val response = byteArrayOf(
             0x08, 0x08, 0x10, 0x01, 0x52, 0x09, 0x12, 0x07,
@@ -483,6 +487,28 @@ class MiWearActivityFilesTest {
         val parsed = assertNotNull(MiWearProto.parseCommand(response))
         assertEquals(listOf(id), parsed.activityFileIds)
         assertFalse(parsed.activityFileIdListMalformed)
+    }
+
+    @Test
+    fun acknowledgementCandidatesRequireSettledParsedFiles() {
+        val now = TEST_TIMESTAMP + MiWearActivityFileAcknowledger.MIN_SETTLED_AGE_SECONDS
+        val settled = MiWearActivityFileRecords(
+            fileId = dailySummaryId(),
+            recordCount = 1,
+        )
+        val young = settled.copy(fileId = settled.fileId.copy(timestampSeconds = now - 60))
+        val malformed = settled.copy(warningCode = "fixture-malformed")
+        val unknown = settled.copy(
+            fileId = settled.fileId.copy(type = 0, subtype = 1, detailType = 3),
+        )
+
+        assertEquals(
+            listOf(settled.fileId),
+            MiWearActivityFileAcknowledger.eligibleFiles(
+                listOf(settled, young, malformed, unknown),
+                now,
+            ),
+        )
     }
 
     @Test

@@ -2,6 +2,8 @@ package com.bettermifitness.sync.directble
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class DirectBleLogExportTest {
@@ -12,18 +14,15 @@ class DirectBleLogExportTest {
             activitySummary = "Latest steps/minute: 42\nLatest heart rate: 88 bpm",
         )
 
-        assertEquals(
-            """
-            Better Mi Fitness Sync - Direct BLE debug log
-            auth-step=verified
-            activity aggregate steps=42
-
-            Parsed activity summary
-            Latest steps/minute: 42
-            Latest heart rate: 88 bpm
-            """.trimIndent() + "\n",
-            content,
-        )
+        assertTrue(content.startsWith("Better Mi Fitness Sync - Direct BLE debug log\n"))
+        assertTrue(content.contains("auth-step=verified"))
+        assertTrue(content.contains("Band 10 Freeband parity checklist"))
+        assertTrue(content.contains("health dedupe=existing record-id/timestamp normalization"))
+        val expectedSummary = """Parsed activity summary
+Latest steps/minute: 42
+Latest heart rate: 88 bpm
+"""
+        assertTrue(content.endsWith(expectedSummary))
     }
 
     @Test
@@ -32,5 +31,40 @@ class DirectBleLogExportTest {
             "direct-ble-debug-20250102T030405Z.log",
             directBleDebugLogFileName(Instant.parse("2025-01-02T03:04:05Z")),
         )
+    }
+
+    @Test
+    fun parityChecklistExplicitlyCoversEveryRequestedFeature() {
+        val lines = DirectBleParityChecklist.diagnosticLines()
+        val features = listOf(
+            "connect",
+            "authentication",
+            "battery",
+            "steps",
+            "heart-rate",
+            "resting-HR",
+            "distance/calories",
+            "SpO2",
+            "stress",
+            "sleep",
+            "workouts",
+            "live-HR",
+            "notifications",
+            "alarms",
+            "weather",
+            "watch faces",
+            "find band",
+            "settings",
+            "activity files",
+            "acknowledgement",
+        )
+
+        features.forEach { feature ->
+            val line = assertNotNull(lines.firstOrNull { it.startsWith("$feature:") }, feature)
+            assertTrue(
+                "[CODE]" in line || "not implemented" in line || "out of scope" in line,
+                "Missing explicit status for $feature",
+            )
+        }
     }
 }

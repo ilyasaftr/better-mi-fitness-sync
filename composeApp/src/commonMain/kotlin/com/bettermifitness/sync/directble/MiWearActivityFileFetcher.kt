@@ -11,6 +11,7 @@ internal class MiWearActivityFileFetcher(
     private val nextChunk: suspend (timeoutMillis: Long) -> ByteArray?,
     private val previewLines: (MiWearActivityPreview) -> List<String> = { it.displayLines() },
     private val nowEpochSeconds: () -> Long = { Clock.System.now().epochSeconds },
+    private val lookbackDays: Int = MiWearActivityFileSelection.LOOKBACK_DAYS,
 ) {
     private val queuedFiles = linkedMapOf<MiWearActivityFileId, MiWearActivityFileRecords>()
 
@@ -18,19 +19,24 @@ internal class MiWearActivityFileFetcher(
         queuedFiles.clear()
         updateDiagnosticStage(DirectBleProgress.FETCHING_ACTIVITY)
         onProgress(DirectBleProgress.FETCHING_ACTIVITY)
-        onLog("activity fetch started health-write=disabled app-file-ack=not-sent")
+        onLog("activity fetch started app-file-ack=deferred-until-health-write")
 
         val todayIds = requestFileList(true)
         val pastIds = requestFileList(false)
         val allIds = (todayIds + pastIds).distinct()
-        val selectedIds = MiWearActivityFileSelection.select(todayIds, pastIds, nowEpochSeconds())
+        val selectedIds = MiWearActivityFileSelection.select(
+            today = todayIds,
+            past = pastIds,
+            nowEpochSeconds = nowEpochSeconds(),
+            lookbackDays = lookbackDays,
+        )
         val typeCounts = allIds.groupingBy { it.kind.label }.eachCount().entries
             .sortedBy { it.key }
             .joinToString { "${it.key}=${it.value}" }
             .ifBlank { "none" }
         onLog(
             "activity lists today=${todayIds.size} past=${pastIds.size} unique=${allIds.size} " +
-                "selected=${selectedIds.size} lookback-days=${MiWearActivityFileSelection.LOOKBACK_DAYS} " +
+                "selected=${selectedIds.size} lookback-days=$lookbackDays " +
                 "selection-limit=${MiWearActivityFileSelection.MAX_SELECTED_FILES} types=$typeCounts",
         )
 
@@ -49,7 +55,7 @@ internal class MiWearActivityFileFetcher(
         return preview.build().also { result ->
             previewLines(result).forEach(onLog)
             result.diagnosticLines().forEach(onLog)
-            onLog("activity fetch complete app-file-ack=not-sent health-write=disabled")
+            onLog("activity fetch complete app-file-ack=deferred-until-health-write")
         }
     }
 

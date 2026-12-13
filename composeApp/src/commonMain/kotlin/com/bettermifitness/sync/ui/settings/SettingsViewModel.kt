@@ -4,12 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.AutoSyncPlatform
+import com.bettermifitness.sync.DirectAutoSyncPlatform
 import com.bettermifitness.sync.data.MiSessionManager
+import com.bettermifitness.sync.data.preferences.DirectActivityAckPolicy
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
 import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
 import com.bettermifitness.sync.directble.DirectBleActivityProtocolException
+import com.bettermifitness.sync.directble.DirectAutoSyncRunner
+import com.bettermifitness.sync.directble.DirectAutoSyncPolicy
 import com.bettermifitness.sync.directble.DirectBleAuthenticationException
 import com.bettermifitness.sync.directble.DirectBleConnector
 import com.bettermifitness.sync.directble.DirectBleDeviceNotFoundException
@@ -79,6 +83,16 @@ data class SettingsUiState(
     val directDebugLog: List<String> = emptyList(),
     val directHealthSyncStatus: String? = null,
     val directHealthSyncSummary: String? = null,
+    val directAutoSyncEnabled: Boolean = false,
+    val directAcknowledgementPolicy: DirectActivityAckPolicy = DirectActivityAckPolicy.NEVER,
+    val directAcknowledgementPolicyKey: String = DirectActivityAckPolicy.NEVER.storageKey,
+    val directSelectedDeviceId: String? = null,
+    val directLastSyncLabel: String = L10n.text(L10n.homeNever),
+    val directLastSyncStatus: String? = null,
+    val directLastSyncSummary: String? = null,
+    val directAutoSyncRunning: Boolean = false,
+    val directAutoSyncProgress: String? = null,
+    val directAutoSyncNextState: String = "",
 )
 
 data class DirectDeviceSummary(
@@ -95,6 +109,8 @@ internal fun SettingsUiState.withPreferences(snapshot: UserPrefsSnapshot): Setti
     dynamicColor = snapshot.dynamicColor,
 )
 
+// One screen state aggregates account, cloud-sync, Health, and direct-BLE controls.
+@Suppress("LargeClass")
 class SettingsViewModel internal constructor(
     private val syncPreferences: SyncPreferences,
     private val healthAvailability: HealthAvailability,
@@ -104,6 +120,7 @@ class SettingsViewModel internal constructor(
     private val session: MiSessionManager,
     private val directAuthKeys: DirectAuthKeyStore,
     private val directBleConnector: DirectBleConnector,
+    private val directAutoSyncRunner: DirectAutoSyncRunner,
 ) : ViewModel() {
 
     /** Hot snapshot: single DataStore subscription, shared with all screens. */
@@ -160,7 +177,7 @@ class SettingsViewModel internal constructor(
         val dynamicColor: Boolean,
     )
 
-    val uiState: StateFlow<SettingsUiState> = combine(
+    private val baseUiState = combine(
         configBundle,
         lastSyncBundle,
         lastBgBundle,
@@ -204,6 +221,28 @@ class SettingsViewModel internal constructor(
             directDebugLog = local.directDebugLog,
             directHealthSyncStatus = local.directHealthSyncStatus,
             directHealthSyncSummary = local.directHealthSyncSummary,
+        )
+    }
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        baseUiState,
+        syncPreferences.directAutoSyncSettings,
+    ) { state, direct ->
+        state.copy(
+            directDebugLog = (direct.diagnosticLog + state.directDebugLog).takeLast(MAX_DIRECT_LOG_ENTRIES),
+            directAutoSyncEnabled = direct.enabled,
+            directAcknowledgementPolicy = direct.acknowledgementPolicy,
+            directAcknowledgementPolicyKey = direct.acknowledgementPolicy.storageKey,
+            directSelectedDeviceId = direct.selectedDeviceId,
+            directLastSyncLabel = RelativeTime.format(direct.lastSyncTime),
+            directLastSyncStatus = direct.lastSyncStatus,
+            directLastSyncSummary = direct.lastSyncSummary,
+            directAutoSyncRunning = direct.running,
+            directAutoSyncProgress = direct.progress,
+            directAutoSyncNextState = DirectAutoSyncPlatform.nextStateLabel(
+                direct.enabled,
+                direct.selectedDeviceId != null,
+            ),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -331,7 +370,7 @@ class SettingsViewModel internal constructor(
                 directHealthSyncSummary = null,
             )
         }
-        appendDirectDebugLog("health sync requested manual=true foreground-only=true background-ble=unavailable")
+        appendDirectDebugLog("health sync requested manual=true background-auto-sync=separate-opt-in")
         directConnectJob = viewModelScope.launch {
             try {
                 val enabledMetrics = uiState.value.enabledMetrics
@@ -395,6 +434,7 @@ class SettingsViewModel internal constructor(
                     }
                 }
                 result.summaryLines().forEach(::appendDirectDebugLog)
+                acknowledgeDirectActivityFiles(preview, result)
                 localState.update {
                     it.copy(
                         directStatusText = L10n.text(L10n.settingsDirectConnected),
@@ -428,6 +468,47 @@ class SettingsViewModel internal constructor(
         }
     }
 
+    fun setDirectAutoSync(enabled: Boolean) {
+        if (localState.value.directBusy) return
+        viewModelScope.launch {
+            if (enabled) {
+                val selected = syncPreferences.directAutoSyncSettings.value.selectedDeviceId
+                if (selected == null) {
+                    localState.update {
+                        it.copy(directError = L10n.text(L10n.settingsDirectAutoSyncSelectDevice))
+                    }
+                    return@launch
+                }
+                val readiness = healthAvailability.readiness()
+                healthState.value = readiness
+                if (!readiness.isReady) {
+                    localState.update { it.copy(directError = readiness.statusDetail) }
+                    return@launch
+                }
+            }
+            if (!enabled) directAutoSyncRunner.cancelActive()
+            syncPreferences.setDirectAutoSync(enabled)
+            DirectAutoSyncPlatform.configure(enabled)
+            appendDirectDebugLog("direct auto-sync enabled=$enabled")
+            if (enabled) {
+                directAutoSyncRunner.run("settings-enabled", ignoreCooldown = true)
+            }
+        }
+    }
+
+    fun setDirectAcknowledgementPolicy(policy: DirectActivityAckPolicy) {
+        viewModelScope.launch {
+            syncPreferences.setDirectAcknowledgementPolicy(policy)
+            appendDirectDebugLog("direct app-file-ack policy=${policy.storageKey}")
+        }
+    }
+
+    fun setDirectAcknowledgementPolicyKey(policyKey: String) {
+        setDirectAcknowledgementPolicy(
+            DirectActivityAckPolicy.fromStorageKey(policyKey),
+        )
+    }
+
     private fun runDirectBleAction(deviceId: String, fetchActivity: Boolean) {
         if (localState.value.directBusy) return
         val target = directTargets[deviceId] ?: run {
@@ -453,6 +534,7 @@ class SettingsViewModel internal constructor(
         directConnectJob = viewModelScope.launch {
             var authKey: ByteArray? = null
             try {
+                syncPreferences.setSelectedDirectDevice(deviceId)
                 if (session.activeUserIdOrNull != accountId) return@launch
                 val key = directAuthKeys.get(accountId, deviceId)
                     ?: error("Missing saved wearable key")
@@ -466,6 +548,9 @@ class SettingsViewModel internal constructor(
                         authKey = key,
                         onProgress = onProgress,
                         onLog = ::appendDirectDebugLog,
+                        keepConnectionAlive =
+                            syncPreferences.directAutoSyncSettings.value.enabled &&
+                                DirectAutoSyncPlatform.shouldKeepConnectionAlive(),
                     )
                     if (session.activeUserIdOrNull != accountId) return@launch
                     directActivityPreview = result.preview
@@ -485,6 +570,9 @@ class SettingsViewModel internal constructor(
                         authKey = key,
                         onProgress = onProgress,
                         onLog = ::appendDirectDebugLog,
+                        keepConnectionAlive =
+                            syncPreferences.directAutoSyncSettings.value.enabled &&
+                                DirectAutoSyncPlatform.shouldKeepConnectionAlive(),
                     )
                     if (session.activeUserIdOrNull != accountId) return@launch
                     localState.update {
@@ -514,6 +602,57 @@ class SettingsViewModel internal constructor(
                     localState.update { it.copy(directBusy = false) }
                 }
             }
+        }
+    }
+
+    private suspend fun acknowledgeDirectActivityFiles(
+        preview: MiWearActivityPreview,
+        result: com.bettermifitness.sync.directble.DirectHealthSyncResult,
+    ) {
+        val settings = syncPreferences.directAutoSyncSettings.value
+        if (settings.acknowledgementPolicy != DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE) {
+            return
+        }
+        val fileIds = DirectAutoSyncPolicy.acknowledgementFileIds(
+            preview = preview,
+            result = result,
+            nowEpochSeconds = Clock.System.now().epochSeconds,
+        )
+        if (fileIds.isEmpty()) {
+            appendDirectDebugLog(
+                "activity app-file-ack withheld reason=write-incomplete-or-unsupported-or-file-not-settled",
+            )
+            return
+        }
+        val deviceId = localState.value.directConnectedDeviceId
+        val target = deviceId?.let(directTargets::get)
+        val accountId = session.activeUserIdOrNull
+        val authKey = if (deviceId != null && accountId != null) {
+            directAuthKeys.get(accountId, deviceId)
+        } else {
+            null
+        }
+        if (target == null || authKey == null) {
+            authKey?.fill(0)
+            appendDirectDebugLog("activity app-file-ack withheld reason=paired-device-context-unavailable")
+            return
+        }
+        try {
+            directBleConnector.acknowledgeActivityFiles(
+                target = target,
+                authKey = authKey,
+                fileIds = fileIds,
+                onLog = ::appendDirectDebugLog,
+                keepConnectionAlive =
+                    settings.enabled && DirectAutoSyncPlatform.shouldKeepConnectionAlive(),
+            )
+            appendDirectDebugLog(
+                "activity app-file-ack transport-delivered=${fileIds.size};band-deletion-unconfirmed",
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            appendDirectDebugLog("activity app-file-ack failed code=acknowledgement_transport")
         }
     }
 
@@ -646,9 +785,12 @@ class SettingsViewModel internal constructor(
     }
 
     fun logout() {
+        directAutoSyncRunner.cancelActive()
+        DirectAutoSyncPlatform.configure(false)
         viewModelScope.launch {
             directConnectJob?.cancel()
             directConnectJob = null
+            syncPreferences.setDirectAutoSync(false)
             directActivityPreview = null
             session.clear()
             directTargets = emptyMap()
