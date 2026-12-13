@@ -2,6 +2,7 @@ package com.bettermifitness.sync.directble
 
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.readBytes
@@ -26,10 +27,10 @@ import platform.CoreBluetooth.CBUUID
 import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSNumber
-import platform.Foundation.NSObject
 import platform.Foundation.create
 import platform.UIKit.UIDevice
 import platform.darwin.dispatch_get_main_queue
+import platform.darwin.NSObject
 
 internal actual fun createPlatformDirectBleTransport(): DirectBleTransport = IosDirectBleTransport()
 
@@ -145,6 +146,7 @@ private class IosDirectBleTransport : NSObject(),
         connected.complete(Unit)
     }
 
+    @ObjCSignatureOverride
     override fun centralManager(
         central: CBCentralManager,
         didFailToConnectPeripheral: CBPeripheral,
@@ -153,6 +155,7 @@ private class IosDirectBleTransport : NSObject(),
         connected.completeExceptionally(IllegalStateException("Could not connect to the band"))
     }
 
+    @ObjCSignatureOverride
     override fun centralManager(
         central: CBCentralManager,
         didDisconnectPeripheral: CBPeripheral,
@@ -166,7 +169,7 @@ private class IosDirectBleTransport : NSObject(),
             notificationsReady.completeExceptionally(IllegalStateException("Band services are unavailable"))
             return
         }
-        val services = peripheral.services.orEmpty()
+        val services = peripheral.services.orEmpty().filterIsInstance<CBService>()
         val channelService = services.firstOrNull { it.UUID.isEqual(FE95_SERVICE) }
         if (channelService == null) {
             notificationsReady.completeExceptionally(IllegalStateException("Band BLE channel is unavailable"))
@@ -191,6 +194,7 @@ private class IosDirectBleTransport : NSObject(),
             return
         }
         val characteristics = didDiscoverCharacteristicsForService.characteristics.orEmpty()
+            .filterIsInstance<CBCharacteristic>()
         if (didDiscoverCharacteristicsForService.UUID.isEqual(BATTERY_SERVICE)) {
             batteryCharacteristic = characteristics.firstOrNull {
                 it.UUID.isEqual(BATTERY_LEVEL_CHARACTERISTIC)
@@ -209,6 +213,7 @@ private class IosDirectBleTransport : NSObject(),
         peripheral.setNotifyValue(true, forCharacteristic = notify)
     }
 
+    @ObjCSignatureOverride
     override fun peripheral(
         peripheral: CBPeripheral,
         didUpdateNotificationStateForCharacteristic: CBCharacteristic,
@@ -225,6 +230,7 @@ private class IosDirectBleTransport : NSObject(),
         }
     }
 
+    @ObjCSignatureOverride
     override fun peripheral(
         peripheral: CBPeripheral,
         didUpdateValueForCharacteristic: CBCharacteristic,
@@ -240,6 +246,7 @@ private class IosDirectBleTransport : NSObject(),
         }
     }
 
+    @ObjCSignatureOverride
     override fun peripheral(
         peripheral: CBPeripheral,
         didWriteValueForCharacteristic: CBCharacteristic,
