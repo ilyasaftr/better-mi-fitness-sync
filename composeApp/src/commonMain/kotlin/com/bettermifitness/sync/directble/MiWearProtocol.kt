@@ -167,6 +167,7 @@ internal data class MiWearDeviceProfile(
     val model: String,
     val phoneApiLevel: Float,
     val capabilityCode: Long,
+    val regionCode: String,
 )
 
 internal data class MiWearClockInfo(
@@ -383,7 +384,7 @@ internal class MiWearV2Connection(
                 confirmedPhoneNonce + confirmedWatchNonce.nonce,
             )
             encryptedNonces = encryptedNonceProof
-            val deviceInfoBytes = MiWearProto.deviceInfo(profile, currentTarget?.region ?: DEFAULT_REGION)
+            val deviceInfoBytes = MiWearProto.deviceInfo(profile)
             deviceInfo = deviceInfoBytes
             val ccmNonceBytes = session.encryptionNonce + ByteArray(CCM_NONCE_SUFFIX_BYTES)
             ccmNonce = ccmNonceBytes
@@ -651,7 +652,6 @@ internal class MiWearV2Connection(
         const val SESSION_TIMEOUT_MS = 8_000L
         const val AUTH_TIMEOUT_MS = 15_000L
         const val BATTERY_TIMEOUT_MS = 4_000L
-        const val DEFAULT_REGION = "CN"
         const val MAX_AUTH_NONCE_ATTEMPTS = 3
         const val MAX_SESSION_RESTARTS = 3
     }

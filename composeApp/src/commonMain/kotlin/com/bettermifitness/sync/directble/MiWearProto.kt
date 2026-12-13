@@ -85,13 +85,13 @@ internal object MiWearProto {
             .toByteArray()
     }
 
-    fun deviceInfo(profile: MiWearDeviceProfile, region: String): ByteArray =
+    fun deviceInfo(profile: MiWearDeviceProfile): ByteArray =
         ProtoWriter()
             .varintField(1, profile.deviceTypeCode.toLong())
             .fixed32Field(2, profile.phoneApiLevel.toBits())
             .stringField(3, profile.model)
             .varintField(4, profile.capabilityCode)
-            .stringField(5, region.uppercase())
+            .stringField(5, profile.regionCode.uppercase())
             .toByteArray()
 
     fun parseCommand(bytes: ByteArray): MiWearCommand? {

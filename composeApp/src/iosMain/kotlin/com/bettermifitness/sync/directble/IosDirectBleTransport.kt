@@ -14,6 +14,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toNSTimeZone
 import kotlin.time.Instant
 import platform.CoreBluetooth.CBAdvertisementDataLocalNameKey
 import platform.CoreBluetooth.CBAdvertisementDataServiceUUIDsKey
@@ -37,8 +39,8 @@ import platform.Foundation.NSError
 import platform.Foundation.NSNumber
 import platform.Foundation.NSLocale
 import platform.Foundation.NSUUID
-import platform.Foundation.NSTimeZone
 import platform.Foundation.NSUserDefaults
+import platform.Foundation.currentLocale
 import platform.Foundation.create
 import platform.UIKit.UIDevice
 import platform.darwin.dispatch_get_main_queue
@@ -69,20 +71,23 @@ private const val MIN_WRITE_CHUNK_BYTES = 20
 private const val PERIPHERAL_IDENTIFIER_PREFERENCE_PREFIX = "direct_ble_peripheral."
 private const val IOS_APP_CAPABILITY = 0xFFFF_FFFFL
 private const val SECONDS_PER_QUARTER_HOUR = 900
+private const val SECONDS_BETWEEN_UNIX_AND_COCOA_EPOCH = 978_307_200.0
 
 internal actual fun createPlatformDirectBleTransport(): DirectBleTransport = IosDirectBleTransport()
 
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun platformMiWearClockInfo(instant: Instant): MiWearClockInfo {
-    val date = NSDate.dateWithTimeIntervalSince1970(instant.toEpochMilliseconds().toDouble() / 1_000.0)
-    val timeZone = NSTimeZone.localTimeZone
+    val dateSeconds = instant.toEpochMilliseconds().toDouble() / 1_000.0
+    val date = NSDate(timeIntervalSinceReferenceDate = dateSeconds - SECONDS_BETWEEN_UNIX_AND_COCOA_EPOCH)
+    val kotlinTimeZone = TimeZone.currentSystemDefault()
+    val timeZone = kotlinTimeZone.toNSTimeZone()
     val daylightSavingSeconds = timeZone.daylightSavingTimeOffsetForDate(date).toInt()
-    val standardOffsetSeconds = timeZone.secondsFromGMTForDate(date) - daylightSavingSeconds
+    val standardOffsetSeconds = timeZone.secondsFromGMTForDate(date).toInt() - daylightSavingSeconds
     val hourFormat = NSDateFormatter.dateFormatFromTemplate("j", 0uL, NSLocale.currentLocale).orEmpty()
     return MiWearClockInfo(
         standardOffsetQuarterHours = standardOffsetSeconds / SECONDS_PER_QUARTER_HOUR,
         daylightSavingOffsetQuarterHours = daylightSavingSeconds / SECONDS_PER_QUARTER_HOUR,
-        timeZoneId = timeZone.name,
+        timeZoneId = kotlinTimeZone.id,
         is24Hour = 'a' !in hourFormat,
     )
 }
@@ -93,6 +98,7 @@ internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearD
     model = UIDevice.currentDevice.model.ifBlank { "iPhone" },
     phoneApiLevel = UIDevice.currentDevice.systemVersion.substringBefore('.').toFloatOrNull() ?: 0f,
     capabilityCode = IOS_APP_CAPABILITY,
+    regionCode = NSLocale.currentLocale.languageCode?.take(2)?.uppercase() ?: "EN",
 )
 
 private class IosDirectBleTransport : DirectBleTransport {

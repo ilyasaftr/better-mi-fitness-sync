@@ -20,6 +20,7 @@ import android.os.ParcelUuid
 import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
 import com.bettermifitness.sync.di.androidAppContext
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -35,6 +36,7 @@ internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearD
     model = Build.MODEL.orEmpty().ifBlank { "Android" },
     phoneApiLevel = Build.VERSION.SDK_INT.toFloat(),
     capabilityCode = 224L,
+    regionCode = Locale.getDefault().language.take(2).uppercase(Locale.ROOT),
 )
 
 internal actual fun platformMiWearClockInfo(instant: Instant): MiWearClockInfo {

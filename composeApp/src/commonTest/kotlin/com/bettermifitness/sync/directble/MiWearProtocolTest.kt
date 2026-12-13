@@ -136,17 +136,17 @@ class MiWearProtocolTest {
     }
 
     @Test
-    fun iosDeviceInfoEncodesIosTypeApiLevelCapabilityAndUppercaseRegion() {
+    fun iosDeviceInfoEncodesIosTypeApiLevelCapabilityAndPhoneLanguage() {
         assertHexEquals(
-            "0801150000d0411a066950686f6e6520ffffffff0f2a025347",
+            "0801150000d0411a066950686f6e6520ffffffff0f2a02454e",
             MiWearProto.deviceInfo(
                 MiWearDeviceProfile(
                     deviceTypeCode = 1,
                     model = "iPhone",
                     phoneApiLevel = 26f,
                     capabilityCode = 0xFFFF_FFFFL,
+                    regionCode = "en",
                 ),
-                "sg",
             ),
         )
     }
@@ -154,15 +154,15 @@ class MiWearProtocolTest {
     @Test
     fun androidDeviceInfoUsesAndroidTypeAndProtocolCapability() {
         assertHexEquals(
-            "080015000010421a05506978656c20e0012a025347",
+            "080015000010421a05506978656c20e0012a02454e",
             MiWearProto.deviceInfo(
                 MiWearDeviceProfile(
                     deviceTypeCode = 0,
                     model = "Pixel",
                     phoneApiLevel = 36f,
                     capabilityCode = 224L,
+                    regionCode = "en",
                 ),
-                "sg",
             ),
         )
     }
