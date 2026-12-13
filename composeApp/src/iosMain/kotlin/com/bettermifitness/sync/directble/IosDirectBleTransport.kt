@@ -146,7 +146,6 @@ private class IosDirectBleTransport : NSObject(),
         connected.complete(Unit)
     }
 
-    @ObjCSignatureOverride
     override fun centralManager(
         central: CBCentralManager,
         didFailToConnectPeripheral: CBPeripheral,
@@ -155,10 +154,11 @@ private class IosDirectBleTransport : NSObject(),
         connected.completeExceptionally(IllegalStateException("Could not connect to the band"))
     }
 
-    @ObjCSignatureOverride
     override fun centralManager(
         central: CBCentralManager,
         didDisconnectPeripheral: CBPeripheral,
+        timestamp: Double,
+        isReconnecting: Boolean,
         error: NSError?,
     ) {
         notifications.close()
