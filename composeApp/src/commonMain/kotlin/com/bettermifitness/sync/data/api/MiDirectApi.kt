@@ -51,8 +51,11 @@ internal object WeightUploadPayload {
                     "fat_mass" to fatMass,
                 ).forEach { (key, value) ->
                     value?.let {
+                        // Mi's Weight.basal_metabolism is int32; a fractional
+                        // value (e.g. openScale 2141.75) rejects the whole
+                        // composition payload, so always send an integer.
                         val serialized = if (key == "basal_metabolism") {
-                            formatIntegralIfWhole(it)
+                            kotlin.math.floor(it + 0.5).toLong().toString()
                         } else {
                             it.toString()
                         }
@@ -63,9 +66,6 @@ internal object WeightUploadPayload {
             append("}")
         }
     }
-
-    private fun formatIntegralIfWhole(value: Double): String =
-        if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
 
     fun shouldRetryWithoutComposition(result: JsonElement): Boolean = !isAccepted(result)
 
