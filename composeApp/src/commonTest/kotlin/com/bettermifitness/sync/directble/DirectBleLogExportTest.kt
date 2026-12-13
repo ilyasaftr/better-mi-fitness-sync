@@ -16,7 +16,7 @@ class DirectBleLogExportTest {
 
         assertTrue(content.startsWith("Better Mi Fitness Sync - Direct BLE debug log\n"))
         assertTrue(content.contains("auth-step=verified"))
-        assertTrue(content.contains("Band 10 Freeband parity checklist"))
+        assertTrue(content.contains("Band 10 Direct BLE parity checklist (Freeband + Mi Fitness APK)"))
         assertTrue(content.contains("health dedupe=existing record-id/timestamp normalization"))
         val expectedSummary = """Parsed activity summary
 Latest steps/minute: 42
@@ -70,5 +70,12 @@ Latest heart rate: 88 bpm
                 "Missing explicit status for $feature",
             )
         }
+
+        assertTrue(lines.any { "`FitnessWearPbImpl`" in it && "type 8/id 5" in it })
+        assertTrue(lines.any { "`FitnessDataParser`" in it && "recovery-rate" in it })
+        assertTrue(lines.any { "`DistanceHeaderViewHolder.DataHandlerImpl`" in it && "8/47" in it })
+        assertTrue(lines.any { "`FitnessAutoSyncService`" in it && "900000 ms" in it })
+        assertTrue(lines.any { "`AlarmConsoleService`" in it && "17/16" in it })
+        assertTrue(lines.any { "`SyncWeatherManagerImp`" in it && "10/12" in it })
     }
 }

@@ -54,7 +54,7 @@ internal fun directBleDebugLogFileContents(
             "device-not-found errors are not retried",
     )
     appendLine()
-    appendLine("Band 10 Freeband parity checklist")
+    appendLine("Band 10 Direct BLE parity checklist (Freeband + Mi Fitness APK)")
     DirectBleParityChecklist.diagnosticLines().forEach(::appendLine)
     appendLine()
     appendLine("Parsed activity summary")
