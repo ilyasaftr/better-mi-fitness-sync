@@ -133,11 +133,11 @@ private class IosDirectBleTransport : NSObject(),
     override fun centralManager(
         central: CBCentralManager,
         didDiscoverPeripheral: CBPeripheral,
-        advertisementData: Map<Any?, *>?,
+        advertisementData: Map<Any?, *>,
         RSSI: NSNumber,
     ) {
         if (peripheralFound.isCompleted) return
-        val advertisedName = advertisementData?.get(CBAdvertisementDataLocalNameKey) as? String
+        val advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         val name = advertisedName ?: didDiscoverPeripheral.name.orEmpty()
         if (nameMatches(name, target ?: return)) peripheralFound.complete(didDiscoverPeripheral)
     }
