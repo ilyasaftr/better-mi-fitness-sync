@@ -14,6 +14,7 @@ import com.bettermifitness.sync.data.preferences.AvatarStore
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
 import com.bettermifitness.sync.directble.DirectBleConnector
+import com.bettermifitness.sync.directble.DirectRecordStore
 import com.bettermifitness.sync.directble.DirectAutoSyncRunner
 import com.bettermifitness.sync.data.repository.HealthRepository
 import com.bettermifitness.sync.data.repository.HealthSyncRunner
@@ -53,6 +54,7 @@ fun commonAppModule(): Module = module {
     single { AvatarStore(get()) }
     single { DirectAuthKeyStore(get()) }
     single { DirectBleConnector() }
+    single { DirectRecordStore(get()) }
     single {
         TokenStore(
             dataStore = get(),
@@ -61,6 +63,7 @@ fun commonAppModule(): Module = module {
             silentRelogin = get(),
             avatarStore = get(),
             directAuthKeys = get(),
+            directRecords = get(),
         )
     }
 
@@ -109,6 +112,7 @@ fun commonAppModule(): Module = module {
             connector = get(),
             healthAvailability = get(),
             healthWriter = get(),
+            directRecords = get(),
         )
     }
 

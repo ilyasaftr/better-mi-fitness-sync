@@ -34,6 +34,7 @@ internal class DirectAutoSyncRunner(
     private val connector: DirectBleConnector,
     private val healthAvailability: HealthAvailability,
     private val healthWriter: HealthSampleWriter,
+    private val directRecords: DirectRecordStore,
 ) {
     private val mutex = Mutex()
     private var activeJob: Job? = null
@@ -140,6 +141,8 @@ internal class DirectAutoSyncRunner(
                     return DirectAutoSyncRunResult(status, summary)
                 }
 
+                val storedSummary = directRecords.storePreview(accountId, fetched.preview)
+                diagnosticLines += "direct auto-sync ${storedSummary.summaryLine()}"
                 preferences.setDirectSyncProgress(L10n.text(L10n.settingsDirectHealthSyncing))
                 val enabledMetrics = preferences.enabledMetrics.first()
                 val writeResult = MiWearDirectHealthSyncer(healthWriter).sync(
@@ -149,6 +152,12 @@ internal class DirectAutoSyncRunner(
                     diagnosticLines += "direct auto-sync health-progress metric=$metric index=$index total=$total"
                 }
                 writeResult.summaryLines().forEach(diagnosticLines::add)
+                val writtenTypes = writeResult.metrics
+                    .filter { it.failed == 0 && it.skipped == 0 && it.unsupported == 0 }
+                    .map { if (it.metric == "workouts") "workout" else it.metric }
+                    .toSet()
+                val localSummary = directRecords.markWritten(accountId, writtenTypes)
+                diagnosticLines += "direct auto-sync ${localSummary.summaryLine()}" 
 
                 var acknowledgementSummary = "app-file-ack=not-sent"
                 val currentAckPolicy = preferences.directAutoSyncSettings.first().acknowledgementPolicy
@@ -205,6 +214,7 @@ internal class DirectAutoSyncRunner(
                     appendLine("battery=${fetched.batteryPercent}%")
                     appendLine("files=${fetched.preview.downloadedFileCount}/${fetched.preview.selectedFileCount}")
                     appendLine(acknowledgementSummary)
+                    appendLine(localSummary.summaryLine())
                     append(writeResult.summaryText())
                 }
                 diagnosticLines += "direct auto-sync complete status=$status"

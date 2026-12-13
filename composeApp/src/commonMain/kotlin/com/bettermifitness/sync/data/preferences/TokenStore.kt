@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.bettermifitness.sync.data.SilentRelogin
 import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
+import com.bettermifitness.sync.directble.DirectRecordStore
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +21,7 @@ class TokenStore(
     private val silentRelogin: SilentRelogin? = null,
     private val avatarStore: AvatarStore? = null,
     private val directAuthKeys: DirectAuthKeyStore? = null,
+    private val directRecords: DirectRecordStore? = null,
 ) {
     val token: Flow<String?> get() = credentials.token
     val miUserId: Flow<String?> get() = credentials.miUserId
@@ -102,6 +104,7 @@ class TokenStore(
                     with(credentials) { prefs.removeCredentials() }
                     with(sync) { prefs.removeSyncHistory() }
                     avatarStore?.let { with(it) { prefs.removeAvatar() } }
+                    directRecords?.let { with(it) { prefs.removeDirectRecords() } }
                 }
                 break
             } catch (e: CancellationException) {

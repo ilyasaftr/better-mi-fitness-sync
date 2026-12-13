@@ -16,6 +16,7 @@ import com.bettermifitness.sync.directble.DirectAutoSyncRunner
 import com.bettermifitness.sync.directble.DirectAutoSyncPolicy
 import com.bettermifitness.sync.directble.DirectBleAuthenticationException
 import com.bettermifitness.sync.directble.DirectBleConnector
+import com.bettermifitness.sync.directble.DirectRecordStore
 import com.bettermifitness.sync.directble.DirectBleDeviceNotFoundException
 import com.bettermifitness.sync.directble.DirectBleException
 import com.bettermifitness.sync.directble.DirectBleLowBatteryException
@@ -144,6 +145,7 @@ class SettingsViewModel internal constructor(
     private val directAuthKeys: DirectAuthKeyStore,
     private val directBleConnector: DirectBleConnector,
     private val directAutoSyncRunner: DirectAutoSyncRunner,
+    private val directRecords: DirectRecordStore,
 ) : ViewModel() {
 
     /** Hot snapshot: single DataStore subscription, shared with all screens. */
@@ -681,6 +683,11 @@ class SettingsViewModel internal constructor(
                     return@launch
                 }
 
+                val accountId = session.activeUserIdOrNull
+                if (accountId != null) {
+                    val stored = directRecords.storePreview(accountId, preview)
+                    appendDirectDebugLog(stored.summaryLine())
+                }
                 val result = MiWearDirectHealthSyncer(healthWriter).sync(
                     preview,
                     enabledMetrics,
@@ -694,6 +701,15 @@ class SettingsViewModel internal constructor(
                     }
                 }
                 result.summaryLines().forEach(::appendDirectDebugLog)
+                var localSummaryLine: String? = null
+                if (accountId != null) {
+                    val writtenTypes = result.metrics
+                        .filter { it.failed == 0 && it.skipped == 0 && it.unsupported == 0 }
+                        .map { if (it.metric == "workouts") "workout" else it.metric }
+                        .toSet()
+                    localSummaryLine = directRecords.markWritten(accountId, writtenTypes).summaryLine()
+                    appendDirectDebugLog(localSummaryLine)
+                }
                 acknowledgeDirectActivityFiles(preview, result)
                 localState.update {
                     it.copy(
@@ -705,7 +721,8 @@ class SettingsViewModel internal constructor(
                                 L10n.settingsDirectHealthSyncComplete
                             },
                         ),
-                        directHealthSyncSummary = result.summaryText(),
+                        directHealthSyncSummary = listOfNotNull(result.summaryText(), localSummaryLine)
+                            .joinToString("\n"),
                     )
                 }
             } catch (error: CancellationException) {
