@@ -369,4 +369,5 @@ enum BackgroundSyncManager {
             print("[DirectBLE] \(label) task finished status=\(code)")
             finish(success: succeeded)
         }
+    }
 }
