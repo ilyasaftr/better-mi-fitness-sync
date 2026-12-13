@@ -223,6 +223,18 @@
     <string name="settings_direct_privacy">The BLE auth key is stored in encrypted device storage and cleared when you log out.</string>
     <string name="settings_direct_fetch_activity">Fetch activity data</string>
     <string name="settings_direct_activity_summary">Activity summary (experimental)</string>
+    <string name="settings_direct_activity_files">Activity files: listed=%1$d, selected=%2$d, downloaded=%3$d</string>
+    <string name="settings_direct_activity_file_types">File types: %1$s</string>
+    <string name="settings_direct_activity_record_counts">Parsed records: %1$s</string>
+    <string name="settings_direct_latest_steps">Latest steps/minute: %1$s</string>
+    <string name="settings_direct_daily_steps">Daily steps total: %1$s</string>
+    <string name="settings_direct_latest_heart_rate">Latest heart rate: %1$s</string>
+    <string name="settings_direct_latest_spo2">Latest SpO2: %1$s</string>
+    <string name="settings_direct_latest_stress">Latest stress: %1$s</string>
+    <string name="settings_direct_latest_sleep">Latest sleep: %1$s</string>
+    <string name="settings_direct_activity_warning">Activity warning: %1$s</string>
+    <string name="settings_direct_unavailable">unavailable</string>
+    <string name="settings_direct_none">none</string>
     <string name="settings_direct_debug_log">Debug log</string>
     <string name="settings_direct_copy_log">Copy log</string>
     <string name="settings_direct_log_copied">Debug log copied.</string>

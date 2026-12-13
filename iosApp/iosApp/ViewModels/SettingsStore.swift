@@ -38,6 +38,8 @@ final class SettingsStore: ObservableObject {
         var directStatusText: String = L10n.settingsDirectIdle
         var directConnectedDeviceId: String?
         var directBatteryLevel: Int32?
+        var directActivitySummary: String?
+        var directDebugLog: [String] = []
         var directError: String?
     }
 
@@ -98,6 +100,8 @@ final class SettingsStore: ObservableObject {
         snap.directStatusText = s.directStatusText
         snap.directConnectedDeviceId = s.directConnectedDeviceId
         snap.directBatteryLevel = s.directBatteryLevel?.int32Value
+        snap.directActivitySummary = s.directActivitySummary
+        snap.directDebugLog = s.directDebugLog as? [String] ?? []
         snap.directError = s.directError
         state = snap
     }
@@ -117,6 +121,9 @@ final class SettingsStore: ObservableObject {
     func refreshHealth() { vm.refreshHealth() }
     func refreshDirectDevices() { vm.refreshDirectDevices() }
     func connectDirect(_ deviceId: String) { vm.connectDirectDevice(deviceId: deviceId) }
+    func fetchDirectActivityData(_ deviceId: String) {
+        IosAppBridge.shared.fetchDirectActivityData(vm: vm, deviceId: deviceId)
+    }
     func openHealth() { vm.openHealthService() }
     func runBgTest() { vm.runBackgroundRefreshTest() }
     func logout() { vm.logout() }

@@ -1,5 +1,6 @@
 package com.bettermifitness.sync.directble
 
+import com.bettermifitness.sync.i18n.L10n
 import kotlin.time.Instant
 
 internal enum class MiWearActivityFileKind(val label: String) {
@@ -222,50 +223,72 @@ internal data class MiWearActivityPreview(
     val warnings: List<String>,
 ) {
     fun displayLines(): List<String> = buildList {
-        add("Activity files: listed=$listedFileCount selected=$selectedFileCount downloaded=$downloadedFileCount")
         add(
-            "File types: " + fileCounts.entries.sortedBy { it.key }.joinToString { entry ->
-                "${entry.key}=${entry.value}"
-            }.ifBlank { "none" },
+            L10n.textFmt(
+                L10n.settingsDirectActivityFiles,
+                listedFileCount,
+                selectedFileCount,
+                downloadedFileCount,
+            ),
         )
-        add(
-            "Parsed records: " + recordCounts.entries.sortedBy { it.key }.joinToString { entry ->
-                "${entry.key}=${entry.value}"
-            }.ifBlank { "none" },
-        )
+        val fileTypes = fileCounts.entries.sortedBy { it.key }.joinToString { entry ->
+            "${entry.key}=${entry.value}"
+        }.ifBlank { L10n.text(L10n.settingsDirectNone) }
+        add(L10n.textFmt(L10n.settingsDirectActivityFileTypes, fileTypes))
+        val parsedRecords = recordCounts.entries.sortedBy { it.key }.joinToString { entry ->
+            "${entry.key}=${entry.value}"
+        }.ifBlank { L10n.text(L10n.settingsDirectNone) }
+        add(L10n.textFmt(L10n.settingsDirectActivityRecordCounts, parsedRecords))
+        val unavailable = L10n.text(L10n.settingsDirectUnavailable)
         add(
             latestSteps?.let {
-                "Latest steps/minute: ${it.value} at ${formatActivityTimestamp(it.timestampSeconds)}"
-            } ?: "Latest steps/minute: unavailable",
+                L10n.textFmt(
+                    L10n.settingsDirectLatestSteps,
+                    "${it.value} at ${formatActivityTimestamp(it.timestampSeconds)}",
+                )
+            } ?: L10n.textFmt(L10n.settingsDirectLatestSteps, unavailable),
         )
         add(
             dailyStepsTotal?.let {
-                "Daily steps total: ${it.value} at ${formatActivityTimestamp(it.timestampSeconds)}"
-            } ?: "Daily steps total: unavailable",
+                L10n.textFmt(
+                    L10n.settingsDirectDailySteps,
+                    "${it.value} at ${formatActivityTimestamp(it.timestampSeconds)}",
+                )
+            } ?: L10n.textFmt(L10n.settingsDirectDailySteps, unavailable),
         )
         add(
             latestHeartRate?.let {
-                "Latest heart rate: ${it.value} bpm at ${formatActivityTimestamp(it.timestampSeconds)}"
-            } ?: "Latest heart rate: unavailable",
+                L10n.textFmt(
+                    L10n.settingsDirectLatestHeartRate,
+                    "${it.value} bpm at ${formatActivityTimestamp(it.timestampSeconds)}",
+                )
+            } ?: L10n.textFmt(L10n.settingsDirectLatestHeartRate, unavailable),
         )
         add(
             latestSpo2?.let {
-                "Latest SpO2: ${it.value}% at ${formatActivityTimestamp(it.timestampSeconds)}"
-            } ?: "Latest SpO2: unavailable",
+                L10n.textFmt(
+                    L10n.settingsDirectLatestSpo2,
+                    "${it.value}% at ${formatActivityTimestamp(it.timestampSeconds)}",
+                )
+            } ?: L10n.textFmt(L10n.settingsDirectLatestSpo2, unavailable),
         )
         add(
             latestStress?.let {
-                "Latest stress: ${it.value} at ${formatActivityTimestamp(it.timestampSeconds)}"
-            } ?: "Latest stress: unavailable",
+                L10n.textFmt(
+                    L10n.settingsDirectLatestStress,
+                    "${it.value} at ${formatActivityTimestamp(it.timestampSeconds)}",
+                )
+            } ?: L10n.textFmt(L10n.settingsDirectLatestStress, unavailable),
         )
         add(
             latestSleep?.let {
-                "Latest sleep: ${it.totalSleepMinutes} min, deep=${it.deepMinutes} light=${it.lightMinutes} " +
+                val details = "${it.totalSleepMinutes} min, deep=${it.deepMinutes} light=${it.lightMinutes} " +
                     "rem=${it.remMinutes} awake=${it.awakeMinutes}; " +
                     "${formatActivityTimestamp(it.startSeconds)}..${formatActivityTimestamp(it.endSeconds)}"
-            } ?: "Latest sleep: unavailable",
+                L10n.textFmt(L10n.settingsDirectLatestSleep, details)
+            } ?: L10n.textFmt(L10n.settingsDirectLatestSleep, unavailable),
         )
-        warnings.forEach { add("Activity warning: $it") }
+        warnings.forEach { add(L10n.textFmt(L10n.settingsDirectActivityWarning, it)) }
     }
 }
 

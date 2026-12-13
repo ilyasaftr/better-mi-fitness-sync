@@ -213,4 +213,48 @@
     <string name="background_restricted">此设备上后台 App 刷新受到限制</string>
     <string name="background_unknown">后台 App 刷新状态未知</string>
     <string name="background_unknown_status">未知</string>
+    <!-- English fallback for direct BLE strings without a translation. -->
+    <string name="settings_direct_connection">Direct connection (experimental)</string>
+    <string name="settings_direct_detail">Connect to a wearable over Bluetooth and preview its battery and activity data. Cloud sync is unchanged.</string>
+    <string name="settings_direct_refresh">Refresh paired devices</string>
+    <string name="settings_direct_connect">Connect</string>
+    <string name="settings_direct_searching">Searching for your wearable…</string>
+    <string name="settings_direct_found">Wearable found. Connecting…</string>
+    <string name="settings_direct_connecting">Connecting to your wearable…</string>
+    <string name="settings_direct_authenticating">Verifying wearable key…</string>
+    <string name="settings_direct_reading_battery">Reading battery…</string>
+    <string name="settings_direct_fetching_activity">Fetching activity files…</string>
+    <string name="settings_direct_connected">Connected</string>
+    <string name="settings_direct_idle">Not connected</string>
+    <string name="settings_direct_battery">Battery: %d%%</string>
+    <string name="settings_direct_no_devices">No paired devices found in your Mi Account.</string>
+    <string name="settings_direct_load_failed">Could not load paired devices. Check your Mi Account connection.</string>
+    <string name="settings_direct_connect_failed">Could not connect. Make sure Bluetooth is on and the band is nearby.</string>
+    <string name="settings_direct_not_found">Wearable not found. Keep it nearby and try again.</string>
+    <string name="settings_direct_auth_failed">Authentication failed. Refresh paired devices and try again.</string>
+    <string name="settings_direct_timeout">The connection timed out. Keep the band nearby and try again.</string>
+    <string name="settings_direct_diagnostic">Details: stage=%1$s, retrieved-connected=%2$d, scan-found=%3$d, central-state=%4$s, auth-step=%5$s, auth-response=%6$s</string>
+    <string name="settings_direct_permission">Allow Bluetooth access to connect.</string>
+    <string name="settings_direct_privacy">The BLE auth key is stored in encrypted device storage and cleared when you log out.</string>
+    <string name="settings_direct_fetch_activity">Fetch activity data</string>
+    <string name="settings_direct_activity_summary">Activity summary (experimental)</string>
+    <string name="settings_direct_activity_files">Activity files: listed=%1$d, selected=%2$d, downloaded=%3$d</string>
+    <string name="settings_direct_activity_file_types">File types: %1$s</string>
+    <string name="settings_direct_activity_record_counts">Parsed records: %1$s</string>
+    <string name="settings_direct_latest_steps">Latest steps/minute: %1$s</string>
+    <string name="settings_direct_daily_steps">Daily steps total: %1$s</string>
+    <string name="settings_direct_latest_heart_rate">Latest heart rate: %1$s</string>
+    <string name="settings_direct_latest_spo2">Latest SpO2: %1$s</string>
+    <string name="settings_direct_latest_stress">Latest stress: %1$s</string>
+    <string name="settings_direct_latest_sleep">Latest sleep: %1$s</string>
+    <string name="settings_direct_activity_warning">Activity warning: %1$s</string>
+    <string name="settings_direct_unavailable">unavailable</string>
+    <string name="settings_direct_none">none</string>
+    <string name="settings_direct_debug_log">Debug log</string>
+    <string name="settings_direct_copy_log">Copy log</string>
+    <string name="settings_direct_log_copied">Debug log copied.</string>
+    <string name="settings_direct_no_log">No diagnostic events yet.</string>
+    <string name="settings_direct_show_log">Show</string>
+    <string name="settings_direct_hide_log">Hide</string>
+    <string name="settings_direct_preview_only">Preview only. Activity data is not written to Health, and cloud sync is unchanged.</string>
 </resources>

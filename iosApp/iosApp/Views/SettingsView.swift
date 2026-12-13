@@ -1,8 +1,12 @@
+import Foundation
 import SwiftUI
 import ComposeApp
+import UIKit
 
 struct SettingsView: View {
     @StateObject private var store = SettingsStore()
+    @State private var directDebugLogExpanded = false
+    @State private var directDebugLogCopied = false
     /// Called after logout so RootView can return to login.
     var onLogout: (() -> Void)? = nil
 
@@ -142,6 +146,62 @@ struct SettingsView: View {
                         .font(.subheadline)
                         .foregroundStyle(Brand.primary)
                 }
+                if let deviceId = store.state.directConnectedDeviceId {
+                    Button {
+                        store.fetchDirectActivityData(deviceId)
+                    } label: {
+                        if store.state.directBusy {
+                            ProgressView()
+                        } else {
+                            Label(L10n.settingsDirectFetchActivity, systemImage: "arrow.down.circle")
+                        }
+                    }
+                    .disabled(store.state.directBusy)
+                }
+                Text(L10n.settingsDirectPreviewOnly)
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryLabel)
+                if let summary = store.state.directActivitySummary {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.settingsDirectActivitySummary)
+                            .font(.subheadline)
+                        ForEach(Array(summary.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                            activitySummaryRow(line)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                DisclosureGroup(isExpanded: $directDebugLogExpanded) {
+                    if store.state.directDebugLog.isEmpty {
+                        Text(L10n.settingsDirectNoLog)
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(
+                                Array(store.state.directDebugLog.suffix(maxVisibleDirectLogEntries).enumerated()),
+                                id: \.offset
+                            ) { _, line in
+                                Text(line)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    Button {
+                        UIPasteboard.general.string = store.state.directDebugLog.joined(separator: "\n")
+                        directDebugLogCopied = true
+                    } label: {
+                        Label(
+                            directDebugLogCopied ? L10n.settingsDirectLogCopied : L10n.settingsDirectCopyLog,
+                            systemImage: directDebugLogCopied ? "checkmark" : "doc.on.doc"
+                        )
+                    }
+                    .disabled(store.state.directDebugLog.isEmpty)
+                } label: {
+                    Text("\(L10n.settingsDirectDebugLog) (\(store.state.directDebugLog.count))")
+                }
                 if let error = store.state.directError {
                     Text(error)
                         .font(.caption)
@@ -190,6 +250,25 @@ struct SettingsView: View {
                 onLogout?()
             }
         }
+        .onChange(of: store.state.directDebugLog) { _ in
+            directDebugLogCopied = false
+        }
+    }
+
+    @ViewBuilder
+    private func activitySummaryRow(_ line: String) -> some View {
+        let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        if parts.count == 2 {
+            LabeledContent(
+                String(parts[0]),
+                value: String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            .font(.caption)
+        } else {
+            Text(line)
+                .font(.caption)
+                .foregroundStyle(Brand.secondaryLabel)
+        }
     }
 
     private var appVersionLabel: String {
@@ -206,4 +285,6 @@ struct SettingsView: View {
     private var creditURL: URL {
         URL(string: "https://github.com/ilyasaftr")!
     }
+
+    private let maxVisibleDirectLogEntries = 120
 }

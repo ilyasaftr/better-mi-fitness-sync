@@ -140,6 +140,13 @@ enum L10n {
     static var settingsDirectLoadFailed: String { s(strings.settings_direct_load_failed) }
     static var settingsDirectConnectFailed: String { s(strings.settings_direct_connect_failed) }
     static var settingsDirectPrivacy: String { s(strings.settings_direct_privacy) }
+    static var settingsDirectFetchActivity: String { s(strings.settings_direct_fetch_activity) }
+    static var settingsDirectActivitySummary: String { s(strings.settings_direct_activity_summary) }
+    static var settingsDirectDebugLog: String { s(strings.settings_direct_debug_log) }
+    static var settingsDirectCopyLog: String { s(strings.settings_direct_copy_log) }
+    static var settingsDirectLogCopied: String { s(strings.settings_direct_log_copied) }
+    static var settingsDirectNoLog: String { s(strings.settings_direct_no_log) }
+    static var settingsDirectPreviewOnly: String { s(strings.settings_direct_preview_only) }
     static func settingsDirectBattery(_ level: Int) -> String { f(strings.settings_direct_battery, [level]) }
     static var settingsDaysPicker: String { s(strings.settings_days_picker) }
     static var settingsRange1Day: String { s(strings.settings_range_1_day) }

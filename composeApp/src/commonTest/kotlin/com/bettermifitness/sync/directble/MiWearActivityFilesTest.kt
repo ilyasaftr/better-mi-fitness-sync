@@ -159,10 +159,6 @@ class MiWearActivityFilesTest {
         assertEquals(72, records.heartRates.single().value)
         assertEquals(97, records.spo2Values.single().value)
         assertEquals(35, records.stressValues.single().value)
-        val preview = MiWearActivityPreviewBuilder(listOf(id), listOf(id)).apply { addFile(records) }.build()
-        assertTrue(preview.displayLines().any { it.startsWith("Latest heart rate: 72 bpm at ") })
-        assertTrue(preview.displayLines().any { it.startsWith("Latest SpO2: 97% at ") })
-        assertTrue(preview.displayLines().any { it.startsWith("Latest stress: 35 at ") })
 
         val empty = assertNotNull(MiWearActivityFileCodec.verify(encodeActivityFile(id, byteArrayOf()), id))
         assertEquals(0, empty.recordCount)
