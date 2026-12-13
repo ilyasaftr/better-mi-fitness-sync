@@ -23,6 +23,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -262,6 +263,10 @@ fun HistoryRangeSheet(
     if (showDatePicker) {
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = customStart * 1000L,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    utcTimeMillis <= Clock.System.now().toEpochMilliseconds()
+            },
         )
         AlertDialog(
             onDismissRequest = { showDatePicker = false },
