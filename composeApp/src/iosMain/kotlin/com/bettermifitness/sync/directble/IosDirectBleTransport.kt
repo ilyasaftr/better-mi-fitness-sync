@@ -41,6 +41,7 @@ import platform.Foundation.NSLocale
 import platform.Foundation.NSUUID
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.currentLocale
+import platform.Foundation.preferredLanguages
 import platform.Foundation.create
 import platform.UIKit.UIDevice
 import platform.darwin.dispatch_get_main_queue
@@ -98,7 +99,11 @@ internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearD
     model = UIDevice.currentDevice.model.ifBlank { "iPhone" },
     phoneApiLevel = UIDevice.currentDevice.systemVersion.substringBefore('.').toFloatOrNull() ?: 0f,
     capabilityCode = IOS_APP_CAPABILITY,
-    regionCode = NSLocale.currentLocale.languageCode?.take(2)?.uppercase() ?: "EN",
+    regionCode = (NSLocale.preferredLanguages.firstOrNull() as? String)
+        ?.substringBefore('-')
+        ?.take(2)
+        ?.uppercase()
+        ?: "EN",
 )
 
 private class IosDirectBleTransport : DirectBleTransport {
