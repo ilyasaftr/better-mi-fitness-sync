@@ -33,6 +33,9 @@ class MiDirectApiWeightUploadTest {
             "\"body_moisture_mass\":39.2",
             "\"moisture_rate\":56.0",
             "\"bone_mass\":2.8",
+            // muscle_mass = lean - bone = 54.0 - 2.8; rate = 51.2 / 70 * 100
+            "\"muscle_mass\":51.2",
+            "\"muscle_rate\":73.14285714285714",
             "\"basal_metabolism\":1600",
             "\"fat_mass\":14.0",
         ).forEach { assertTrue(it in payload, "missing $it in $payload") }
@@ -44,6 +47,67 @@ class MiDirectApiWeightUploadTest {
             WeightMeasurement(1_700_000_000L, 70.0, basalMetabolismKcal = 1_600.5),
         )
         assertTrue("\"basal_metabolism\":1601" in fractionalBasal)
+    }
+
+    @Test
+    fun valueJson_derivesMuscleFromLeanWithoutBone() {
+        val payload = WeightUploadPayload.valueJson(
+            WeightMeasurement(
+                timestamp = 1_700_000_000L,
+                weightKg = 80.0,
+                leanBodyMassKg = 60.0,
+            ),
+        )
+
+        assertTrue("\"fat_free_body\":60.0" in payload, payload)
+        assertTrue("\"muscle_mass\":60.0" in payload, payload)
+        assertTrue("\"muscle_rate\":75.0" in payload, payload)
+    }
+
+    @Test
+    fun valueJson_prefersRealMuscleValuesOverDerivation() {
+        val payload = WeightUploadPayload.valueJson(
+            WeightMeasurement(
+                timestamp = 1_700_000_000L,
+                weightKg = 70.0,
+                leanBodyMassKg = 54.0,
+                boneMassKg = 2.8,
+                muscleMassKg = 50.0,
+                musclePercent = 71.4,
+            ),
+        )
+
+        assertTrue("\"muscle_mass\":50.0" in payload, payload)
+        assertTrue("\"muscle_rate\":71.4" in payload, payload)
+        assertFalse("51.2" in payload, payload)
+    }
+
+    @Test
+    fun valueJson_dropsImplausibleDerivedMuscleOnly() {
+        // Lean almost equal to weight: derived rate above 95% is not sane.
+        val tooHigh = WeightUploadPayload.valueJson(
+            WeightMeasurement(
+                timestamp = 1_700_000_000L,
+                weightKg = 70.0,
+                leanBodyMassKg = 69.0,
+                bodyFatPercent = 20.0,
+            ),
+        )
+        assertFalse("muscle_mass" in tooHigh, tooHigh)
+        assertFalse("muscle_rate" in tooHigh, tooHigh)
+        assertTrue("\"fat_free_body\":69.0" in tooHigh, tooHigh)
+        assertTrue("\"body_fat_rate\":20.0" in tooHigh, tooHigh)
+
+        // Lean far below weight: derived rate below 30% is not sane either.
+        val tooLow = WeightUploadPayload.valueJson(
+            WeightMeasurement(
+                timestamp = 1_700_000_000L,
+                weightKg = 70.0,
+                leanBodyMassKg = 15.0,
+            ),
+        )
+        assertFalse("muscle_mass" in tooLow, tooLow)
+        assertFalse("muscle_rate" in tooLow, tooLow)
     }
 
     @Test
@@ -80,6 +144,8 @@ class MiDirectApiWeightUploadTest {
         assertTrue("body_fat_rate" in fields)
         assertTrue("fat_free_body" in fields)
         assertTrue("fat_mass" in fields)
+        assertTrue("muscle_mass" in fields)
+        assertTrue("muscle_rate" in fields)
         assertFalse("bone_mass" in fields)
         assertFalse(fields.any { it.contains("20") || it.contains("54") })
     }
