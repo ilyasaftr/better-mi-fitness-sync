@@ -145,6 +145,12 @@ enum L10n {
     static var settingsDirectDebugLog: String { s(strings.settings_direct_debug_log) }
     static var settingsDirectCopyLog: String { s(strings.settings_direct_copy_log) }
     static var settingsDirectLogCopied: String { s(strings.settings_direct_log_copied) }
+    static var settingsDirectSaveLog: String { s(strings.settings_direct_save_log) }
+    static var settingsDirectShareLog: String { s(strings.settings_direct_share_log) }
+    static var settingsDirectLogSaved: String { s(strings.settings_direct_log_saved) }
+    static var settingsDirectLogSaveFailed: String { s(strings.settings_direct_log_save_failed) }
+    static var settingsDirectLogShareFailed: String { s(strings.settings_direct_log_share_failed) }
+    static var settingsDirectLogFileLocation: String { s(strings.settings_direct_log_file_location) }
     static var settingsDirectNoLog: String { s(strings.settings_direct_no_log) }
     static var settingsDirectPreviewOnly: String { s(strings.settings_direct_preview_only) }
     static func settingsDirectBattery(_ level: Int) -> String { f(strings.settings_direct_battery, [level]) }

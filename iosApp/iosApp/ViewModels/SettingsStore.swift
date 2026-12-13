@@ -124,6 +124,20 @@ final class SettingsStore: ObservableObject {
     func fetchDirectActivityData(_ deviceId: String) {
         IosAppBridge.shared.fetchDirectActivityData(vm: vm, deviceId: deviceId)
     }
+    func createDirectDebugLogFile() throws -> URL {
+        guard let documentsDirectory = FileManager.default.urls(
+            for: .documentDirectory,
+            in: .userDomainMask
+        ).first else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let fileURL = documentsDirectory.appendingPathComponent(
+            IosAppBridge.shared.directDebugLogFileName()
+        )
+        try IosAppBridge.shared.directDebugLogFileContents(vm: vm)
+            .write(to: fileURL, atomically: true, encoding: .utf8)
+        return fileURL
+    }
     func openHealth() { vm.openHealthService() }
     func runBgTest() { vm.runBackgroundRefreshTest() }
     func logout() { vm.logout() }

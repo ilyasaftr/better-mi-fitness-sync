@@ -3,6 +3,8 @@ package com.bettermifitness.sync
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.repository.SyncState
+import com.bettermifitness.sync.directble.directBleDebugLogFileContents
+import com.bettermifitness.sync.directble.directBleDebugLogFileName
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.platform.FlowWatcher
 import com.bettermifitness.sync.platform.watchStateFlow
@@ -106,6 +108,13 @@ object IosAppBridge : KoinComponent {
     fun fetchDirectActivityData(vm: SettingsViewModel, deviceId: String) {
         vm.fetchDirectActivityData(deviceId)
     }
+
+    fun directDebugLogFileContents(vm: SettingsViewModel): String {
+        val state = vm.uiState.value
+        return directBleDebugLogFileContents(state.directDebugLog, state.directActivitySummary)
+    }
+
+    fun directDebugLogFileName(): String = directBleDebugLogFileName()
 
     fun watchSync(vm: SyncViewModel, onEach: (SyncUiState) -> Unit): FlowWatcher =
         watchStateFlow(vm.uiState, onEach)

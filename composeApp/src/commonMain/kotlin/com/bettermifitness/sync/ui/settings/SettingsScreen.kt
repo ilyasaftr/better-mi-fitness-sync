@@ -55,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.directble.rememberDirectBlePermissionRequest
+import com.bettermifitness.sync.directble.directBleDebugLogFileContents
+import com.bettermifitness.sync.directble.directBleDebugLogFileName
+import com.bettermifitness.sync.directble.rememberDirectBleLogExportActions
 import com.bettermifitness.sync.platform.appVersionLabel
 import com.bettermifitness.sync.platform.openPerAppLanguageSettings
 import com.bettermifitness.sync.platform.supportsDynamicColor
@@ -181,10 +184,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
 @Composable
 private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsViewModel) {
     var pendingAction by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    var debugLogExpanded by rememberSaveable { mutableStateOf(false) }
-    var debugLogCopied by rememberSaveable { mutableStateOf(false) }
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
     val requestConnection = rememberDirectBlePermissionRequest(
         onGranted = {
             pendingAction?.let { (deviceId, fetchActivity) ->
@@ -323,72 +322,103 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }
+        DirectDebugLogSection(state)
+    }
+}
+
+@Composable
+private fun DirectDebugLogSection(state: SettingsUiState) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var copied by rememberSaveable { mutableStateOf(false) }
+    val exportActions = rememberDirectBleLogExportActions()
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+    val enabled = state.directDebugLog.isNotEmpty()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "${L10n.string(L10n.settingsDirectDebugLog)} (${state.directDebugLog.size})",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(L10n.string(if (expanded) L10n.settingsDirectHideLog else L10n.settingsDirectShowLog))
+        }
+    }
+    if (expanded) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "${L10n.string(L10n.settingsDirectDebugLog)} (${state.directDebugLog.size})",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton(onClick = { debugLogExpanded = !debugLogExpanded }) {
-                Text(
-                    L10n.string(
-                        if (debugLogExpanded) L10n.settingsDirectHideLog else L10n.settingsDirectShowLog,
-                    ),
-                )
+            TextButton(
+                onClick = {
+                    exportActions.save(
+                        directBleDebugLogFileName(),
+                        directBleDebugLogFileContents(state.directDebugLog, state.directActivitySummary),
+                    )
+                },
+                enabled = enabled,
+            ) {
+                Text(L10n.string(L10n.settingsDirectSaveLog))
+            }
+            TextButton(
+                onClick = {
+                    exportActions.share(
+                        directBleDebugLogFileName(),
+                        directBleDebugLogFileContents(state.directDebugLog, state.directActivitySummary),
+                    )
+                },
+                enabled = enabled,
+            ) {
+                Text(L10n.string(L10n.settingsDirectShareLog))
+            }
+            TextButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(state.directDebugLog.joinToString("\n")))
+                    copied = true
+                },
+                enabled = enabled,
+            ) {
+                Text(L10n.string(L10n.settingsDirectCopyLog))
             }
         }
-        if (debugLogExpanded) {
-            Row(
+        if (copied) {
+            Text(
+                L10n.string(L10n.settingsDirectLogCopied),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 14.dp),
+            )
+        }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp),
             ) {
-                if (debugLogCopied) {
-                    Text(
-                        L10n.string(L10n.settingsDirectLogCopied),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                TextButton(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(state.directDebugLog.joinToString("\n")))
-                        debugLogCopied = true
-                    },
-                    enabled = state.directDebugLog.isNotEmpty(),
-                ) {
-                    Text(L10n.string(L10n.settingsDirectCopyLog))
-                }
-            }
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = MaterialTheme.shapes.small,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(10.dp),
-                ) {
-                    Text(
-                        state.directDebugLog.takeLast(MAX_VISIBLE_DIRECT_LOG_ENTRIES)
-                            .joinToString("\n")
-                            .ifBlank { L10n.string(L10n.settingsDirectNoLog) },
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    state.directDebugLog.takeLast(MAX_VISIBLE_DIRECT_LOG_ENTRIES)
+                        .joinToString("\n")
+                        .ifBlank { L10n.string(L10n.settingsDirectNoLog) },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

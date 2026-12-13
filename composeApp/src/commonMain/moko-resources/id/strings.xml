@@ -245,6 +245,12 @@
     <string name="settings_direct_debug_log">Debug log</string>
     <string name="settings_direct_copy_log">Copy log</string>
     <string name="settings_direct_log_copied">Debug log copied.</string>
+    <string name="settings_direct_save_log">Save log</string>
+    <string name="settings_direct_share_log">Share log</string>
+    <string name="settings_direct_log_saved">Debug log saved.</string>
+    <string name="settings_direct_log_save_failed">Could not save debug log.</string>
+    <string name="settings_direct_log_share_failed">Could not share debug log.</string>
+    <string name="settings_direct_log_file_location">Find saved logs in Files &gt; On My iPhone &gt; Better Mi Fitness Sync.</string>
     <string name="settings_direct_no_log">No diagnostic events yet.</string>
     <string name="settings_direct_show_log">Show</string>
     <string name="settings_direct_hide_log">Hide</string>

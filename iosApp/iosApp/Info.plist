@@ -41,6 +41,10 @@
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>Better Mi Fitness Sync</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>

@@ -7,6 +7,8 @@ struct SettingsView: View {
     @StateObject private var store = SettingsStore()
     @State private var directDebugLogExpanded = false
     @State private var directDebugLogCopied = false
+    @State private var directLogExportStatus: String?
+    @State private var directDebugLogShareFile: SharedDirectDebugLogFile?
     /// Called after logout so RootView can return to login.
     var onLogout: (() -> Void)? = nil
 
@@ -199,6 +201,28 @@ struct SettingsView: View {
                         )
                     }
                     .disabled(store.state.directDebugLog.isEmpty)
+                    HStack(spacing: 20) {
+                        Button {
+                            saveDirectDebugLog()
+                        } label: {
+                            Label(L10n.settingsDirectSaveLog, systemImage: "square.and.arrow.down")
+                        }
+                        .disabled(store.state.directDebugLog.isEmpty)
+                        Button {
+                            shareDirectDebugLog()
+                        } label: {
+                            Label(L10n.settingsDirectShareLog, systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(store.state.directDebugLog.isEmpty)
+                    }
+                    if let directLogExportStatus {
+                        Text(directLogExportStatus)
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                    Text(L10n.settingsDirectLogFileLocation)
+                        .font(.caption)
+                        .foregroundStyle(Brand.secondaryLabel)
                 } label: {
                     Text("\(L10n.settingsDirectDebugLog) (\(store.state.directDebugLog.count))")
                 }
@@ -243,6 +267,9 @@ struct SettingsView: View {
         }
         .navigationTitle(L10n.settingsTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $directDebugLogShareFile) { file in
+            DirectDebugLogShareSheet(fileURL: file.url)
+        }
         .onAppear { store.refreshHealth() }
         .onChange(of: store.state.loggedOut) { loggedOut in
             if loggedOut {
@@ -271,6 +298,25 @@ struct SettingsView: View {
         }
     }
 
+    private func saveDirectDebugLog() {
+        do {
+            _ = try store.createDirectDebugLogFile()
+            directLogExportStatus = L10n.settingsDirectLogSaved
+        } catch {
+            directLogExportStatus = L10n.settingsDirectLogSaveFailed
+        }
+    }
+
+    private func shareDirectDebugLog() {
+        do {
+            let fileURL = try store.createDirectDebugLogFile()
+            directDebugLogShareFile = SharedDirectDebugLogFile(url: fileURL)
+            directLogExportStatus = nil
+        } catch {
+            directLogExportStatus = L10n.settingsDirectLogShareFailed
+        }
+    }
+
     private var appVersionLabel: String {
         let info = Bundle.main.infoDictionary
         let name = (info?["CFBundleShortVersionString"] as? String)?
@@ -287,4 +333,19 @@ struct SettingsView: View {
     }
 
     private let maxVisibleDirectLogEntries = 120
+}
+
+private struct SharedDirectDebugLogFile: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+private struct DirectDebugLogShareSheet: UIViewControllerRepresentable {
+    let fileURL: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

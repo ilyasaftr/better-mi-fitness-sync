@@ -246,6 +246,12 @@ object L10n {
     val settingsDirectDebugLog get() = MR.strings.settings_direct_debug_log
     val settingsDirectCopyLog get() = MR.strings.settings_direct_copy_log
     val settingsDirectLogCopied get() = MR.strings.settings_direct_log_copied
+    val settingsDirectSaveLog get() = MR.strings.settings_direct_save_log
+    val settingsDirectShareLog get() = MR.strings.settings_direct_share_log
+    val settingsDirectLogSaved get() = MR.strings.settings_direct_log_saved
+    val settingsDirectLogSaveFailed get() = MR.strings.settings_direct_log_save_failed
+    val settingsDirectLogShareFailed get() = MR.strings.settings_direct_log_share_failed
+    val settingsDirectLogFileLocation get() = MR.strings.settings_direct_log_file_location
     val settingsDirectNoLog get() = MR.strings.settings_direct_no_log
     val settingsDirectShowLog get() = MR.strings.settings_direct_show_log
     val settingsDirectHideLog get() = MR.strings.settings_direct_hide_log
