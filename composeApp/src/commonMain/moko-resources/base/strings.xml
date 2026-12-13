@@ -221,4 +221,35 @@
     <string name="background_restricted">Background App Refresh is restricted on this device</string>
     <string name="background_unknown">Background App Refresh status unknown</string>
     <string name="background_unknown_status">Unknown</string>
+    <!-- History sync (issue #100) -->
+    <string name="history_sync_older">Sync older history</string>
+    <string name="history_sync_older_detail">Entire history, or pick a start date</string>
+    <string name="history_sheet_detail">One-time sync of all enabled metrics. Your regular sync range stays at %d days. Keep the app open, you can resume if it stops.</string>
+    <string name="history_entire">Entire history</string>
+    <string name="history_entire_detail">From your earliest Mi Fitness data</string>
+    <string name="history_last_90">Last 90 days</string>
+    <string name="history_last_90_detail">Faster if you only missed a few months</string>
+    <string name="history_last_year">Last 1 year</string>
+    <string name="history_custom">Custom</string>
+    <string name="history_custom_detail">Pick a start date</string>
+    <string name="history_start">Start sync</string>
+    <string name="history_resume">Resume history sync</string>
+    <string name="history_retry_remaining">Retry remaining</string>
+    <string name="history_stop">Stop sync</string>
+    <string name="history_syncing">Syncing history…</string>
+    <string name="history_now_syncing">Now syncing %s</string>
+    <string name="history_periods_done">%d periods done</string>
+    <string name="history_periods_done_total">%d of %d periods done</string>
+    <string name="history_running_detail">Now syncing %s</string>
+    <string name="history_stopped_detail">Stopped at %s. Already synced data is kept.</string>
+    <string name="history_failed_title">Some history could not sync</string>
+    <string name="history_failed_detail">%d periods still need a retry. Already synced data is kept.</string>
+    <string name="history_done_title">History synced</string>
+    <string name="history_done_detail">Finished %s. Tap to sync again.</string>
+    <string name="history_no_older_title">No older history found</string>
+    <string name="history_no_older_detail">Mi Fitness has no data older than your regular sync range.</string>
+    <string name="history_need_older">Need older data? Sync older history</string>
+    <string name="history_since">Since %s</string>
+    <string name="history_leave_note">You can leave this screen. Progress stays in Settings and on Home.</string>
+    <string name="history_pick_date">Start date</string>
 </resources>

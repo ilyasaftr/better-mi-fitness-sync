@@ -14,7 +14,10 @@ import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
 import com.bettermifitness.sync.sync.CompletedSync
+import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncCoordinator
+import com.bettermifitness.sync.ui.HistoryUiState
+import com.bettermifitness.sync.ui.toUiState
 import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.ui.SyncMetric
 import com.bettermifitness.sync.util.RelativeTime
@@ -59,6 +62,7 @@ data class HomeUiState(
     val healthNeedsAction: Boolean = false,
     val healthWeightReadMissing: Boolean = false,
     val loggedOut: Boolean = false,
+    val history: HistoryUiState = HistoryUiState(),
 )
 
 class HomeViewModel(
@@ -69,6 +73,7 @@ class HomeViewModel(
     private val syncCoordinator: SyncCoordinator,
     private val avatarStore: AvatarStore,
     syncPreferences: SyncPreferences,
+    private val historyEngine: HistorySyncEngine,
 ) : ViewModel() {
     /** Finished runs from any entry point, for transient Home feedback. */
     val completedOutcomes: SharedFlow<CompletedSync> = syncCoordinator.completedOutcomes
@@ -158,8 +163,13 @@ class HomeViewModel(
         },
         syncCoordinator.isRunning,
         avatarState,
-    ) { base, running, avatar ->
-        base.copy(isSyncing = running, avatarImageBase64 = avatar)
+        historyEngine.state,
+    ) { base, running, avatar, history ->
+        base.copy(
+            isSyncing = running,
+            avatarImageBase64 = avatar,
+            history = history.toUiState(),
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -170,6 +180,7 @@ class HomeViewModel(
     )
 
     init {
+        historyEngine.validateAccount()
         loadProfile()
         loadAvatar()
         refreshHealthReadiness()
@@ -281,7 +292,7 @@ class HomeViewModel(
      */
     fun startSyncIfIdle() {
         viewModelScope.launch {
-            if (syncCoordinator.isRunning.value) return@launch
+            if (syncCoordinator.isRunning.value || historyEngine.isRunning) return@launch
             syncCoordinator.run(
                 requestHealthPermissions = true,
                 resetProgress = true,
@@ -291,6 +302,7 @@ class HomeViewModel(
     }
 
     fun logout() {
+        historyEngine.stop()
         viewModelScope.launch {
             var committed = false
             try {

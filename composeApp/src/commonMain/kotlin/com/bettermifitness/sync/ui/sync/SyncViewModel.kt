@@ -9,7 +9,11 @@ import com.bettermifitness.sync.data.repository.SyncState
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.data.preferences.HistoryRangeChoice
+import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncCoordinator
+import com.bettermifitness.sync.ui.HistoryUiState
+import com.bettermifitness.sync.ui.toUiState
 import com.bettermifitness.sync.sync.SyncOutcome
 import com.bettermifitness.sync.ui.SyncMetric
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +42,7 @@ data class SyncUiState(
     val prefsReady: Boolean = false,
     val progress: SyncProgress = SyncProgress(),
     val readinessChecked: Boolean = false,
+    val history: HistoryUiState = HistoryUiState(),
 ) {
     val visibleMetrics: List<SyncMetric>
         get() = SyncMetric.entries.filter { it.key in enabledMetrics }
@@ -53,6 +58,7 @@ class SyncViewModel(
     private val healthPermissions: HealthPermissionRequester,
     private val syncPreferences: SyncPreferences,
     private val syncCoordinator: SyncCoordinator,
+    private val historyEngine: HistorySyncEngine,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(
@@ -64,7 +70,8 @@ class SyncViewModel(
         repository.syncProgress,
         syncPreferences.snapshot,
         syncCoordinator.isRunning,
-    ) { local, progress, snap, running ->
+        historyEngine.state,
+    ) { local, progress, snap, running, history ->
         SyncUiState(
             // App-wide: still true after leaving and re-entering Sync.
             isSyncing = running,
@@ -80,6 +87,7 @@ class SyncViewModel(
             prefsReady = snap.ready,
             progress = progress,
             readinessChecked = local.readinessChecked,
+            history = history.toUiState(),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -172,10 +180,25 @@ class SyncViewModel(
         }
     }
 
+    fun startHistorySync(choice: String, customStartEpochSeconds: Long) {
+        historyEngine.start(
+            HistoryRangeChoice.fromName(choice),
+            customStartEpochSeconds.takeIf { it > 0L },
+        )
+    }
+
+    fun resumeHistorySync() {
+        historyEngine.resume()
+    }
+
+    fun stopHistorySync() {
+        historyEngine.stop()
+    }
+
     fun startSync() {
         viewModelScope.launch {
             // Fast path — coordinator still enforces single-flight.
-            if (syncCoordinator.isRunning.value) return@launch
+            if (syncCoordinator.isRunning.value || historyEngine.isRunning) return@launch
             runSync()
         }
     }

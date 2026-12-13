@@ -30,7 +30,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -49,7 +52,10 @@ import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.data.repository.SyncState
 import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.SyncMetric
+import com.bettermifitness.sync.ui.components.HistoryProgressCard
+import com.bettermifitness.sync.ui.components.HistoryRangeSheet
 import com.bettermifitness.sync.ui.components.PrimaryButton
+import com.bettermifitness.sync.ui.components.SecondaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
@@ -87,7 +93,33 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
 
     val healthName = state.healthServiceName.ifBlank { L10n.string(L10n.healthFallback) }
     val metrics = state.visibleMetrics
-    val daysLabel = if (state.rangeDays == 1) L10n.string(L10n.syncLastOneDay) else L10n.stringFmt(L10n.syncLastNDays, state.rangeDays)
+    var showHistorySheet by rememberSaveable { mutableStateOf(false) }
+    if (showHistorySheet) {
+        HistoryRangeSheet(
+            rangeDays = state.rangeDays,
+            onDismiss = { showHistorySheet = false },
+            onStart = { choice, customStart ->
+                showHistorySheet = false
+                viewModel.startHistorySync(choice, customStart)
+            },
+        )
+    }
+    val history = state.history
+    val daysLabel = when {
+        history.isRunning || history.canResume -> when (history.choice) {
+            "DAYS_90" -> L10n.string(L10n.historyLast90)
+            "YEAR_1" -> L10n.string(L10n.historyLastYear)
+            "CUSTOM" -> L10n.stringFmt(
+                L10n.historySince,
+                com.bettermifitness.sync.ui.components.historyDateLabel(
+                    history.startEpochSeconds,
+                ),
+            )
+            else -> L10n.string(L10n.historyEntire)
+        }
+        state.rangeDays == 1 -> L10n.string(L10n.syncLastOneDay)
+        else -> L10n.stringFmt(L10n.syncLastNDays, state.rangeDays)
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -110,13 +142,36 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
         bottomBar = {
             StickyCtaBar(modifier = Modifier.navigationBarsPadding()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton(
-                        text = if (state.isSyncing) L10n.string(L10n.homeSyncing) else L10n.string(L10n.syncNow),
-                        onClick = viewModel::startSync,
-                        enabled = state.healthAvailable && metrics.isNotEmpty() && !state.isSyncing,
-                        loading = state.isSyncing,
-                        icon = AppIcons.Sync,
-                    )
+                    when {
+                        history.isRunning -> SecondaryButton(
+                            text = L10n.string(L10n.historyStop),
+                            onClick = viewModel::stopHistorySync,
+                        )
+                        history.canResume -> PrimaryButton(
+                            text = L10n.string(
+                                if (history.failedCount > 0) {
+                                    L10n.historyRetryRemaining
+                                } else {
+                                    L10n.historyResume
+                                },
+                            ),
+                            onClick = viewModel::resumeHistorySync,
+                            enabled = state.healthAvailable && metrics.isNotEmpty(),
+                            icon = AppIcons.Sync,
+                        )
+                        else -> PrimaryButton(
+                            text = if (state.isSyncing) {
+                                L10n.string(L10n.homeSyncing)
+                            } else {
+                                L10n.string(L10n.syncNow)
+                            },
+                            onClick = viewModel::startSync,
+                            enabled = state.healthAvailable &&
+                                metrics.isNotEmpty() && !state.isSyncing,
+                            loading = state.isSyncing,
+                            icon = AppIcons.Sync,
+                        )
+                    }
                     if (!state.healthAvailable) {
                         TextButton(
                             onClick = viewModel::openHealthService,
@@ -143,6 +198,19 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (!history.isRunning && !history.canResume && !state.isSyncing &&
+                metrics.isNotEmpty()
+            ) {
+                TextButton(
+                    onClick = { showHistorySheet = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(L10n.string(L10n.historyNeedOlder))
+                }
+            }
+            if (!history.isIdle) {
+                HistoryProgressCard(history = history)
+            }
 
             state.permissionError?.let { err ->
                 CompactBanner(err, isError = true)

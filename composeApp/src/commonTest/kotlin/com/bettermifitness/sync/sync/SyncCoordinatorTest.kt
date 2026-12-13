@@ -363,7 +363,13 @@ class SyncCoordinatorTest {
         var syncCalls = 0
         private val progress = MutableStateFlow(SyncProgress())
         override val syncProgress: StateFlow<SyncProgress> = progress.asStateFlow()
-        override suspend fun syncAll(from: String, to: String, enabled: Set<String>, expectedUserId: String?): SyncRunResult {
+        override suspend fun syncAll(
+            from: String,
+            to: String,
+            enabled: Set<String>,
+            expectedUserId: String?,
+            windowBound: Boolean,
+        ): SyncRunResult {
             syncCalls++
             return result
         }
@@ -378,7 +384,13 @@ class SyncCoordinatorTest {
     ) : HealthSyncRunner {
         private val progress = MutableStateFlow(SyncProgress())
         override val syncProgress: StateFlow<SyncProgress> = progress.asStateFlow()
-        override suspend fun syncAll(from: String, to: String, enabled: Set<String>, expectedUserId: String?): SyncRunResult {
+        override suspend fun syncAll(
+            from: String,
+            to: String,
+            enabled: Set<String>,
+            expectedUserId: String?,
+            windowBound: Boolean,
+        ): SyncRunResult {
             hold.complete(Unit)
             release.await()
             return SyncRunResult(

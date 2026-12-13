@@ -332,6 +332,10 @@ struct HomeView: View {
                     value: lastSyncValue,
                     valueColor: lastSyncColor
                 )
+                if !store.state.history.isIdle {
+                    Divider().padding(.leading, 14)
+                    HistoryActionRow(history: store.state.history) { onSync() }
+                }
                 Divider().padding(.leading, 14)
                 footnoteRow(
                     title: L10n.homeBackgroundSync,
@@ -412,7 +416,12 @@ struct HomeView: View {
 
     private var stickyCta: some View {
         StickyPrimaryBar(primaryEnabled: stickyPrimaryEnabled, primaryAction: performPrimaryAction) {
-            if store.state.isSyncing {
+            if store.state.history.isRunning {
+                HStack(spacing: 10) {
+                    ProgressView().tint(Brand.onPrimary)
+                    Text(L10n.historySyncing)
+                }
+            } else if store.state.isSyncing {
                 SyncingPrimaryLabel()
             } else if store.state.healthNeedsAction {
                 Text(L10n.healthAllowAccess)
@@ -439,6 +448,10 @@ struct HomeView: View {
         }
         if store.state.enabledMetricsCount == 0 {
             onSettings()
+            return
+        }
+        if store.state.history.isRunning {
+            onSync()
             return
         }
         if store.state.canSync {

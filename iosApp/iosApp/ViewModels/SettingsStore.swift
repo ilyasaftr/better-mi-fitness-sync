@@ -36,6 +36,7 @@ final class SettingsStore: ObservableObject {
         var erasingLocalData: Bool = false
         var localDataMessage: String?
         var localDataIsError: Bool = false
+        var history = HistorySnapshot()
     }
 
     let metricKeys: [String]
@@ -93,6 +94,7 @@ final class SettingsStore: ObservableObject {
         snap.erasingLocalData = s.erasingLocalData
         snap.localDataMessage = s.localDataMessage
         snap.localDataIsError = s.localDataIsError
+        snap.history = HistorySnapshot(s.history)
         state = snap
     }
 
@@ -107,6 +109,12 @@ final class SettingsStore: ObservableObject {
     func setAutoSync(_ on: Bool) {
         vm.setAutoSync(enabled: on)
     }
+
+    func startHistory(choice: String, customStartEpochSeconds: Int64) {
+        vm.startHistorySync(choice: choice, customStartEpochSeconds: customStartEpochSeconds)
+    }
+
+    func resumeHistory() { vm.resumeHistorySync() }
 
     func refreshHealth() { vm.refreshHealth() }
     func openHealth() { vm.openHealthService() }

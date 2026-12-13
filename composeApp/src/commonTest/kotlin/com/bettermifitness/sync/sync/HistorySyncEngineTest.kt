@@ -1,0 +1,239 @@
+package com.bettermifitness.sync.sync
+
+import com.bettermifitness.sync.data.preferences.CredentialsPort
+import com.bettermifitness.sync.data.preferences.HistoryRangeChoice
+import com.bettermifitness.sync.data.preferences.HistorySyncState
+import com.bettermifitness.sync.data.preferences.HistorySyncStatus
+import com.bettermifitness.sync.data.preferences.HistorySyncStore
+import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
+import com.bettermifitness.sync.data.preferences.SyncSessionPort
+import com.bettermifitness.sync.data.repository.HealthSyncRunner
+import com.bettermifitness.sync.data.repository.SyncProgress
+import com.bettermifitness.sync.data.repository.SyncRunResult
+import com.bettermifitness.sync.health.HealthAvailability
+import com.bettermifitness.sync.health.HealthPermissionRequester
+import com.mifitness.miclient.auth.MiCredentials
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+
+class HistoryPeriodPlannerTest {
+
+    @Test
+    fun totalPeriods_roundsUp() {
+        val day = 24L * 60L * 60L
+        assertEquals(3, HistoryPeriodPlanner.totalPeriods(0L, 90L * day))
+        assertEquals(4, HistoryPeriodPlanner.totalPeriods(0L, 91L * day))
+        assertEquals(0, HistoryPeriodPlanner.totalPeriods(10L, 10L))
+    }
+
+    @Test
+    fun nextPeriod_newestFirstAndClampsToStart() {
+        val period = HistoryPeriodPlanner.PERIOD_SECONDS
+        assertEquals(
+            (2 * period)..(3 * period),
+            HistoryPeriodPlanner.nextPeriod(3 * period, 0L),
+        )
+        assertEquals(5L..period, HistoryPeriodPlanner.nextPeriod(period, 5L))
+        assertEquals(null, HistoryPeriodPlanner.nextPeriod(5L, 5L))
+    }
+
+    @Test
+    fun resolveStart_choices() {
+        val now = 1_000_000_000L
+        val day = 24L * 60L * 60L
+        assertEquals(null, HistoryPeriodPlanner.resolveStart(HistoryRangeChoice.ENTIRE, now, null))
+        assertEquals(now - 90L * day, HistoryPeriodPlanner.resolveStart(HistoryRangeChoice.DAYS_90, now, null))
+        assertEquals(now - 365L * day, HistoryPeriodPlanner.resolveStart(HistoryRangeChoice.YEAR_1, now, null))
+        assertEquals(42L, HistoryPeriodPlanner.resolveStart(HistoryRangeChoice.CUSTOM, now, 42L))
+        assertEquals(now, HistoryPeriodPlanner.resolveStart(HistoryRangeChoice.CUSTOM, now, now + day))
+    }
+
+    @Test
+    fun shouldStopEntire_emptyStreakOnlyAfterData() {
+        assertTrue(HistoryPeriodPlanner.shouldStopEntire(true, 12, 20))
+        assertEquals(false, HistoryPeriodPlanner.shouldStopEntire(true, 11, 20))
+        assertEquals(false, HistoryPeriodPlanner.shouldStopEntire(false, 12, 20))
+        assertTrue(HistoryPeriodPlanner.shouldStopEntire(false, 60, 60))
+    }
+}
+
+class HistorySyncEngineTest {
+
+    @Test
+    fun start90Days_runsThreePeriodsAndCompletes() = runBlocking {
+        val runner = RecordingRunner { _, _ -> success(records = 5) }
+        val engine = engine(runner)
+        engine.start(HistoryRangeChoice.DAYS_90)
+        val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertEquals(3, done.periodsDone)
+        assertEquals(3, done.totalPeriods)
+        assertTrue(done.foundData)
+        assertEquals(3, runner.windows.size)
+        assertTrue(runner.windows.all { it.second })
+    }
+
+    @Test
+    fun partialPeriod_isRetriedAfterCursorAndCompletes() = runBlocking {
+        var calls = 0
+        val runner = RecordingRunner { _, _ ->
+            calls++
+            if (calls == 1) {
+                SyncRunResult(2, 1, 1, 3, true, false, listOf("timeout"))
+            } else {
+                success(records = 2)
+            }
+        }
+        val engine = engine(runner)
+        engine.start(HistoryRangeChoice.DAYS_90)
+        val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertEquals(3, done.periodsDone)
+        assertTrue(done.failedPeriodStarts.isEmpty())
+        // 3 main periods + 1 retry of the partial one.
+        assertEquals(4, runner.windows.size)
+    }
+
+    @Test
+    fun entireHistory_stopsAfterEmptyStreak() = runBlocking {
+        var calls = 0
+        val runner = RecordingRunner { _, _ ->
+            calls++
+            success(records = if (calls == 1) 10 else 0)
+        }
+        val engine = engine(runner)
+        engine.start(HistoryRangeChoice.ENTIRE)
+        val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertEquals(1 + HistoryPeriodPlanner.EMPTY_STREAK_LIMIT, done.periodsDone)
+        assertTrue(done.foundData)
+    }
+
+    @Test
+    fun stopThenResume_keepsProgress() = runBlocking {
+        val runner = RecordingRunner { _, _ ->
+            delay(120)
+            success(records = 1)
+        }
+        val engine = engine(runner)
+        engine.start(HistoryRangeChoice.YEAR_1)
+        withTimeout(5_000) {
+            engine.state.first { it.periodsDone >= 1 }
+        }
+        engine.stop()
+        val stopped = awaitStatus(engine, HistorySyncStatus.STOPPED)
+        assertTrue(stopped.periodsDone >= 1)
+        engine.resume()
+        val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertEquals(done.totalPeriods, done.periodsDone)
+    }
+
+    private suspend fun awaitStatus(
+        engine: HistorySyncEngine,
+        status: HistorySyncStatus,
+    ): HistorySyncState = withTimeout(10_000) {
+        engine.state.first { it.status == status }
+    }
+
+    private fun success(records: Int) = SyncRunResult(
+        attempted = 1,
+        succeeded = 1,
+        failed = 0,
+        totalRecords = records,
+        hadRetryableFailure = false,
+        hadAuthFailure = false,
+        errorMessages = emptyList(),
+    )
+
+    private fun engine(runner: HealthSyncRunner): HistorySyncEngine {
+        val prefs = FakePrefs()
+        val coordinator = SyncCoordinator(
+            session = FakeSession(),
+            credentials = FakeCredentials(),
+            syncPreferences = prefs,
+            healthAvailability = FakeHealth(),
+            healthPermissions = FakeHealth(),
+            repository = runner,
+        )
+        return HistorySyncEngine(
+            coordinator = coordinator,
+            store = FakeStore(),
+            session = FakeSession(),
+            syncPreferences = prefs,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        )
+    }
+
+    private class RecordingRunner(
+        private val handler: suspend (from: String, windowBound: Boolean) -> SyncRunResult,
+    ) : HealthSyncRunner {
+        val windows = mutableListOf<Pair<String, Boolean>>()
+        private val progress = MutableStateFlow(SyncProgress())
+        override val syncProgress: StateFlow<SyncProgress> = progress.asStateFlow()
+        override suspend fun syncAll(
+            from: String,
+            to: String,
+            enabled: Set<String>,
+            expectedUserId: String?,
+            windowBound: Boolean,
+        ): SyncRunResult {
+            windows += from to windowBound
+            return handler(from, windowBound)
+        }
+        override fun resetProgress() = Unit
+    }
+
+    private class FakeStore : HistorySyncStore {
+        private val state = MutableStateFlow(HistorySyncState())
+        override val historyState: Flow<HistorySyncState> = state
+        override suspend fun saveHistoryState(state: HistorySyncState) {
+            this.state.value = state
+        }
+        override suspend fun clearHistoryState() {
+            state.value = HistorySyncState()
+        }
+    }
+
+    private class FakeSession : SyncSessionPort {
+        override val activeUserIdOrNull: String = "user-1"
+        override suspend fun ensureActive(): Boolean = true
+    }
+
+    private class FakeCredentials : CredentialsPort {
+        override val token: Flow<String?> = MutableStateFlow("token")
+        override suspend fun loadCredentials(): MiCredentials? = null
+        override suspend fun saveCredentials(credentials: MiCredentials) = Unit
+    }
+
+    private class FakePrefs : SyncPreferencesPort {
+        override val autoSync = MutableStateFlow(false)
+        override val enabledMetrics = MutableStateFlow(setOf("steps", "sleep"))
+        override val syncRangeDays = MutableStateFlow(30)
+        override suspend fun updateLastSync(timestamp: String) = Unit
+        override suspend fun updateLastBackgroundSync(timestamp: String) = Unit
+        override suspend fun updateLastSyncOutcome(status: String, message: String?) = Unit
+        override suspend fun updateLastBackgroundSyncOutcome(
+            status: String,
+            message: String?,
+        ) = Unit
+    }
+
+    private class FakeHealth : HealthAvailability, HealthPermissionRequester {
+        override suspend fun isAvailable(): Boolean = true
+        override suspend fun availabilityHint(): String? = null
+        override fun healthServiceName(): String = "Test Health"
+        override fun openHealthService() = Unit
+        override suspend fun hasWritePermissions(): Boolean = true
+        override suspend fun hasWeightReadPermissions(): Boolean = true
+        override suspend fun requestPermissions() = Unit
+    }
+}

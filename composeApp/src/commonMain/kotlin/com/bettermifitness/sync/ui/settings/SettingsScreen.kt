@@ -58,6 +58,9 @@ import com.bettermifitness.sync.platform.supportsPerAppLanguage
 import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.SyncMetric
+import com.bettermifitness.sync.ui.HistoryUiState
+import com.bettermifitness.sync.ui.components.HistoryActionRow
+import com.bettermifitness.sync.ui.components.HistoryRangeSheet
 import com.bettermifitness.sync.ui.components.StatusBanner
 import com.bettermifitness.sync.ui.components.StatusTone
 import com.bettermifitness.sync.ui.icons.AppIcon
@@ -71,8 +74,25 @@ private const val CREDIT_URL = "https://github.com/ilyasaftr"
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: () -> Unit = {}) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onBack: () -> Unit,
+    onLogout: () -> Unit = {},
+    onOpenSync: () -> Unit = {},
+) {
     val state by viewModel.uiState.collectAsState()
+    var showHistorySheet by rememberSaveable { mutableStateOf(false) }
+    if (showHistorySheet) {
+        HistoryRangeSheet(
+            rangeDays = state.rangeDays,
+            onDismiss = { showHistorySheet = false },
+            onStart = { choice, customStart ->
+                showHistorySheet = false
+                viewModel.startHistorySync(choice, customStart)
+                onOpenSync()
+            },
+        )
+    }
     val healthName = state.healthServiceName.ifBlank { L10n.string(L10n.healthFallback) }
 
     LaunchedEffect(state.loggedOut) {
@@ -133,6 +153,17 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                 HowFarBackCard(
                     rangeDays = state.rangeDays,
                     onRangeSelected = viewModel::setSyncRangeDays,
+                    history = state.history,
+                    onHistoryClick = {
+                        when {
+                            state.history.isRunning -> onOpenSync()
+                            state.history.canResume -> {
+                                viewModel.resumeHistorySync()
+                                onOpenSync()
+                            }
+                            else -> showHistorySheet = true
+                        }
+                    },
                 )
                 AutoSyncCard(
                     state = state,
@@ -319,7 +350,12 @@ private fun WhatToSyncCard(
 }
 
 @Composable
-private fun HowFarBackCard(rangeDays: Int, onRangeSelected: (Int) -> Unit) {
+private fun HowFarBackCard(
+    rangeDays: Int,
+    onRangeSelected: (Int) -> Unit,
+    history: HistoryUiState,
+    onHistoryClick: () -> Unit,
+) {
     val options = listOf(1, 7, 14, 30)
     SettingsGroup(title = L10n.string(L10n.settingsSectionSyncRange)) {
         SingleChoiceSegmentedButtonRow(
@@ -351,6 +387,11 @@ private fun HowFarBackCard(rangeDays: Int, onRangeSelected: (Int) -> Unit) {
                 )
             }
         }
+        HorizontalDivider(
+            Modifier.padding(start = 14.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        )
+        HistoryActionRow(history = history, onClick = onHistoryClick)
     }
 }
 

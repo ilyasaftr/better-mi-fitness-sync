@@ -49,10 +49,13 @@ struct RootView: View {
                         case .home:
                             EmptyView()
                         case .settings:
-                            SettingsView(onLogout: {
-                                path = NavigationPath()
-                                auth = .loggedOut
-                            })
+                            SettingsView(
+                                onLogout: {
+                                    path = NavigationPath()
+                                    auth = .loggedOut
+                                },
+                                onOpenSync: { path.append(MainRoute.sync) }
+                            )
                         case .sync:
                             SyncView()
                         }

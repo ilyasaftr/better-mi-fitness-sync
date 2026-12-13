@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 
@@ -50,6 +51,18 @@ class SyncCoordinator(
     )
 
     private val runMutex = Mutex()
+
+    /**
+     * True while a history backfill owns sync. Regular manual, auto and
+     * tile runs report [SyncOutcome.AlreadyRunning] instead of interleaving
+     * between history periods and overwriting their progress.
+     */
+    val historyActive: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    fun setHistoryActive(active: Boolean) {
+        historyActive.value = active
+    }
     /** True while a [run] holds the single-flight lock (including permission prompts). */
     val isRunning: StateFlow<Boolean>
         field = MutableStateFlow(false)
@@ -84,7 +97,9 @@ class SyncCoordinator(
         userInitiated: Boolean = true,
         expectedUserId: String? = null,
         waitForLock: Boolean = false,
+        fromHistory: Boolean = false,
     ): SyncOutcome {
+        if (historyActive.value && !fromHistory) return SyncOutcome.AlreadyRunning
         // Tile/shortcut work waits its turn: dropping it as AlreadyRunning
         // would silently lose the tap when a 1-day background run (or a
         // stale-account retry) happens to hold the lock.
@@ -103,7 +118,7 @@ class SyncCoordinator(
                 resetProgress = resetProgress,
                 userInitiated = userInitiated,
                 expectedUserId = expectedUserId,
-            )
+            ).first
             // Do not clobber last sync prefs when we never started work.
             if (outcome !is SyncOutcome.AlreadyRunning) {
                 recordOutcome(outcome, recordAsBackground)
@@ -111,6 +126,42 @@ class SyncCoordinator(
                 completedOutcomes.tryEmit(CompletedSync(outcome, recordAsBackground))
             }
             return outcome
+        } finally {
+            isRunning.value = false
+            runMutex.unlock()
+        }
+    }
+
+    /**
+     * One window-bound history period. Does not stamp last-sync or emit a
+     * completion per period; the history engine records the whole run.
+     */
+    suspend fun runHistoryPeriod(
+        fromEpochSeconds: Long,
+        toEpochSeconds: Long,
+        enabled: Set<String>,
+        expectedUserId: String?,
+        requestHealthPermissions: Boolean,
+    ): HistoryPeriodResult {
+        if (!runMutex.tryLock()) {
+            return HistoryPeriodResult(SyncOutcome.AlreadyRunning, totalRecords = 0)
+        }
+        isRunning.value = true
+        try {
+            val (outcome, records) = runInternal(
+                rangeDaysOverride = 0,
+                requireAutoSync = false,
+                requestHealthPermissions = requestHealthPermissions,
+                recordAsBackground = false,
+                resetProgress = false,
+                userInitiated = true,
+                expectedUserId = expectedUserId,
+                windowFromEpochSeconds = fromEpochSeconds,
+                windowToEpochSeconds = toEpochSeconds,
+                enabledOverride = enabled,
+                windowBound = true,
+            )
+            return HistoryPeriodResult(outcome, records)
         } finally {
             isRunning.value = false
             runMutex.unlock()
@@ -125,10 +176,17 @@ class SyncCoordinator(
         resetProgress: Boolean,
         userInitiated: Boolean,
         expectedUserId: String?,
-    ): SyncOutcome {
-        preflightOutcome(userInitiated, requireAutoSync)?.let { return it }
+        windowFromEpochSeconds: Long? = null,
+        windowToEpochSeconds: Long? = null,
+        enabledOverride: Set<String>? = null,
+        windowBound: Boolean = false,
+    ): Pair<SyncOutcome, Int> {
+        // Method gate first: history periods go through the same
+        // preflight as regular runs, so a DIRECT_BLE configuration
+        // makes zero cloud requests from history too.
+        preflightOutcome(userInitiated, requireAutoSync)?.let { return it to 0 }
         if (expectedUserId != null && session.activeUserIdOrNull != expectedUserId) {
-            return SyncOutcome.Skipped
+            return SyncOutcome.Skipped to 0
         }
 
         // Roll the passport session forward if it has gone stale, before the auto-sync
@@ -139,27 +197,29 @@ class SyncCoordinator(
         session.refreshSessionIfStale()
 
         if (requireAutoSync && !syncPreferences.autoSync.first()) {
-            return SyncOutcome.Skipped
+            return SyncOutcome.Skipped to 0
         }
 
         if (!healthAvailability.isAvailable()) {
-            return SyncOutcome.HealthUnavailable
+            return SyncOutcome.HealthUnavailable to 0
         }
 
         if (requestHealthPermissions) {
             try {
                 healthPermissions.requestPermissions()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 return SyncOutcome.Failed(
                     message = e.message ?: "Health permissions denied",
                     retryable = false,
-                )
+                ) to 0
             }
         }
 
-        val enabled = syncPreferences.enabledMetrics.first()
+        val enabled = enabledOverride ?: syncPreferences.enabledMetrics.first()
         if (enabled.isEmpty()) {
-            return SyncOutcome.Skipped
+            return SyncOutcome.Skipped to 0
         }
 
         val days = if (rangeDaysOverride > 0) {
@@ -171,18 +231,41 @@ class SyncCoordinator(
         return try {
             if (resetProgress) repository.resetProgress()
             val now = Clock.System.now()
+            val from = windowFromEpochSeconds
+                ?.let { kotlin.time.Instant.fromEpochSeconds(it).toString() }
+                ?: now.minus(days.days).toString()
+            val to = windowToEpochSeconds
+                ?.let { kotlin.time.Instant.fromEpochSeconds(it).toString() }
+                ?: now.toString()
             val result = repository.syncAll(
-                from = now.minus(days.days).toString(),
-                to = now.toString(),
+                from = from,
+                to = to,
                 enabled = enabled,
                 expectedUserId = expectedUserId,
+                windowBound = windowBound,
             )
-            mapRunResult(result, now.toString(), recordAsBackground, userInitiated, requireAutoSync)
+            // History periods do not stamp last-sync per period; the
+            // engine stamps once when the whole backfill finishes.
+            val outcome = if (windowBound) {
+                mapRunResult(
+                    result,
+                    now.toString(),
+                    recordAsBackground = false,
+                    userInitiated = userInitiated,
+                    requireAutoSync = requireAutoSync,
+                    stampLastSync = false,
+                )
+            } else {
+                mapRunResult(result, now.toString(), recordAsBackground, userInitiated, requireAutoSync)
+            }
+            outcome to result.totalRecords
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             SyncOutcome.Failed(
                 message = e.message,
                 retryable = true,
-            )
+            ) to 0
         }
     }
 
@@ -229,9 +312,10 @@ class SyncCoordinator(
         recordAsBackground: Boolean,
         userInitiated: Boolean,
         requireAutoSync: Boolean,
+        stampLastSync: Boolean = true,
     ): SyncOutcome {
         if (result.isEmpty) return SyncOutcome.Skipped
-        if (result.succeeded > 0) {
+        if (stampLastSync && result.succeeded > 0) {
             syncPreferences.updateLastSync(now)
             if (recordAsBackground) {
                 syncPreferences.updateLastBackgroundSync(now)
@@ -322,4 +406,10 @@ sealed class SyncOutcome {
 data class CompletedSync(
     val outcome: SyncOutcome,
     val recordAsBackground: Boolean,
+)
+
+/** Result of one history period: outcome plus records written in that window. */
+data class HistoryPeriodResult(
+    val outcome: SyncOutcome,
+    val totalRecords: Int,
 )

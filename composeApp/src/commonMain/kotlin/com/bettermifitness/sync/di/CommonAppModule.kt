@@ -21,6 +21,8 @@ import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthWriter
+import com.bettermifitness.sync.data.preferences.HistorySyncStore
+import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.ui.home.HomeViewModel
 import com.bettermifitness.sync.ui.login.LoginViewModel
@@ -103,6 +105,16 @@ fun commonAppModule(): Module = module {
             silentRelogin = get(),
         )
     }
+    single<HistorySyncStore> { get<SyncPreferences>() }
+    single {
+        HistorySyncEngine(
+            coordinator = get(),
+            store = get<HistorySyncStore>(),
+            session = get<SyncSessionPort>(),
+            syncPreferences = get<SyncPreferencesPort>(),
+        )
+    }
+
     viewModelOf(::HomeViewModel)
     viewModelOf(::SyncViewModel)
     viewModelOf(::SettingsViewModel)
