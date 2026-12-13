@@ -49,6 +49,7 @@ private val BATTERY_LEVEL_CHARACTERISTIC = CBUUID.UUIDWithString("2A19")
 
 private const val CONNECTION_TIMEOUT_MS = 20_000L
 private const val SCAN_TIMEOUT_MS = 20_000L
+private const val SCAN_NAME_PREFERENCE_MS = 1_500L
 private const val WRITE_TIMEOUT_MS = 5_000L
 private const val BATTERY_READ_TIMEOUT_MS = 3_000L
 private const val BATTERY_DISCOVERY_TIMEOUT_MS = 2_000L
@@ -66,7 +67,10 @@ internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearD
 private class IosDirectBleTransport : DirectBleTransport {
     private val delegate = IosCoreBluetoothDelegate()
 
-    override suspend fun connect(target: DirectBleTarget) = delegate.connect(target)
+    override suspend fun connect(
+        target: DirectBleTarget,
+        onProgress: (DirectBleProgress) -> Unit,
+    ) = delegate.connect(target, onProgress)
     override suspend fun write(value: ByteArray) = delegate.write(value)
     override suspend fun receiveNotification(): ByteArray = delegate.receiveNotification()
     override suspend fun readBatteryLevel(): Int? = delegate.readBatteryLevel()
@@ -83,7 +87,8 @@ private class IosCoreBluetoothDelegate : NSObject(),
     private val writeCallbacks = Channel<Boolean>(Channel.BUFFERED)
     private val writeMutex = Mutex()
     private var poweredOn = CompletableDeferred<Unit>()
-    private var peripheralFound = CompletableDeferred<CBPeripheral>()
+    private var preferredScanPeripheral = CompletableDeferred<CBPeripheral>()
+    private var firstScanPeripheral = CompletableDeferred<CBPeripheral>()
     private var connected = CompletableDeferred<Unit>()
     private var notificationsReady = CompletableDeferred<Unit>()
     private var batteryReady = CompletableDeferred<Unit>()
@@ -93,25 +98,51 @@ private class IosCoreBluetoothDelegate : NSObject(),
     private var notifyCharacteristic: CBCharacteristic? = null
     private var batteryCharacteristic: CBCharacteristic? = null
 
-    suspend fun connect(target: DirectBleTarget) {
+    suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
         this.target = target
-        peripheralFound = CompletableDeferred()
         connected = CompletableDeferred()
         notificationsReady = CompletableDeferred()
         batteryReady = CompletableDeferred()
-        withTimeout(CONNECTION_TIMEOUT_MS) { poweredOn.await() }
+        withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { poweredOn.await() }
+        val selected = findPeripheral(target, onProgress)
+        peripheral = selected
+        selected.delegate = this
+        onProgress(DirectBleProgress.CONNECTING)
+        central.connectPeripheral(selected, options = null)
+        withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
+        selected.discoverServices(listOf(FE95_SERVICE, BATTERY_SERVICE))
+        withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { notificationsReady.await() }
+    }
+
+    private suspend fun findPeripheral(
+        target: DirectBleTarget,
+        onProgress: (DirectBleProgress) -> Unit,
+    ): CBPeripheral {
+        onProgress(DirectBleProgress.SEARCHING)
+        val connectedPeripherals = central.retrieveConnectedPeripheralsWithServices(listOf(FE95_SERVICE))
+            .filterIsInstance<CBPeripheral>()
+        preferredWearableCandidate(connectedPeripherals) { candidate ->
+            nameMatches(candidate.name.orEmpty(), target)
+        }?.let { connected ->
+            onProgress(DirectBleProgress.FOUND)
+            return connected
+        }
+
+        preferredScanPeripheral = CompletableDeferred()
+        firstScanPeripheral = CompletableDeferred()
         central.scanForPeripheralsWithServices(listOf(FE95_SERVICE), options = null)
         val selected = try {
-            withTimeout(SCAN_TIMEOUT_MS) { peripheralFound.await() }
+            withTimeout(SCAN_TIMEOUT_MS) {
+                withTimeoutOrNull(SCAN_NAME_PREFERENCE_MS) { preferredScanPeripheral.await() }
+                    ?: firstScanPeripheral.await()
+            }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            throw DirectBleDeviceNotFoundException()
         } finally {
             central.stopScan()
         }
-        peripheral = selected
-        selected.delegate = this
-        central.connectPeripheral(selected, options = null)
-        withTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
-        selected.discoverServices(listOf(FE95_SERVICE, BATTERY_SERVICE))
-        withTimeout(CONNECTION_TIMEOUT_MS) { notificationsReady.await() }
+        onProgress(DirectBleProgress.FOUND)
+        return selected
     }
 
     suspend fun write(value: ByteArray) {
@@ -128,7 +159,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
                     forCharacteristic = characteristic,
                     type = CBCharacteristicWriteWithResponse,
                 )
-                if (!withTimeout(WRITE_TIMEOUT_MS) { writeCallbacks.receive() }) {
+                if (!withDirectBleTimeout(WRITE_TIMEOUT_MS) { writeCallbacks.receive() }) {
                     error("Band write failed")
                 }
                 offset = end
@@ -168,10 +199,11 @@ private class IosCoreBluetoothDelegate : NSObject(),
         advertisementData: Map<Any?, *>,
         RSSI: NSNumber,
     ) {
-        if (peripheralFound.isCompleted) return
+        val expectedTarget = target ?: return
+        firstScanPeripheral.complete(didDiscoverPeripheral)
         val advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         val name = advertisedName ?: didDiscoverPeripheral.name.orEmpty()
-        if (nameMatches(name, target ?: return)) peripheralFound.complete(didDiscoverPeripheral)
+        if (nameMatches(name, expectedTarget)) preferredScanPeripheral.complete(didDiscoverPeripheral)
     }
 
     override fun centralManager(central: CBCentralManager, didConnectPeripheral: CBPeripheral) {

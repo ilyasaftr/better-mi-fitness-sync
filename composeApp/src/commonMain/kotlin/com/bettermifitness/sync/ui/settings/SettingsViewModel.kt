@@ -9,9 +9,12 @@ import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
 import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
+import com.bettermifitness.sync.directble.DirectBleAuthenticationException
 import com.bettermifitness.sync.directble.DirectBleConnector
+import com.bettermifitness.sync.directble.DirectBleDeviceNotFoundException
 import com.bettermifitness.sync.directble.DirectBleProgress
 import com.bettermifitness.sync.directble.DirectBleTarget
+import com.bettermifitness.sync.directble.DirectBleTimeoutException
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
@@ -302,7 +305,7 @@ class SettingsViewModel internal constructor(
                 directError = null,
                 directBatteryLevel = null,
                 directConnectedDeviceId = null,
-                directStatusText = L10n.text(L10n.settingsDirectConnecting),
+                directStatusText = L10n.text(L10n.settingsDirectSearching),
             )
         }
         directConnectJob = viewModelScope.launch {
@@ -330,12 +333,18 @@ class SettingsViewModel internal constructor(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                val message = when (error) {
+                    is DirectBleDeviceNotFoundException -> L10n.settingsDirectNotFound
+                    is DirectBleAuthenticationException -> L10n.settingsDirectAuthFailed
+                    is DirectBleTimeoutException -> L10n.settingsDirectTimeout
+                    else -> L10n.settingsDirectConnectFailed
+                }
                 localState.update {
                     it.copy(
                         directBusy = false,
                         directStatusText = L10n.text(L10n.settingsDirectIdle),
-                        directError = L10n.text(L10n.settingsDirectConnectFailed),
+                        directError = L10n.text(message),
                     )
                 }
             } finally {
@@ -511,6 +520,8 @@ class SettingsViewModel internal constructor(
     )
 
     private fun DirectBleProgress.localizedStatus(): String = when (this) {
+        DirectBleProgress.SEARCHING -> L10n.text(L10n.settingsDirectSearching)
+        DirectBleProgress.FOUND -> L10n.text(L10n.settingsDirectFound)
         DirectBleProgress.CONNECTING -> L10n.text(L10n.settingsDirectConnecting)
         DirectBleProgress.AUTHENTICATING -> L10n.text(L10n.settingsDirectAuthenticating)
         DirectBleProgress.READING_BATTERY -> L10n.text(L10n.settingsDirectReadingBattery)

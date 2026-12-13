@@ -203,7 +203,9 @@
     <string name="settings_direct_detail">Connect to a wearable over Bluetooth and read its battery level. Cloud sync is unchanged.</string>
     <string name="settings_direct_refresh">Refresh paired devices</string>
     <string name="settings_direct_connect">Connect</string>
-    <string name="settings_direct_connecting">Searching for your wearable…</string>
+    <string name="settings_direct_searching">Searching for your wearable…</string>
+    <string name="settings_direct_found">Wearable found. Connecting…</string>
+    <string name="settings_direct_connecting">Connecting to your wearable…</string>
     <string name="settings_direct_authenticating">Verifying wearable key…</string>
     <string name="settings_direct_reading_battery">Reading battery…</string>
     <string name="settings_direct_connected">Connected</string>
@@ -212,6 +214,9 @@
     <string name="settings_direct_no_devices">No paired devices found in your Mi Account.</string>
     <string name="settings_direct_load_failed">Could not load paired devices. Check your Mi Account connection.</string>
     <string name="settings_direct_connect_failed">Could not connect. Make sure Bluetooth is on and the band is nearby.</string>
+    <string name="settings_direct_not_found">Wearable not found. Keep it nearby and try again.</string>
+    <string name="settings_direct_auth_failed">Authentication failed. Refresh paired devices and try again.</string>
+    <string name="settings_direct_timeout">The connection timed out. Keep the band nearby and try again.</string>
     <string name="settings_direct_permission">Allow Bluetooth access to connect.</string>
     <string name="settings_direct_privacy">The BLE auth key is stored in encrypted device storage and cleared when you log out.</string>
     <string name="settings_dynamic_color">Dynamic color</string>

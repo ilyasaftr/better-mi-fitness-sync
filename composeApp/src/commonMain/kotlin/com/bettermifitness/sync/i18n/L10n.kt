@@ -211,6 +211,8 @@ object L10n {
     val settingsDirectDetail get() = MR.strings.settings_direct_detail
     val settingsDirectRefresh get() = MR.strings.settings_direct_refresh
     val settingsDirectConnect get() = MR.strings.settings_direct_connect
+    val settingsDirectSearching get() = MR.strings.settings_direct_searching
+    val settingsDirectFound get() = MR.strings.settings_direct_found
     val settingsDirectConnecting get() = MR.strings.settings_direct_connecting
     val settingsDirectAuthenticating get() = MR.strings.settings_direct_authenticating
     val settingsDirectReadingBattery get() = MR.strings.settings_direct_reading_battery
@@ -220,6 +222,9 @@ object L10n {
     val settingsDirectNoDevices get() = MR.strings.settings_direct_no_devices
     val settingsDirectLoadFailed get() = MR.strings.settings_direct_load_failed
     val settingsDirectConnectFailed get() = MR.strings.settings_direct_connect_failed
+    val settingsDirectNotFound get() = MR.strings.settings_direct_not_found
+    val settingsDirectAuthFailed get() = MR.strings.settings_direct_auth_failed
+    val settingsDirectTimeout get() = MR.strings.settings_direct_timeout
     val settingsDirectPermission get() = MR.strings.settings_direct_permission
     val settingsDirectPrivacy get() = MR.strings.settings_direct_privacy
     val settingsDaysPicker get() = MR.strings.settings_days_picker

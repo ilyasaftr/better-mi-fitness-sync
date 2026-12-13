@@ -24,6 +24,22 @@ class MiWearProtocolTest {
     }
 
     @Test
+    fun preferredWearableCandidateChoosesNameMatchAndFallsBackToFirstDevice() {
+        val candidates = listOf("Xiaomi Smart Band 9", "Xiaomi Smart Band 10")
+        val expectedName = "Smart Band 10"
+
+        assertEquals(
+            "Xiaomi Smart Band 10",
+            preferredWearableCandidate(candidates) { matchesWearableName(it, expectedName) },
+        )
+        assertEquals(
+            "Xiaomi Smart Band 9",
+            preferredWearableCandidate(candidates) { matchesWearableName(it, "Smart Band 8") },
+        )
+        assertNull(preferredWearableCandidate(emptyList<String>()) { true })
+    }
+
+    @Test
     fun sessionConfiguration_matchesDocumentedFrame() {
         assertHexEquals(
             "a5a5020016001d4d0101030001000002020000fc03020020000402001027",

@@ -24,7 +24,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal actual fun createPlatformDirectBleTransport(): DirectBleTransport = AndroidDirectBleTransport()
@@ -51,19 +50,20 @@ private class AndroidDirectBleTransport : DirectBleTransport {
     private var notificationReady = CompletableDeferred<Unit>()
     private var disconnectResult = CompletableDeferred<Unit>()
 
-    override suspend fun connect(target: DirectBleTarget) {
+    override suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
         requirePermissions()
         val adapter = manager.adapter ?: error("Bluetooth is unavailable")
         if (!adapter.isEnabled) error("Bluetooth is turned off")
 
-        val device = findDevice(adapter, target)
+        val device = findDevice(adapter, target, onProgress)
         connected = CompletableDeferred()
         notificationReady = CompletableDeferred()
         disconnectResult = CompletableDeferred()
+        onProgress(DirectBleProgress.CONNECTING)
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-        withTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
+        withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
         gatt?.discoverServices() ?: error("Could not discover BLE services")
-        withTimeout(CONNECTION_TIMEOUT_MS) { notificationReady.await() }
+        withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { notificationReady.await() }
     }
 
     override suspend fun write(value: ByteArray) {
@@ -87,7 +87,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
                     connection.writeCharacteristic(characteristic)
                 }
                 if (!accepted) error("Could not write to the band")
-                val completedUuid = withTimeout(WRITE_TIMEOUT_MS) { writeCallbacks.receive() }
+                val completedUuid = withDirectBleTimeout(WRITE_TIMEOUT_MS) { writeCallbacks.receive() }
                 if (completedUuid != characteristic.uuid) error("Band write did not complete")
                 offset = end
             }
@@ -116,7 +116,22 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         batteryCharacteristic = null
     }
 
-    private suspend fun findDevice(adapter: BluetoothAdapter, target: DirectBleTarget): BluetoothDevice {
+    private suspend fun findDevice(
+        adapter: BluetoothAdapter,
+        target: DirectBleTarget,
+        onProgress: (DirectBleProgress) -> Unit,
+    ): BluetoothDevice {
+        onProgress(DirectBleProgress.SEARCHING)
+        val connectedDevice = preferredWearableCandidate(
+            manager.getConnectedDevices(BluetoothProfile.GATT).filter { matchesTarget(it, target) },
+        ) { device ->
+            device.name?.let { matchesName(it, target) } == true
+        }
+        if (connectedDevice != null) {
+            onProgress(DirectBleProgress.FOUND)
+            return connectedDevice
+        }
+
         val bleScanner = adapter.bluetoothLeScanner ?: error("Bluetooth scanning is unavailable")
         val found = CompletableDeferred<BluetoothDevice>()
         val callback = object : ScanCallback() {
@@ -143,7 +158,13 @@ private class AndroidDirectBleTransport : DirectBleTransport {
                 ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
                 callback,
             )
-            return withTimeout(SCAN_TIMEOUT_MS) { found.await() }
+            val selected = try {
+                withDirectBleTimeout(SCAN_TIMEOUT_MS) { found.await() }
+            } catch (_: DirectBleTimeoutException) {
+                throw DirectBleDeviceNotFoundException()
+            }
+            onProgress(DirectBleProgress.FOUND)
+            return selected
         } finally {
             bleScanner.stopScan(callback)
             activeScanCallback = null
@@ -158,6 +179,12 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         return matchesWearableName(candidate, target.name) ||
             (model.isNotBlank() && candidate.contains(model)) ||
             (macSuffix != null && candidate.endsWith(macSuffix.lowercase()))
+    }
+
+    private fun matchesTarget(device: BluetoothDevice, target: DirectBleTarget): Boolean {
+        val addressMatches = target.bluetoothAddress?.equals(device.address, ignoreCase = true) == true
+        val nameMatches = device.name?.let { matchesName(it, target) } == true
+        return addressMatches || nameMatches
     }
 
     private fun stopScan() {

@@ -2,6 +2,8 @@ package com.bettermifitness.sync.directble
 
 import dev.whyoleg.cryptography.random.CryptographyRandom
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -134,8 +136,23 @@ internal data class MiWearDeviceProfile(
     val model: String,
 )
 
+internal class DirectBleDeviceNotFoundException : Exception()
+
+internal class DirectBleTimeoutException : Exception()
+
+internal class DirectBleAuthenticationException : Exception()
+
+internal suspend fun <T> withDirectBleTimeout(
+    timeoutMillis: Long,
+    block: suspend () -> T,
+): T = try {
+    withTimeout(timeoutMillis) { block() }
+} catch (_: TimeoutCancellationException) {
+    throw DirectBleTimeoutException()
+}
+
 internal interface DirectBleTransport {
-    suspend fun connect(target: DirectBleTarget)
+    suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit)
     suspend fun write(value: ByteArray)
     suspend fun receiveNotification(): ByteArray
     suspend fun readBatteryLevel(): Int?
@@ -159,12 +176,19 @@ internal fun matchesWearableName(advertisedName: String, expectedName: String): 
         (advertised == expected || advertised.startsWith(expected))
 }
 
+internal fun <T> preferredWearableCandidate(
+    candidates: List<T>,
+    nameMatchesExpected: (T) -> Boolean,
+): T? = candidates.firstOrNull(nameMatchesExpected) ?: candidates.firstOrNull()
+
 private fun String.normalizedWearableName(): String =
     lowercase()
         .replace(Regex("^(xiaomi|mi)\\s*"), "")
         .filter(Char::isLetterOrDigit)
 
 internal enum class DirectBleProgress {
+    SEARCHING,
+    FOUND,
     CONNECTING,
     AUTHENTICATING,
     READING_BATTERY,
@@ -184,8 +208,8 @@ internal class MiWearV2Connection(
     private var sessionKeys: MiWearSessionKeys? = null
 
     suspend fun authenticate(authKey: ByteArray): MiWearSessionKeys {
-        onProgress(DirectBleProgress.CONNECTING)
-        transport.connect(currentTarget ?: error("Missing BLE target"))
+        transport.connect(currentTarget ?: error("Missing BLE target"), onProgress)
+        onProgress(DirectBleProgress.AUTHENTICATING)
         var derivedKeys: MiWearSessionKeys? = null
         var phoneNonce: ByteArray? = null
         var watchNonce: MiWearWatchNonce? = null
@@ -197,15 +221,14 @@ internal class MiWearV2Connection(
             transport.write(MiWearFrameCodec.sessionConfig())
             nextFrame(timeoutMillis = SESSION_TIMEOUT_MS) {
                 it.type == MiWearFrameCodec.TYPE_SESSION_CONFIG
-            } ?: error("Band did not start a BLE session")
+            } ?: throw DirectBleTimeoutException()
 
-            onProgress(DirectBleProgress.AUTHENTICATING)
             val phoneNonceBytes = CryptographyRandom.Default.nextBytes(AUTH_NONCE_BYTES)
             phoneNonce = phoneNonceBytes
             sendPlainCommand(MiWearProto.phoneNonceCommand(phoneNonceBytes))
             val receivedWatchNonce = nextCommand(timeoutMillis = AUTH_TIMEOUT_MS) { command ->
                 command.type == AUTH_COMMAND_TYPE && command.subtype == AUTH_NONCE_SUBTYPE
-            }?.watchNonce ?: error("Band did not provide an authentication response")
+            }?.watchNonce ?: throw DirectBleTimeoutException()
             watchNonce = receivedWatchNonce
 
             val keys = MiWearCrypto.deriveSessionKeys(authKey, phoneNonceBytes, receivedWatchNonce.nonce)
@@ -219,7 +242,7 @@ internal class MiWearV2Connection(
             )
             if (!validProof) {
                 keys.clear()
-                error("Band authentication failed")
+                throw DirectBleAuthenticationException()
             }
 
             val encryptedNonceProof = MiWearCrypto.hmacSha256(
@@ -243,9 +266,13 @@ internal class MiWearV2Connection(
             val confirmed = nextCommand(timeoutMillis = AUTH_TIMEOUT_MS) { command ->
                 command.type == AUTH_COMMAND_TYPE && command.subtype == AUTH_STEP3_SUBTYPE
             }
-            if (confirmed == null || confirmed.status?.let { it != 0 } == true) {
+            if (confirmed == null) {
                 keys.clear()
-                error("Band did not confirm authentication")
+                throw DirectBleTimeoutException()
+            }
+            if (confirmed.status?.let { it != 0 } == true) {
+                keys.clear()
+                throw DirectBleAuthenticationException()
             }
             return keys
         } catch (error: Throwable) {
@@ -279,7 +306,7 @@ internal class MiWearV2Connection(
         sendEncryptedCommand(keys, MiWearProto.batteryRequest())
         return nextCommand(timeoutMillis = BATTERY_TIMEOUT_MS) { command ->
             command.type == SYSTEM_COMMAND_TYPE && command.subtype == BATTERY_SUBTYPE
-        }?.batteryPercent ?: error("Band battery level is unavailable")
+        }?.batteryPercent ?: throw DirectBleTimeoutException()
     }
 
     private suspend fun sendPlainCommand(command: ByteArray) {
