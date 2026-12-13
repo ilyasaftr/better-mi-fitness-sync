@@ -106,29 +106,6 @@ class MiWearLiveStatsTest {
     }
 
     @Test
-    fun liveHealthSamplesArePlausibleAndDeduplicatedIntoMinuteBuckets() {
-        val start = 1_800_000_000_000L
-        val samples = listOf(
-            liveSample(start, bpm = 82),
-            liveSample(start + 1_000, bpm = 83),
-            liveSample(start + 20_000, bpm = 84),
-            liveSample(start + 59_000, bpm = 85),
-            liveSample(start + 60_000, bpm = 86),
-            liveSample(start + 120_000, bpm = 255),
-            liveSample(start + 180_000, bpm = 87),
-        )
-
-        assertEquals(
-            listOf(
-                1_800_000_000L to 85,
-                1_800_000_060L to 86,
-                1_800_000_180L to 87,
-            ),
-            DirectLiveHeartRatePolicy.healthSamples(samples).map { it.timestamp to it.bpm },
-        )
-    }
-
-    @Test
     fun liveSessionDurationIsBoundedAndLowBatteryRequiresConfirmation() {
         assertEquals(1_000L, DirectLiveStreamPolicy.boundedDuration(0))
         assertEquals(120_000L, DirectLiveStreamPolicy.boundedDuration(Long.MAX_VALUE))

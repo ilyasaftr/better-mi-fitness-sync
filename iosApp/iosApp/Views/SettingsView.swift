@@ -194,6 +194,57 @@ struct SettingsView: View {
                     }
                 }
 
+                if let history = store.state.directActivityHistory {
+                    Text(L10n.settingsDirectHistoryTitle)
+                        .font(.subheadline.weight(.semibold))
+                    Text(
+                        L10n.settingsDirectHistoryCounts(
+                            Int(history.recordCount),
+                            Int(history.pendingHealthWriteCount)
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryLabel)
+                    Text(
+                        L10n.settingsDirectHistoryStepsToday(
+                            history.todaySteps.map { String($0.int32Value) } ?? L10n.settingsDirectUnavailable
+                        )
+                    )
+                    .font(.caption)
+                    Text(
+                        L10n.settingsDirectHistoryLatestHr(
+                            history.latestHeartRateBpm.map { "\($0.int32Value) bpm" } ?? L10n.settingsDirectUnavailable
+                        )
+                    )
+                    .font(.caption)
+                    Text(
+                        L10n.settingsDirectHistoryLatestSpo2(
+                            history.latestSpo2Percent.map { "\($0.int32Value)%" } ?? L10n.settingsDirectUnavailable
+                        )
+                    )
+                    .font(.caption)
+                    Text(
+                        L10n.settingsDirectHistoryLatestSleep(
+                            history.latestSleepMinutes.map { "\($0.int32Value) min" } ?? L10n.settingsDirectUnavailable
+                        )
+                    )
+                    .font(.caption)
+                    ForEach(Array(history.recentSteps), id: \.date) { day in
+                        Text(L10n.settingsDirectHistoryDaySteps(day.date, Int(day.steps)))
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                    if let fallback = store.state.directHealthFallback, !fallback.isEmpty {
+                        Text(L10n.settingsDirectHistoryHealthFallback(fallback))
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    } else if history.recordCount == 0 {
+                        Text(L10n.settingsDirectHistoryNoData)
+                            .font(.caption)
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                }
+
                 Text(store.state.directStatusText)
                     .font(.caption)
                     .foregroundStyle(Brand.secondaryLabel)
@@ -309,19 +360,6 @@ struct SettingsView: View {
                                 .font(.caption)
                         }
                     }
-                    Toggle(L10n.settingsDirectLiveHealthWrite, isOn: Binding(
-                        get: { store.state.directLiveHeartRateToHealth },
-                        set: { store.setDirectLiveHeartRateToHealth($0) }
-                    ))
-                    .disabled(store.state.directBusy)
-                    Text(L10n.settingsDirectLiveHealthWriteDetail)
-                        .font(.caption2)
-                        .foregroundStyle(Brand.secondaryLabel)
-                    if let status = store.state.directLiveHealthWriteStatus {
-                        Text(status)
-                            .font(.caption)
-                            .foregroundStyle(Brand.secondaryLabel)
-                    }
                 }
                 Text(L10n.settingsDirectExperimental)
                     .font(.caption)
@@ -335,6 +373,9 @@ struct SettingsView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                }
+                if (store.state.directActivityHistory?.recordCount ?? 0) > 0 ||
+                    store.state.directHealthSyncStatus != nil {
                     Text(L10n.settingsDirectHealthSyncManualOnly)
                         .font(.caption)
                         .foregroundStyle(Brand.secondaryLabel)

@@ -49,6 +49,8 @@ import platform.HealthKit.HKQuantityTypeIdentifierVO2Max
 import platform.HealthKit.HKQueryOptionNone
 import platform.HealthKit.HKMetadataKeySyncIdentifier
 import platform.HealthKit.HKMetadataKeySyncVersion
+import platform.HealthKit.HKStatisticsOptionCumulativeSum
+import platform.HealthKit.HKStatisticsQuery
 import platform.HealthKit.HKUnit
 import platform.HealthKit.predicateForSamplesWithStartDate
 import platform.HealthKit.HKCategorySample
@@ -570,6 +572,59 @@ actual class HealthWriter : HealthStore {
         ).firstOrNull()
     }
 
+    actual override suspend fun readLatestDirectSnapshot(): DirectHealthLatestSnapshot {
+        if (!HKHealthStore.isHealthDataAvailable()) return DirectHealthLatestSnapshot()
+        val now = HealthTimePolicy.nowEpochSeconds()
+        val start = now - DIRECT_SNAPSHOT_LOOKBACK_SECONDS
+        val latestHeartRate = readQuantityValues(
+            HKQuantityTypeIdentifierHeartRate,
+            "count/min",
+            fromTimestampSec = start,
+        ).maxByOrNull { it.timestampSec }?.value?.toInt()
+        val latestSteps = readStepCountTotal(now - SECONDS_PER_DAY, now)
+        val latestSpo2 = readQuantityValues(
+            HKQuantityTypeIdentifierOxygenSaturation,
+            "%",
+            fromTimestampSec = start,
+        ).maxByOrNull { it.timestampSec }?.value?.times(100.0)?.toInt()
+        val latestSleepMinutes = readLatestSleepSegmentMinutes(start, now)
+        return DirectHealthLatestSnapshot(
+            steps = latestSteps,
+            heartRateBpm = latestHeartRate,
+            spo2Percent = latestSpo2,
+            sleepMinutes = latestSleepMinutes,
+        )
+    }
+
+    @OptIn(ExperimentalForeignApi::class)
+    private suspend fun readStepCountTotal(start: Long, end: Long): Long? {
+        val type = HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierStepCount)
+            ?: return null
+        val predicate = HKQuery.predicateForSamplesWithStartDate(
+            NSDate.dateWithTimeIntervalSince1970(start.toDouble()),
+            NSDate.dateWithTimeIntervalSince1970(end.toDouble()),
+            HKQueryOptionNone,
+        )
+        return suspendCoroutine { continuation ->
+            val query = HKStatisticsQuery(
+                quantityType = type,
+                quantitySamplePredicate = predicate,
+                options = HKStatisticsOptionCumulativeSum,
+            ) { _, statistics, error ->
+                if (error != null) {
+                    continuation.resume(null)
+                    return@HKStatisticsQuery
+                }
+                val count = statistics
+                    ?.sumQuantity()
+                    ?.doubleValueForUnit(HKUnit.unitFromString("count"))
+                    ?.toLong()
+                continuation.resume(count)
+            }
+            healthStore.executeQuery(query)
+        }
+    }
+
     actual override fun supportedWeightCompositionFields(): Set<WeightCompositionField> = setOf(
         WeightCompositionField.BODY_FAT_PERCENT,
         WeightCompositionField.LEAN_BODY_MASS,
@@ -581,17 +636,26 @@ actual class HealthWriter : HealthStore {
         identifier: String?,
         unit: String,
         aroundTimestampSec: Long? = null,
+        fromTimestampSec: Long? = null,
     ): List<TimedHealthValue<Double>> {
         if (!HKHealthStore.isHealthDataAvailable()) return emptyList()
         val resolvedIdentifier = identifier ?: return emptyList()
         val type = HKQuantityType.quantityTypeForIdentifier(resolvedIdentifier) ?: return emptyList()
-        val predicate = aroundTimestampSec?.let { timestamp ->
-            val window = WeightCompositionMatcher.WINDOW_SECONDS
-            HKQuery.predicateForSamplesWithStartDate(
-                NSDate.dateWithTimeIntervalSince1970((timestamp - window).toDouble()),
-                NSDate.dateWithTimeIntervalSince1970((timestamp + window).toDouble()),
+        val predicate = when {
+            aroundTimestampSec != null -> {
+                val window = WeightCompositionMatcher.WINDOW_SECONDS
+                HKQuery.predicateForSamplesWithStartDate(
+                    NSDate.dateWithTimeIntervalSince1970((aroundTimestampSec - window).toDouble()),
+                    NSDate.dateWithTimeIntervalSince1970((aroundTimestampSec + window).toDouble()),
+                    HKQueryOptionNone,
+                )
+            }
+            fromTimestampSec != null -> HKQuery.predicateForSamplesWithStartDate(
+                NSDate.dateWithTimeIntervalSince1970(fromTimestampSec.toDouble()),
+                NSDate.distantFuture,
                 HKQueryOptionNone,
             )
+            else -> null
         }
         return suspendCoroutine { continuation ->
             val sort = NSSortDescriptor.sortDescriptorWithKey("startDate", ascending = false)
@@ -626,6 +690,46 @@ actual class HealthWriter : HealthStore {
                     )
                 }
                 continuation.resume(values)
+            }
+            healthStore.executeQuery(query)
+        }
+    }
+
+    @OptIn(ExperimentalForeignApi::class)
+    private suspend fun readLatestSleepSegmentMinutes(start: Long, end: Long): Int? {
+        val type = HKCategoryType.categoryTypeForIdentifier(HKCategoryTypeIdentifierSleepAnalysis)
+            ?: return null
+        val predicate = HKQuery.predicateForSamplesWithStartDate(
+            NSDate.dateWithTimeIntervalSince1970(start.toDouble()),
+            NSDate.dateWithTimeIntervalSince1970(end.toDouble()),
+            HKQueryOptionNone,
+        )
+        return suspendCoroutine { continuation ->
+            val sort = NSSortDescriptor.sortDescriptorWithKey("endDate", ascending = false)
+            val query = HKSampleQuery(
+                sampleType = type,
+                predicate = predicate,
+                limit = 50UL,
+                sortDescriptors = listOf(sort),
+            ) { _, results, error ->
+                if (error != null) {
+                    continuation.resume(null)
+                    return@HKSampleQuery
+                }
+                val latestAsleep = (results as? List<HKCategorySample>)
+                    ?.filter {
+                        it.value == HKCategoryValueSleepAnalysisAsleepDeep ||
+                            it.value == HKCategoryValueSleepAnalysisAsleepREM ||
+                            it.value == HKCategoryValueSleepAnalysisAsleepCore ||
+                            it.value == HKCategoryValueSleepAnalysisAsleepUnspecified
+                    }
+                    ?.maxByOrNull { it.endDate }
+                continuation.resume(
+                    latestAsleep?.let {
+                        ((it.endDate.timeIntervalSinceReferenceDate -
+                            it.startDate.timeIntervalSinceReferenceDate) / 60.0).toInt()
+                    },
+                )
             }
             healthStore.executeQuery(query)
         }
@@ -743,5 +847,7 @@ actual class HealthWriter : HealthStore {
     companion object {
         /** Transport batch size for HealthKit saves (record IDs unchanged). */
         const val IOS_SAVE_CHUNK_SIZE = 500
+        const val DIRECT_SNAPSHOT_LOOKBACK_SECONDS = 7 * 24 * 60 * 60L
+        const val SECONDS_PER_DAY = 24 * 60 * 60L
     }
 }

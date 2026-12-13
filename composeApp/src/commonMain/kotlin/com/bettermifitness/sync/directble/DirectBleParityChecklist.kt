@@ -19,7 +19,21 @@ internal object DirectBleParityChecklist {
             "workout detail/GPS file parsing and Health routes are not implemented; " +
             "Freeband retains those raw files",
         "activity files: implemented [CODE] today/past listing, fetch, CRC validation, and parser routing",
-        "acknowledgement: never by default; opt-in only after a complete, successful Health write [CODE]",
+        "local persistence: implemented [CODE]; parsed steps, distance, calories, HR/resting HR, SpO2, stress, " +
+            "sleep, and workout records are committed to account-scoped SQLDelight storage before Health writes; " +
+            "fingerprint uniqueness deduplicates re-fetches and Health-written flags survive app restarts",
+        "Health sync: implemented [CODE] from pending local records; stable HealthKit/Health Connect record IDs " +
+            "deduplicate this app's cloud/direct writes; exact matching against other apps' Health samples is not " +
+            "implemented; Health reads provide disconnected-band latest-value fallback and are optional for writes",
+        "history: implemented [CODE]; local database displays today steps, latest stored HR/SpO2/sleep, pending " +
+            "Health-write count, and seven days of step totals; Health values appear as fallback only when available",
+        "pairing/offline: Mi Cloud is used to discover the paired device and retrieve/store its authentication key; " +
+            "cached account-bound keys and profiles allow direct BLE sync without a network connection afterward; " +
+            "one-time Mi Cloud history import is not implemented",
+        "acknowledgement: never by default; the opt-in Direct-primary policy acknowledges only after parsed files " +
+            "and records are persisted and every linked record has a complete successful Health write; the local " +
+            "database re-checks file cleanliness, unsupported content, settle age, written rows, and prior ACK state; " +
+            "preview/parse-only runs never acknowledge [CODE]",
         "live-HR/steps/activity: implemented [CODE] on Android SettingsScreen.DirectLiveStatsSection and " +
             "iOS SettingsView; authenticated 8/45 start, 8/46 stop, 8/47 field 39 " +
             "(steps 1, calories 2, HR 4, standing-hours 6); " +
@@ -36,8 +50,8 @@ internal object DirectBleParityChecklist {
         "standard GATT HR sharing (180D/2A37): not implemented; it requires the band's sharing setting; " +
             "My Band BLE/Services/MiBandUUID.swift:39-43 and BLE/RealtimeHeartRateService.swift:7-12,95-106; " +
             "authenticated BLE V2 protobuf 8/47 is the supported active stream",
-        "live Health HR: optional, default preview-only; one plausible HR sample/minute uses shared stable " +
-            "Health IDs; no live steps/calories/workout write [CODE]",
+        "live Health HR: out of scope for live sessions; the temporary live stream is display-only and never " +
+            "writes per-second HR or activity samples to Health [CODE]",
         "phone-started workout control/raw sensor/GPS routes: out of scope; requires workout-control, location, " +
             "and high-rate sensor protocols with significant battery and side effects",
         "notifications: out of scope; Mi Fitness uses type 7/id 0 add and id 1 remove, 7/14 action results, " +

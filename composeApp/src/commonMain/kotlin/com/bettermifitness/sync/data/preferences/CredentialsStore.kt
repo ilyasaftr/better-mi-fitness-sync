@@ -85,6 +85,9 @@ class CredentialsStore(
         dataStore.edit { it[LOGOUT_PENDING_KEY] = true }
     }
 
+    suspend fun hasPendingLogout(): Boolean =
+        dataStore.data.first()[LOGOUT_PENDING_KEY] == true
+
     /**
      * Atomic compare-and-save for session refresh: the check and the write
      * happen in one DataStore edit, so a logout or account switch that

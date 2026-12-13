@@ -71,8 +71,6 @@ class SyncPreferences(
     val directAutoSyncSettings: StateFlow<DirectAutoSyncSettings> = dataStore.data.map { prefs ->
         DirectAutoSyncSettings(
             enabled = prefs[DIRECT_AUTO_SYNC_KEY]?.toBooleanStrictOrNull() ?: false,
-            writeLiveHeartRateToHealth =
-                prefs[DIRECT_LIVE_HEART_RATE_HEALTH_WRITE_KEY]?.toBooleanStrictOrNull() ?: false,
             acknowledgementPolicy = DirectActivityAckPolicy.fromStorageKey(
                 prefs[DIRECT_ACK_POLICY_KEY],
             ),
@@ -172,10 +170,6 @@ class SyncPreferences(
 
     suspend fun setDirectAutoSync(enabled: Boolean) {
         dataStore.edit { it[DIRECT_AUTO_SYNC_KEY] = enabled.toString() }
-    }
-
-    suspend fun setDirectLiveHeartRateHealthWrite(enabled: Boolean) {
-        dataStore.edit { it[DIRECT_LIVE_HEART_RATE_HEALTH_WRITE_KEY] = enabled.toString() }
     }
 
     suspend fun setDirectAcknowledgementPolicy(policy: DirectActivityAckPolicy) {
@@ -339,7 +333,6 @@ class SyncPreferences(
         remove(LAST_BACKGROUND_SYNC_STATUS_KEY)
         remove(LAST_BACKGROUND_SYNC_MESSAGE_KEY)
         remove(DIRECT_AUTO_SYNC_KEY)
-        remove(DIRECT_LIVE_HEART_RATE_HEALTH_WRITE_KEY)
         remove(DIRECT_ACK_POLICY_KEY)
         remove(DIRECT_DEVICE_ID_KEY)
         remove(DIRECT_LAST_SYNC_TIME_KEY)
@@ -388,8 +381,6 @@ class SyncPreferences(
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
         private val DYNAMIC_COLOR_KEY = stringPreferencesKey("dynamic_color")
         private val DIRECT_AUTO_SYNC_KEY = stringPreferencesKey("direct_auto_sync")
-        private val DIRECT_LIVE_HEART_RATE_HEALTH_WRITE_KEY =
-            stringPreferencesKey("direct_live_hr_health_write")
         private val DIRECT_ACK_POLICY_KEY = stringPreferencesKey("direct_ack_policy")
         private val DIRECT_DEVICE_ID_KEY = stringPreferencesKey("direct_device_id")
         private val DIRECT_LAST_SYNC_TIME_KEY = stringPreferencesKey("direct_last_sync_time")
@@ -423,7 +414,6 @@ enum class DirectActivityAckPolicy(val storageKey: String) {
 
 data class DirectAutoSyncSettings(
     val enabled: Boolean = false,
-    val writeLiveHeartRateToHealth: Boolean = false,
     val acknowledgementPolicy: DirectActivityAckPolicy = DirectActivityAckPolicy.NEVER,
     val selectedDeviceId: String? = null,
     val lastSyncTime: String? = null,

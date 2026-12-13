@@ -92,5 +92,9 @@ object IosHealthKitShareTypes {
         HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyFatPercentage),
         HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierLeanBodyMass),
         HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierBodyMassIndex),
+        HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierHeartRate),
+        HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierStepCount),
+        HKQuantityType.quantityTypeForIdentifier(HKQuantityTypeIdentifierOxygenSaturation),
+        HKCategoryType.categoryTypeForIdentifier(HKCategoryTypeIdentifierSleepAnalysis),
     )
 }

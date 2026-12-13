@@ -1,9 +1,11 @@
 package com.bettermifitness.sync.directble
 
 import com.bettermifitness.sync.i18n.L10n
+import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+@Serializable
 internal enum class MiWearActivityFileKind(val label: String) {
     DAILY_DETAILS("daily-details"),
     DAILY_SUMMARY("daily-summary"),
@@ -16,6 +18,7 @@ internal enum class MiWearActivityFileKind(val label: String) {
     UNKNOWN("unknown"),
 }
 
+@Serializable
 internal data class MiWearActivityFileId(
     val timestampSeconds: Long,
     val timezoneQuarterHours: Int,
@@ -173,11 +176,13 @@ internal class MiWearActivityChunkAssembler(
     }
 }
 
+@Serializable
 internal data class MiWearTimedValue<T>(
     val timestampSeconds: Long,
     val value: T,
 )
 
+@Serializable
 internal data class MiWearSleepSummary(
     val startSeconds: Long,
     val endSeconds: Long,
@@ -190,12 +195,14 @@ internal data class MiWearSleepSummary(
     val stages: List<MiWearSleepStage> = emptyList(),
 )
 
+@Serializable
 internal data class MiWearSleepStage(
     val startSeconds: Long,
     val endSeconds: Long,
     val stage: Int,
 )
 
+@Serializable
 internal data class MiWearDailySummary(
     val steps: Int? = null,
     val activeCaloriesKcal: Int? = null,
@@ -216,6 +223,7 @@ internal data class MiWearDailySummary(
     val averageSpo2: Int? = null,
 )
 
+@Serializable
 internal data class MiWearWorkoutSummary(
     val startSeconds: Long,
     val endSeconds: Long,
@@ -247,6 +255,7 @@ internal data class MiWearWorkoutSummary(
     val zoneWarmUpSeconds: Int? = null,
 )
 
+@Serializable
 internal data class MiWearActivityFileRecords(
     val fileId: MiWearActivityFileId,
     val recordCount: Int,
@@ -264,6 +273,7 @@ internal data class MiWearActivityFileRecords(
     val warningCode: String? = null,
 )
 
+@Serializable
 internal data class MiWearMinuteSample(
     val timestampSeconds: Long,
     val steps: Int?,

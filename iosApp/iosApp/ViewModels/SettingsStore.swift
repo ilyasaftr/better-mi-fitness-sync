@@ -39,6 +39,8 @@ final class SettingsStore: ObservableObject {
         var directConnectedDeviceId: String?
         var directBatteryLevel: Int32?
         var directActivitySummary: String?
+        var directActivityHistory: DirectActivityHistory?
+        var directHealthFallback: String?
         var directHealthSyncStatus: String?
         var directHealthSyncSummary: String?
         var directDebugLog: [String] = []
@@ -52,7 +54,6 @@ final class SettingsStore: ObservableObject {
         var directAutoSyncRunning: Bool = false
         var directAutoSyncProgress: String?
         var directAutoSyncNextState: String = ""
-        var directLiveHeartRateToHealth: Bool = false
         var directLiveActive: Bool = false
         var directLiveStatus: String?
         var directLiveHeartRateBpm: Int32?
@@ -66,7 +67,6 @@ final class SettingsStore: ObservableObject {
         var directLiveWorkoutStatsReceived: Bool = false
         var directLiveSampleCount: Int32 = 0
         var directLiveLowBatteryWarning: Bool = false
-        var directLiveHealthWriteStatus: String?
     }
 
     let metricKeys: [String]
@@ -127,6 +127,8 @@ final class SettingsStore: ObservableObject {
         snap.directConnectedDeviceId = s.directConnectedDeviceId
         snap.directBatteryLevel = s.directBatteryLevel?.int32Value
         snap.directActivitySummary = s.directActivitySummary
+        snap.directActivityHistory = s.directActivityHistory
+        snap.directHealthFallback = s.directHealthFallback
         snap.directHealthSyncStatus = s.directHealthSyncStatus
         snap.directHealthSyncSummary = s.directHealthSyncSummary
         snap.directDebugLog = s.directDebugLog as? [String] ?? []
@@ -140,7 +142,6 @@ final class SettingsStore: ObservableObject {
         snap.directAutoSyncRunning = s.directAutoSyncRunning
         snap.directAutoSyncProgress = s.directAutoSyncProgress
         snap.directAutoSyncNextState = s.directAutoSyncNextState
-        snap.directLiveHeartRateToHealth = s.directLiveHeartRateToHealth
         snap.directLiveActive = s.directLiveActive
         snap.directLiveStatus = s.directLiveStatus
         snap.directLiveHeartRateBpm = s.directLiveHeartRateBpm?.int32Value
@@ -154,7 +155,6 @@ final class SettingsStore: ObservableObject {
         snap.directLiveWorkoutStatsReceived = s.directLiveWorkoutStatsReceived
         snap.directLiveSampleCount = s.directLiveSampleCount
         snap.directLiveLowBatteryWarning = s.directLiveLowBatteryWarning
-        snap.directLiveHealthWriteStatus = s.directLiveHealthWriteStatus
         state = snap
     }
 

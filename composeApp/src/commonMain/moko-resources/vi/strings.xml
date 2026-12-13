@@ -215,7 +215,7 @@
     <string name="background_unknown_status">Không rõ</string>
     <!-- English fallback for direct BLE strings without a translation. -->
     <string name="settings_direct_connection">Direct connection (experimental)</string>
-    <string name="settings_direct_detail">Connect to a wearable over Bluetooth and preview its battery and activity data. Cloud sync is unchanged.</string>
+    <string name="settings_direct_detail">Pair once through your Mi Account to store the device profile and BLE key. Direct sync then reads the band, stores parsed records locally, and writes Health from that local database. Mi Cloud remains unchanged.</string>
     <string name="settings_direct_refresh">Refresh paired devices</string>
     <string name="settings_direct_connect">Connect</string>
     <string name="settings_direct_searching">Searching for your wearable…</string>
@@ -238,6 +238,17 @@
     <string name="settings_direct_privacy">The BLE auth key is stored in encrypted device storage and cleared when you log out.</string>
     <string name="settings_direct_fetch_activity">Fetch activity data</string>
     <string name="settings_direct_activity_summary">Activity summary (experimental)</string>
+    <string name="settings_direct_history_title">Stored direct history</string>
+    <string name="settings_direct_history_counts">Local records: %1$d · awaiting Health: %2$d</string>
+    <string name="settings_direct_history_steps_today">Stored steps today: %1$s</string>
+    <string name="settings_direct_history_latest_hr">Latest stored heart rate: %1$s</string>
+    <string name="settings_direct_history_latest_spo2">Latest stored SpO2: %1$s</string>
+    <string name="settings_direct_history_latest_sleep">Latest stored sleep: %1$s</string>
+    <string name="settings_direct_history_day_steps">%1$s · %2$d steps</string>
+    <string name="settings_direct_history_health_fallback">Health fallback (band disconnected): %1$s</string>
+    <string name="settings_direct_history_no_data">No local band records yet. Fetch activity data to build history.</string>
+    <string name="settings_direct_no_pending_health">No local Health records are pending</string>
+    <string name="settings_direct_auto_sync_pairing_required">Refresh paired devices and connect once to save the device profile and BLE key before enabling direct auto-sync.</string>
     <string name="settings_direct_activity_files">Activity files: listed=%1$d, selected=%2$d, downloaded=%3$d</string>
     <string name="settings_direct_activity_file_types">File types: %1$s</string>
     <string name="settings_direct_activity_record_counts">Parsed records: %1$s</string>
@@ -262,12 +273,12 @@
     <string name="settings_direct_no_log">No diagnostic events yet.</string>
     <string name="settings_direct_show_log">Show</string>
     <string name="settings_direct_hide_log">Hide</string>
-    <string name="settings_direct_experimental">Experimental direct BLE. Data is fetched from the band; Health writes happen only when you tap Sync. Mi Cloud sync is unchanged.</string>
+    <string name="settings_direct_experimental">Experimental direct BLE. Parsed records are stored locally first; Health writes use the local database. Mi Cloud sync is unchanged.</string>
     <string name="settings_direct_sync_to_health">Sync direct data to Health</string>
     <string name="settings_direct_health_syncing">Writing direct activity data to Health</string>
     <string name="settings_direct_health_sync_complete">Direct Health sync complete</string>
     <string name="settings_direct_health_sync_failed">Direct Health sync finished with errors</string>
-    <string name="settings_direct_health_sync_manual_only">Health writes happen only after you tap Sync to Health. Background writes require Direct auto-sync and remain subject to operating-system limits.</string>
+    <string name="settings_direct_health_sync_manual_only">Health writes read pending records from local storage. Tap Sync to Health or enable Direct auto-sync; background timing remains subject to operating-system limits.</string>
     <string name="settings_direct_latest_resting_heart_rate">Resting heart rate: %1$s</string>
     <string name="settings_direct_daily_active_calories">Daily active calories: %1$s</string>
     <string name="settings_direct_activity_totals">Recent files: %1$d m distance, %2$d kcal active energy, %3$d workouts</string>
@@ -279,8 +290,8 @@
     <string name="settings_direct_auto_sync_next_state">Next state: %1$s</string>
     <string name="settings_direct_ack_policy">Activity-file acknowledgement</string>
     <string name="settings_direct_ack_never">Never acknowledge (cloud-primary, default)</string>
-    <string name="settings_direct_ack_after_write">Acknowledge after successful Health write (direct-primary)</string>
-    <string name="settings_direct_ack_warning">Acknowledging can permanently remove files from the band, so Mi Fitness may not receive them. Only use direct-primary mode if you accept that risk. Files younger than 36 hours, incomplete files, unsupported data, and failed writes are never acknowledged.</string>
+    <string name="settings_direct_ack_after_write">Direct primary: acknowledge band files after Health write</string>
+    <string name="settings_direct_ack_warning">Acknowledging may permanently remove files from the band, so Mi Fitness may not receive them. Enable only if direct sync is primary. Files are acknowledged only after local persistence and a complete Health write; unsettled, incomplete, unsupported, or failed records are withheld.</string>
     <string name="settings_direct_auto_sync_select_device">Connect to a paired wearable first to select it for direct auto-sync.</string>
     <string name="settings_direct_auto_sync_needs_bluetooth">Bluetooth permission or Bluetooth state is unavailable. Grant access and turn Bluetooth on.</string>
     <string name="settings_direct_auto_sync_android_armed">Armed: waiting for a low-power BLE scan match; WorkManager will sync when Android allows.</string>
@@ -290,7 +301,7 @@
     <string name="settings_direct_auto_sync_last_result">Last result: %1$s</string>
     <!-- English fallback for live direct-BLE strings. -->
     <string name="settings_direct_live_title">Live stats</string>
-    <string name="settings_direct_live_detail">Authenticated live session, limited to 2 minutes. Shows current heart rate and daily totals; active-band workout stats appear when available. Streaming uses extra battery.</string>
+    <string name="settings_direct_live_detail">Authenticated live session, limited to 2 minutes. Shows heart rate and activity in preview only; live samples are never written to Health. Streaming uses extra battery.</string>
     <string name="settings_direct_live_start">Start live stream</string>
     <string name="settings_direct_live_stop">Stop live stream</string>
     <string name="settings_direct_live_starting">Starting live stream…</string>

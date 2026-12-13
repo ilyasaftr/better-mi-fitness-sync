@@ -31,11 +31,14 @@ internal fun directBleDebugLogFileContents(
     appendLine("auto-sync=$directAutoSyncEnabled")
     appendLine("app-file-ack-policy=${acknowledgementPolicy.storageKey}")
     appendLine("last-sync-status=${lastSyncStatus ?: "never"}")
-    appendLine("health dedupe=existing record-id/timestamp normalization; Mi Cloud sync path unchanged")
     appendLine(
-        "live HR Health write=off by default; when enabled, at most one sample per minute at minute-start, " +
-            "shared stable IDs with cloud HR; same-window values replace rather than merge",
+        "direct storage=account-scoped SQLDelight; fingerprint dedupe; Health-written state and file ACK state persisted",
     )
+    appendLine(
+        "health dedupe=existing record-id/timestamp normalization for same-app writes; " +
+            "exact third-party sample matching is not implemented; Mi Cloud sync path unchanged",
+    )
+    appendLine("live HR Health write=disabled; authenticated live values are preview-only")
     appendLine(
         "live BLE=foreground-only, authenticated V2, maximum 120 seconds; battery confirmation at or below 15%",
     )

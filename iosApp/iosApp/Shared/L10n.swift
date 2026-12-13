@@ -158,6 +158,30 @@ enum L10n {
     static var settingsDirectHealthSyncComplete: String { s(strings.settings_direct_health_sync_complete) }
     static var settingsDirectHealthSyncFailed: String { s(strings.settings_direct_health_sync_failed) }
     static var settingsDirectHealthSyncManualOnly: String { s(strings.settings_direct_health_sync_manual_only) }
+    static var settingsDirectUnavailable: String { s(strings.settings_direct_unavailable) }
+    static var settingsDirectHistoryTitle: String { s(strings.settings_direct_history_title) }
+    static func settingsDirectHistoryCounts(_ records: Int, _ pending: Int) -> String {
+        f(strings.settings_direct_history_counts, [records, pending])
+    }
+    static func settingsDirectHistoryStepsToday(_ value: String) -> String {
+        f(strings.settings_direct_history_steps_today, [value])
+    }
+    static func settingsDirectHistoryLatestHr(_ value: String) -> String {
+        f(strings.settings_direct_history_latest_hr, [value])
+    }
+    static func settingsDirectHistoryLatestSpo2(_ value: String) -> String {
+        f(strings.settings_direct_history_latest_spo2, [value])
+    }
+    static func settingsDirectHistoryLatestSleep(_ value: String) -> String {
+        f(strings.settings_direct_history_latest_sleep, [value])
+    }
+    static func settingsDirectHistoryDaySteps(_ date: String, _ steps: Int) -> String {
+        f(strings.settings_direct_history_day_steps, [date, steps])
+    }
+    static func settingsDirectHistoryHealthFallback(_ value: String) -> String {
+        f(strings.settings_direct_history_health_fallback, [value])
+    }
+    static var settingsDirectHistoryNoData: String { s(strings.settings_direct_history_no_data) }
     static var settingsDirectAutoSync: String { s(strings.settings_direct_auto_sync) }
     static var settingsDirectAutoSyncDetail: String { s(strings.settings_direct_auto_sync_detail) }
     static var settingsDirectAutoSyncIosLimits: String { s(strings.settings_direct_auto_sync_ios_limits) }

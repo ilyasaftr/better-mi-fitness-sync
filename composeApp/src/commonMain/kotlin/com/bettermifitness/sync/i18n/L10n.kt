@@ -231,6 +231,15 @@ object L10n {
     val settingsDirectPrivacy get() = MR.strings.settings_direct_privacy
     val settingsDirectFetchActivity get() = MR.strings.settings_direct_fetch_activity
     val settingsDirectActivitySummary get() = MR.strings.settings_direct_activity_summary
+    val settingsDirectHistoryTitle get() = MR.strings.settings_direct_history_title
+    val settingsDirectHistoryCounts get() = MR.strings.settings_direct_history_counts
+    val settingsDirectHistoryStepsToday get() = MR.strings.settings_direct_history_steps_today
+    val settingsDirectHistoryLatestHr get() = MR.strings.settings_direct_history_latest_hr
+    val settingsDirectHistoryLatestSpo2 get() = MR.strings.settings_direct_history_latest_spo2
+    val settingsDirectHistoryLatestSleep get() = MR.strings.settings_direct_history_latest_sleep
+    val settingsDirectHistoryDaySteps get() = MR.strings.settings_direct_history_day_steps
+    val settingsDirectHistoryHealthFallback get() = MR.strings.settings_direct_history_health_fallback
+    val settingsDirectHistoryNoData get() = MR.strings.settings_direct_history_no_data
     val settingsDirectActivityFiles get() = MR.strings.settings_direct_activity_files
     val settingsDirectActivityFileTypes get() = MR.strings.settings_direct_activity_file_types
     val settingsDirectActivityRecordCounts get() = MR.strings.settings_direct_activity_record_counts
@@ -263,6 +272,7 @@ object L10n {
     val settingsDirectHealthSyncing get() = MR.strings.settings_direct_health_syncing
     val settingsDirectHealthSyncComplete get() = MR.strings.settings_direct_health_sync_complete
     val settingsDirectHealthSyncFailed get() = MR.strings.settings_direct_health_sync_failed
+    val settingsDirectNoPendingHealth get() = MR.strings.settings_direct_no_pending_health
     val settingsDirectHealthSyncManualOnly get() = MR.strings.settings_direct_health_sync_manual_only
     val settingsDirectAutoSync get() = MR.strings.settings_direct_auto_sync
     val settingsDirectAutoSyncDetail get() = MR.strings.settings_direct_auto_sync_detail
@@ -275,6 +285,7 @@ object L10n {
     val settingsDirectAckAfterWrite get() = MR.strings.settings_direct_ack_after_write
     val settingsDirectAckWarning get() = MR.strings.settings_direct_ack_warning
     val settingsDirectAutoSyncSelectDevice get() = MR.strings.settings_direct_auto_sync_select_device
+    val settingsDirectAutoSyncPairingRequired get() = MR.strings.settings_direct_auto_sync_pairing_required
     val settingsDirectAutoSyncNeedsBluetooth get() = MR.strings.settings_direct_auto_sync_needs_bluetooth
     val settingsDirectAutoSyncAndroidArmed get() = MR.strings.settings_direct_auto_sync_android_armed
     val settingsDirectAutoSyncIosArmed get() = MR.strings.settings_direct_auto_sync_ios_armed

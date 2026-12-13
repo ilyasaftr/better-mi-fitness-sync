@@ -242,11 +242,11 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
             },
         )
         DirectConnectionStatus(state)
+        DirectHistorySection(state)
         DirectLiveStatsSection(
             state = state,
             onStart = viewModel::startDirectLiveStats,
             onStop = viewModel::stopDirectLiveStats,
-            onHealthWriteChange = viewModel::setDirectLiveHeartRateToHealth,
             onDismissLowBatteryWarning = viewModel::dismissDirectLiveBatteryWarning,
         )
         DirectActivityHealthSection(state, viewModel::syncDirectActivityToHealth)
@@ -267,7 +267,6 @@ private fun DirectLiveStatsSection(
     state: SettingsUiState,
     onStart: (Boolean) -> Unit,
     onStop: () -> Unit,
-    onHealthWriteChange: (Boolean) -> Unit,
     onDismissLowBatteryWarning: () -> Unit,
 ) {
     if (state.directConnectedDeviceId == null) return
@@ -392,38 +391,6 @@ private fun DirectLiveStatsSection(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
             )
         }
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                L10n.string(L10n.settingsDirectLiveHealthWrite),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                L10n.string(L10n.settingsDirectLiveHealthWriteDetail),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = state.directLiveHeartRateToHealth,
-            onCheckedChange = onHealthWriteChange,
-            enabled = !state.directLiveActive && !state.directBusy,
-        )
-    }
-    state.directLiveHealthWriteStatus?.let { status ->
-        Text(
-            status,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-        )
     }
     if (state.directLiveLowBatteryWarning) {
         AlertDialog(
@@ -681,11 +648,100 @@ private fun DirectConnectionStatus(state: SettingsUiState) {
 }
 
 @Composable
+private fun DirectHistorySection(state: SettingsUiState) {
+    val history = state.directActivityHistory
+    val fallback = state.directHealthFallback
+    HorizontalDivider(
+        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectHistoryTitle),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryCounts,
+            history.recordCount,
+            history.pendingHealthWriteCount,
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryStepsToday,
+            history.todaySteps?.toString() ?: L10n.string(L10n.settingsDirectUnavailable),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryLatestHr,
+            history.latestHeartRateBpm?.let { "$it bpm" }
+                ?: L10n.string(L10n.settingsDirectUnavailable),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryLatestSpo2,
+            history.latestSpo2Percent?.let { "$it%" }
+                ?: L10n.string(L10n.settingsDirectUnavailable),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryLatestSleep,
+            history.latestSleepMinutes?.let { "$it min" }
+                ?: L10n.string(L10n.settingsDirectUnavailable),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    history.recentSteps.forEach { day ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectHistoryDaySteps, day.date, day.steps),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 1.dp),
+        )
+    }
+    if (!fallback.isNullOrBlank()) {
+        Text(
+            L10n.stringFmt(
+                L10n.settingsDirectHistoryHealthFallback,
+                fallback,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    } else if (history.recordCount == 0) {
+        Text(
+            L10n.string(L10n.settingsDirectHistoryNoData),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
 private fun DirectActivityHealthSection(
     state: SettingsUiState,
     onSyncToHealth: () -> Unit,
 ) {
-    val summary = state.directActivitySummary ?: return
+    val summary = state.directActivitySummary
+    if (summary == null && state.directActivityHistory.recordCount == 0 && state.directHealthSyncStatus == null) {
+        return
+    }
     HorizontalDivider(
         Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -701,12 +757,14 @@ private fun DirectActivityHealthSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
     )
-    Text(
-        summary,
-        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-    )
+    summary?.let {
+        Text(
+            it,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+    }
     Text(
         L10n.string(L10n.settingsDirectHealthSyncManualOnly),
         style = MaterialTheme.typography.bodySmall,

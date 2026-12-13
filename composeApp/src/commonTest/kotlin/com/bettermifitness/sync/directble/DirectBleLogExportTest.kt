@@ -21,6 +21,8 @@ class DirectBleLogExportTest {
         assertTrue(content.contains("Freeband-style held session is not enabled"))
         assertTrue(content.contains("Band 10 Direct BLE parity checklist (Freeband + Mi Fitness APK)"))
         assertTrue(content.contains("health dedupe=existing record-id/timestamp normalization"))
+        assertTrue(content.contains("direct storage=account-scoped SQLDelight"))
+        assertTrue(content.contains("live HR Health write=disabled"))
         val expectedSummary = """Parsed activity summary
 Latest steps/minute: 42
 Latest heart rate: 88 bpm
@@ -84,5 +86,11 @@ Latest heart rate: 88 bpm
         assertTrue(lines.any { "`FitnessAutoSyncService`" in it && "900000 ms" in it })
         assertTrue(lines.any { "`AlarmConsoleService`" in it && "17/16" in it })
         assertTrue(lines.any { "`SyncWeatherManagerImp`" in it && "10/12" in it })
+        assertTrue(lines.any { it.startsWith("local persistence:") && "fingerprint uniqueness" in it })
+        assertTrue(lines.any { it.startsWith("Health sync:") && "optional for writes" in it })
+        assertTrue(lines.any { it.startsWith("history:") && "seven days" in it })
+        assertTrue(lines.any { it.startsWith("pairing/offline:") && "not implemented" in it })
+        assertTrue(lines.any { it.startsWith("acknowledgement:") && "never by default" in it })
+        assertTrue(lines.any { it.startsWith("live Health HR:") && "never writes" in it })
     }
 }

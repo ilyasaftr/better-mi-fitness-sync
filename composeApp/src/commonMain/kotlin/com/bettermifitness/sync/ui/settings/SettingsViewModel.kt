@@ -13,38 +13,38 @@ import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
 import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
 import com.bettermifitness.sync.directble.DirectBleActivityProtocolException
 import com.bettermifitness.sync.directble.DirectAutoSyncRunner
-import com.bettermifitness.sync.directble.DirectAutoSyncPolicy
+import com.bettermifitness.sync.directble.DirectActivityHistory
+import com.bettermifitness.sync.directble.DirectActivityStore
+import com.bettermifitness.sync.directble.markSuccessfulMetricWrites
 import com.bettermifitness.sync.directble.DirectBleAuthenticationException
 import com.bettermifitness.sync.directble.DirectBleConnector
-import com.bettermifitness.sync.directble.DirectRecordStore
 import com.bettermifitness.sync.directble.DirectBleDeviceNotFoundException
 import com.bettermifitness.sync.directble.DirectBleException
 import com.bettermifitness.sync.directble.DirectBleLowBatteryException
 import com.bettermifitness.sync.directble.DirectBleProgress
 import com.bettermifitness.sync.directble.DirectBleTarget
 import com.bettermifitness.sync.directble.DirectBleTimeoutException
-import com.bettermifitness.sync.directble.DirectLiveHeartRatePolicy
-import com.bettermifitness.sync.directble.MiWearLiveSample
 import com.bettermifitness.sync.health.HealthAvailability
+import com.bettermifitness.sync.health.DirectHealthFallbackFormatter
+import com.bettermifitness.sync.health.DirectHealthSnapshotReader
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
 import com.bettermifitness.sync.health.HealthSampleWriter
-import com.bettermifitness.sync.directble.MiWearActivityPreview
 import com.bettermifitness.sync.directble.MiWearDirectHealthSyncer
 import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.util.RelativeTime
 import com.mifitness.miclient.api.MiPairedDevice
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
@@ -89,6 +89,8 @@ data class SettingsUiState(
     val directBatteryLevel: Int? = null,
     val directError: String? = null,
     val directActivitySummary: String? = null,
+    val directActivityHistory: DirectActivityHistory = DirectActivityHistory(),
+    val directHealthFallback: String? = null,
     val directDebugLog: List<String> = emptyList(),
     val directHealthSyncStatus: String? = null,
     val directHealthSyncSummary: String? = null,
@@ -102,7 +104,6 @@ data class SettingsUiState(
     val directAutoSyncRunning: Boolean = false,
     val directAutoSyncProgress: String? = null,
     val directAutoSyncNextState: String = "",
-    val directLiveHeartRateToHealth: Boolean = false,
     val directLiveActive: Boolean = false,
     val directLiveStatus: String? = null,
     val directLiveHeartRateBpm: Int? = null,
@@ -116,7 +117,6 @@ data class SettingsUiState(
     val directLiveWorkoutStatsReceived: Boolean = false,
     val directLiveSampleCount: Int = 0,
     val directLiveLowBatteryWarning: Boolean = false,
-    val directLiveHealthWriteStatus: String? = null,
 )
 
 data class DirectDeviceSummary(
@@ -145,7 +145,8 @@ class SettingsViewModel internal constructor(
     private val directAuthKeys: DirectAuthKeyStore,
     private val directBleConnector: DirectBleConnector,
     private val directAutoSyncRunner: DirectAutoSyncRunner,
-    private val directRecords: DirectRecordStore,
+    private val activityStore: DirectActivityStore,
+    private val directHealthSnapshotReader: DirectHealthSnapshotReader,
 ) : ViewModel() {
 
     /** Hot snapshot: single DataStore subscription, shared with all screens. */
@@ -153,7 +154,6 @@ class SettingsViewModel internal constructor(
 
     private val showShortcutsHelp = AutoSyncPlatform.supportsShortcutsHelp()
     private var directTargets: Map<String, DirectBleTarget> = emptyMap()
-    private var directActivityPreview: MiWearActivityPreview? = null
     private var directConnectJob: Job? = null
     private var directLiveJob: Job? = null
     private var directLiveStopRequested = false
@@ -245,6 +245,8 @@ class SettingsViewModel internal constructor(
             directBatteryLevel = local.directBatteryLevel,
             directError = local.directError,
             directActivitySummary = local.directActivitySummary,
+            directActivityHistory = local.directActivityHistory,
+            directHealthFallback = local.directHealthFallback,
             directDebugLog = local.directDebugLog,
             directHealthSyncStatus = local.directHealthSyncStatus,
             directHealthSyncSummary = local.directHealthSyncSummary,
@@ -261,7 +263,6 @@ class SettingsViewModel internal constructor(
             directLiveWorkoutStatsReceived = local.directLiveWorkoutStatsReceived,
             directLiveSampleCount = local.directLiveSampleCount,
             directLiveLowBatteryWarning = local.directLiveLowBatteryWarning,
-            directLiveHealthWriteStatus = local.directLiveHealthWriteStatus,
         )
     }
 
@@ -270,7 +271,9 @@ class SettingsViewModel internal constructor(
         syncPreferences.directAutoSyncSettings,
     ) { state, direct ->
         state.copy(
-            directDebugLog = (direct.diagnosticLog + state.directDebugLog).takeLast(MAX_DIRECT_LOG_ENTRIES),
+            directDebugLog = (direct.diagnosticLog + state.directDebugLog)
+                .distinct()
+                .takeLast(MAX_DIRECT_LOG_ENTRIES),
             directAutoSyncEnabled = direct.enabled,
             directAcknowledgementPolicy = direct.acknowledgementPolicy,
             directAcknowledgementPolicyKey = direct.acknowledgementPolicy.storageKey,
@@ -280,7 +283,6 @@ class SettingsViewModel internal constructor(
             directLastSyncSummary = direct.lastSyncSummary,
             directAutoSyncRunning = direct.running,
             directAutoSyncProgress = direct.progress,
-            directLiveHeartRateToHealth = direct.writeLiveHeartRateToHealth,
             directAutoSyncNextState = DirectAutoSyncPlatform.nextStateLabel(
                 direct.enabled,
                 direct.selectedDeviceId != null,
@@ -307,11 +309,21 @@ class SettingsViewModel internal constructor(
     init {
         refreshHealth()
         refreshDirectDevices()
+        viewModelScope.launch {
+            var lastRecordedDirectSync: String? = null
+            syncPreferences.directAutoSyncSettings.collect { direct ->
+                if (direct.lastSyncTime != lastRecordedDirectSync) {
+                    lastRecordedDirectSync = direct.lastSyncTime
+                    val accountId = tokenStore.miUserId.first() ?: session.activeUserIdOrNull
+                    if (!accountId.isNullOrBlank()) refreshDirectHistory(accountId)
+                }
+            }
+        }
     }
 
     fun refreshDirectDevices() {
         if (localState.value.directDevicesLoading) return
-        directActivityPreview = null
+        directTargets = emptyMap()
         localState.update {
             it.copy(
                 directDevicesLoading = true,
@@ -326,11 +338,23 @@ class SettingsViewModel internal constructor(
         }
         viewModelScope.launch {
             try {
+                val savedAccountId = tokenStore.miUserId.first() ?: session.activeUserIdOrNull
+                if (!savedAccountId.isNullOrBlank()) {
+                    val cachedTargets = activityStore.deviceProfiles(savedAccountId)
+                    if (cachedTargets.isNotEmpty()) {
+                        directTargets = cachedTargets.associateBy { it.deviceId }
+                        localState.update {
+                            it.copy(
+                                directDevices = cachedTargets.map { it.toSummary() },
+                                directDevicesLoading = false,
+                            )
+                        }
+                    }
+                    refreshDirectHistory(savedAccountId)
+                }
                 if (!session.ensureActive()) {
-                    directTargets = emptyMap()
                     localState.update {
                         it.copy(
-                            directDevices = emptyList(),
                             directDevicesLoading = false,
                             directStatusText = L10n.text(L10n.settingsDirectIdle),
                         )
@@ -349,7 +373,8 @@ class SettingsViewModel internal constructor(
                         ?.takeIf { it.length == 2 && it.all { character -> character.isLetter() } }
                         ?.uppercase()
                         ?: "CN"
-                    val targets = devices.associate { device ->
+                    val cachedTargets = directTargets
+                    val targets = cachedTargets + devices.associate { device ->
                         device.deviceId to device.toDirectTarget(region)
                     }
                     devices.forEach { device ->
@@ -363,10 +388,14 @@ class SettingsViewModel internal constructor(
                         }
                     }
                     if (session.activeUserIdOrNull != accountId) return@launch
+                    targets.values.forEach { activityStore.saveDeviceProfile(accountId, it) }
                     directTargets = targets
+                    val summaries = (
+                        devices.map { it.toSummary() } + cachedTargets.values.map { it.toSummary() }
+                    ).distinctBy { it.deviceId }
                     localState.update {
                         it.copy(
-                            directDevices = devices.map { it.toSummary() },
+                            directDevices = summaries,
                             directDevicesLoading = false,
                             directError = null,
                         )
@@ -377,10 +406,8 @@ class SettingsViewModel internal constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                directTargets = emptyMap()
                 localState.update {
                     it.copy(
-                        directDevices = emptyList(),
                         directDevicesLoading = false,
                         directError = L10n.text(L10n.settingsDirectLoadFailed),
                     )
@@ -401,25 +428,10 @@ class SettingsViewModel internal constructor(
         runDirectBleAction(deviceId, fetchActivity = true)
     }
 
-    fun setDirectLiveHeartRateToHealth(enabled: Boolean) {
-        if (localState.value.directLiveActive) return
-        viewModelScope.launch {
-            syncPreferences.setDirectLiveHeartRateHealthWrite(enabled)
-            appendDirectDebugLog("live health write enabled=$enabled")
-        }
-    }
-
     fun startDirectLiveStats(allowLowBattery: Boolean = false) {
         if (localState.value.directBusy || directLiveJob?.isActive == true) return
         val directSettings = syncPreferences.directAutoSyncSettings.value
         val deviceId = localState.value.directConnectedDeviceId ?: directSettings.selectedDeviceId ?: return
-        val target = directTargets[deviceId] ?: run {
-            localState.update { it.copy(directError = L10n.text(L10n.settingsDirectLoadFailed)) }
-            return
-        }
-        val accountId = session.activeUserIdOrNull ?: return
-        val healthWriteRequested = directSettings.writeLiveHeartRateToHealth
-        val liveSamples = mutableListOf<MiWearLiveSample>()
         localState.update {
             it.copy(
                 directBusy = true,
@@ -436,42 +448,25 @@ class SettingsViewModel internal constructor(
                 directLiveWorkoutStatsReceived = false,
                 directLiveSampleCount = 0,
                 directLiveLowBatteryWarning = false,
-                directLiveHealthWriteStatus = if (healthWriteRequested) {
-                    L10n.text(L10n.settingsDirectLiveHealthWritePending)
-                } else {
-                    L10n.text(L10n.settingsDirectLivePreviewOnly)
-                },
                 directError = null,
             )
         }
         directLiveStopRequested = false
         appendDirectDebugLog(
             "live stream requested max-duration-sec=${DIRECT_LIVE_STREAM_MAX_DURATION_MS / 1_000} " +
-                "health-write=$healthWriteRequested",
+                "health-write=disabled-preview-only",
         )
         directLiveJob = viewModelScope.launch {
             var authKey: ByteArray? = null
-            var healthWriteAllowed = false
             var finalStatus: String? = null
             var showLowBatteryWarning = false
             try {
-                if (session.activeUserIdOrNull != accountId) return@launch
-                if (healthWriteRequested) {
-                    var readiness = healthAvailability.readiness()
-                    healthState.value = readiness
-                    if (!readiness.isReady) {
-                        healthPermissions.requestPermissions()
-                        readiness = healthAvailability.readiness()
-                        healthState.value = readiness
-                    }
-                    healthWriteAllowed = readiness.isReady
-                    if (!healthWriteAllowed) {
-                        localState.update {
-                            it.copy(directLiveHealthWriteStatus = readiness.statusDetail)
-                        }
-                        appendDirectDebugLog("live health write skipped code=permissions_incomplete")
-                    }
-                }
+                val accountId = tokenStore.miUserId.first() ?: session.activeUserIdOrNull
+                if (accountId.isNullOrBlank() || !isDirectAccountActive(accountId)) return@launch
+                val target = directTargets[deviceId]
+                    ?: activityStore.deviceProfile(accountId, deviceId)
+                    ?: error("Paired device profile is not cached")
+                directTargets = directTargets + (deviceId to target)
                 val key = directAuthKeys.get(accountId, deviceId)
                     ?: error("Missing saved wearable key")
                 authKey = key
@@ -486,7 +481,6 @@ class SettingsViewModel internal constructor(
                         localState.update { it.copy(directBatteryLevel = level) }
                     },
                     onSample = { sample ->
-                        if (healthWriteAllowed) liveSamples += sample
                         localState.update { current ->
                             current.copy(
                                 directLiveHeartRateBpm = sample.heartRateBpm ?: current.directLiveHeartRateBpm,
@@ -534,18 +528,6 @@ class SettingsViewModel internal constructor(
                 appendDirectDebugLog(safeDirectErrorLine(error))
             } finally {
                 authKey?.fill(0)
-                if (healthWriteAllowed && liveSamples.isNotEmpty() &&
-                    session.activeUserIdOrNull == accountId
-                ) {
-                    withContext(NonCancellable) {
-                        writeDirectLiveHeartRateSamples(liveSamples)
-                    }
-                } else if (healthWriteAllowed) {
-                    localState.update {
-                        it.copy(directLiveHealthWriteStatus = L10n.text(L10n.settingsDirectLiveNoHealthSamples))
-                    }
-                    appendDirectDebugLog("live health write samples=0 code=no_heart_rate_events")
-                }
                 directLiveJob = null
                 directLiveStopRequested = false
                 localState.update {
@@ -576,46 +558,6 @@ class SettingsViewModel internal constructor(
         localState.update { it.copy(directLiveLowBatteryWarning = false) }
     }
 
-    private suspend fun writeDirectLiveHeartRateSamples(samples: List<MiWearLiveSample>) {
-        val filtered = DirectLiveHeartRatePolicy.healthSamples(samples)
-        if (filtered.isEmpty()) {
-            localState.update {
-                it.copy(directLiveHealthWriteStatus = L10n.text(L10n.settingsDirectLiveNoHealthSamples))
-            }
-            appendDirectDebugLog("live health write samples=0 code=no_plausible_samples")
-            return
-        }
-        try {
-            val readiness = healthAvailability.readiness()
-            healthState.value = readiness
-            if (!readiness.isReady) {
-                localState.update { it.copy(directLiveHealthWriteStatus = readiness.statusDetail) }
-                appendDirectDebugLog("live health write skipped code=health_not_ready")
-                return
-            }
-            healthWriter.writeHeartRate(filtered)
-            localState.update {
-                it.copy(
-                    directLiveHealthWriteStatus = L10n.textFmt(
-                        L10n.settingsDirectLiveHealthWritten,
-                        filtered.size,
-                    ),
-                )
-            }
-            appendDirectDebugLog(
-                "live health write completed samples=${filtered.size} " +
-                    "dedupe-minute-window-sec=${DirectLiveHeartRatePolicy.HEALTH_SAMPLE_WINDOW_SECONDS}",
-            )
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            localState.update {
-                it.copy(directLiveHealthWriteStatus = L10n.text(L10n.settingsDirectLiveHealthWriteFailed))
-            }
-            appendDirectDebugLog("live health write failed code=health_writer_failure")
-        }
-    }
-
     private fun formatDirectLiveTimestamp(epochMillis: Long): String =
         Instant.fromEpochMilliseconds(epochMillis)
             .toLocalDateTime(TimeZone.currentSystemDefault())
@@ -623,7 +565,6 @@ class SettingsViewModel internal constructor(
 
     fun syncDirectActivityToHealth() {
         if (localState.value.directBusy) return
-        val preview = directActivityPreview ?: return
         localState.update {
             it.copy(
                 directBusy = true,
@@ -634,30 +575,40 @@ class SettingsViewModel internal constructor(
         }
         appendDirectDebugLog("health sync requested manual=true background-auto-sync=separate-opt-in")
         directConnectJob = viewModelScope.launch {
+            var accountIdForHistory: String? = null
             try {
+                val accountId = tokenStore.miUserId.first() ?: session.activeUserIdOrNull
+                if (accountId.isNullOrBlank()) {
+                    localState.update {
+                        it.copy(directHealthSyncStatus = L10n.text(L10n.settingsDirectIdle))
+                    }
+                    return@launch
+                }
+                accountIdForHistory = accountId
                 val enabledMetrics = uiState.value.enabledMetrics
                 appendDirectDebugLog(
                     "health sync enabled-metrics=${enabledMetrics.sorted().joinToString().ifBlank { "none" }}",
                 )
-                if (enabledMetrics.isEmpty()) {
-                    val result = MiWearDirectHealthSyncer(healthWriter).sync(
-                        preview,
-                        enabledMetrics,
-                    ) { metric, index, total ->
-                        val progress = "${L10n.text(L10n.settingsDirectHealthSyncing)} $metric ($index/$total)"
-                        localState.update {
-                            it.copy(
-                                directStatusText = progress,
-                                directHealthSyncStatus = progress,
-                            )
-                        }
+                val pending = activityStore.pendingHealthData(accountId)
+                val counts = activityStore.counts(accountId)
+                appendDirectDebugLog(
+                    "direct local-store db-records=${counts.first} pending-health=${counts.second}",
+                )
+                if (pending.records.isEmpty()) {
+                    val deviceId = localState.value.directConnectedDeviceId
+                        ?: syncPreferences.directAutoSyncSettings.value.selectedDeviceId
+                    if (deviceId != null &&
+                        syncPreferences.directAutoSyncSettings.value.acknowledgementPolicy ==
+                        DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE
+                    ) {
+                        activityStore.markFilesHealthWritten(accountId, deviceId)
+                        acknowledgeStoredActivityFiles(accountId, deviceId)
                     }
-                    result.summaryLines().forEach(::appendDirectDebugLog)
                     localState.update {
                         it.copy(
-                            directStatusText = L10n.text(L10n.settingsDirectConnected),
-                            directHealthSyncStatus = L10n.text(L10n.settingsDirectHealthSyncComplete),
-                            directHealthSyncSummary = result.summaryText(),
+                            directStatusText = L10n.text(L10n.settingsDirectIdle),
+                            directHealthSyncStatus = L10n.text(L10n.settingsDirectNoPendingHealth),
+                            directHealthSyncSummary = "No locally stored records are awaiting Health writes.",
                         )
                     }
                     return@launch
@@ -683,13 +634,8 @@ class SettingsViewModel internal constructor(
                     return@launch
                 }
 
-                val accountId = session.activeUserIdOrNull
-                if (accountId != null) {
-                    val stored = directRecords.storePreview(accountId, preview)
-                    appendDirectDebugLog(stored.summaryLine())
-                }
                 val result = MiWearDirectHealthSyncer(healthWriter).sync(
-                    preview,
+                    pending.data,
                     enabledMetrics,
                 ) { metric, index, total ->
                     val progress = "${L10n.text(L10n.settingsDirectHealthSyncing)} $metric ($index/$total)"
@@ -701,28 +647,52 @@ class SettingsViewModel internal constructor(
                     }
                 }
                 result.summaryLines().forEach(::appendDirectDebugLog)
-                var localSummaryLine: String? = null
-                if (accountId != null) {
-                    val writtenTypes = result.metrics
-                        .filter { it.failed == 0 && it.skipped == 0 && it.unsupported == 0 }
-                        .map { if (it.metric == "workouts") "workout" else it.metric }
-                        .toSet()
-                    localSummaryLine = directRecords.markWritten(accountId, writtenTypes).summaryLine()
-                    appendDirectDebugLog(localSummaryLine)
+                val marked = activityStore.markSuccessfulMetricWrites(accountId, pending, result)
+                appendDirectDebugLog("direct local-store health-written-records=$marked")
+                val writeComplete = result.metrics.isNotEmpty() &&
+                    result.metrics.any { it.written > 0 } &&
+                    result.metrics.all { metric ->
+                        metric.failed == 0 &&
+                            metric.skipped == 0 &&
+                            metric.unsupported == 0 &&
+                            metric.candidates == metric.written
+                    }
+                val deviceId = localState.value.directConnectedDeviceId
+                    ?: syncPreferences.directAutoSyncSettings.value.selectedDeviceId
+                if (writeComplete && deviceId != null) {
+                    activityStore.markFilesHealthWritten(accountId, deviceId)
+                    if (syncPreferences.directAutoSyncSettings.value.acknowledgementPolicy ==
+                        DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE
+                    ) {
+                        acknowledgeStoredActivityFiles(accountId, deviceId)
+                    } else {
+                        appendDirectDebugLog("direct app-file-ack decision=not-sent policy=never")
+                    }
+                } else if (
+                    syncPreferences.directAutoSyncSettings.value.acknowledgementPolicy ==
+                    DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE
+                ) {
+                    appendDirectDebugLog(
+                        "direct app-file-ack decision=withheld reason=health-write-incomplete",
+                    )
                 }
-                acknowledgeDirectActivityFiles(preview, result)
+                val finalCounts = activityStore.counts(accountId)
+                appendDirectDebugLog(
+                    "direct local-store db-records=${finalCounts.first} " +
+                        "pending-health=${finalCounts.second}",
+                )
                 localState.update {
                     it.copy(
-                        directStatusText = L10n.text(L10n.settingsDirectConnected),
+                        directStatusText = L10n.text(L10n.settingsDirectIdle),
                         directHealthSyncStatus = L10n.text(
-                            if (result.hasFailures) {
+                            if (!writeComplete) {
                                 L10n.settingsDirectHealthSyncFailed
                             } else {
                                 L10n.settingsDirectHealthSyncComplete
                             },
                         ),
-                        directHealthSyncSummary = listOfNotNull(result.summaryText(), localSummaryLine)
-                            .joinToString("\n"),
+                        directHealthSyncSummary = result.summaryText() +
+                            "\nlocal-records=${finalCounts.first} pending-health=${finalCounts.second}",
                     )
                 }
             } catch (error: CancellationException) {
@@ -741,6 +711,7 @@ class SettingsViewModel internal constructor(
                 if (localState.value.directBusy) {
                     localState.update { it.copy(directBusy = false) }
                 }
+                accountIdForHistory?.let { refreshDirectHistory(it) }
             }
         }
     }
@@ -750,16 +721,19 @@ class SettingsViewModel internal constructor(
         viewModelScope.launch {
             if (enabled) {
                 val selected = syncPreferences.directAutoSyncSettings.value.selectedDeviceId
-                if (selected == null) {
+                val accountId = tokenStore.miUserId.first() ?: session.activeUserIdOrNull
+                if (selected == null || accountId.isNullOrBlank()) {
                     localState.update {
                         it.copy(directError = L10n.text(L10n.settingsDirectAutoSyncSelectDevice))
                     }
                     return@launch
                 }
-                val readiness = healthAvailability.readiness()
-                healthState.value = readiness
-                if (!readiness.isReady) {
-                    localState.update { it.copy(directError = readiness.statusDetail) }
+                val hasKey = directAuthKeys.get(accountId, selected)?.also { it.fill(0) } != null
+                val hasProfile = activityStore.deviceProfile(accountId, selected) != null
+                if (!hasKey || !hasProfile) {
+                    localState.update {
+                        it.copy(directError = L10n.text(L10n.settingsDirectAutoSyncPairingRequired))
+                    }
                     return@launch
                 }
             }
@@ -788,12 +762,6 @@ class SettingsViewModel internal constructor(
 
     private fun runDirectBleAction(deviceId: String, fetchActivity: Boolean) {
         if (localState.value.directBusy) return
-        val target = directTargets[deviceId] ?: run {
-            localState.update { it.copy(directError = L10n.text(L10n.settingsDirectLoadFailed)) }
-            return
-        }
-        val accountId = session.activeUserIdOrNull ?: return
-        directActivityPreview = null
         localState.update {
             it.copy(
                 directBusy = true,
@@ -809,11 +777,22 @@ class SettingsViewModel internal constructor(
         }
         appendDirectDebugLog(if (fetchActivity) "activity fetch requested" else "connection requested")
         directConnectJob = viewModelScope.launch {
+            var accountId: String? = null
             var authKey: ByteArray? = null
             try {
+                accountId = tokenStore.miUserId.first() ?: session.activeUserIdOrNull
+                if (accountId.isNullOrBlank()) {
+                    throw IllegalStateException("No saved Mi Account identity")
+                }
+                val owner = accountId
+                var target = directTargets[deviceId]
+                    ?: activityStore.deviceProfile(owner, deviceId)
+                    ?: throw IllegalStateException("Paired device profile is not cached")
+                directTargets = directTargets + (deviceId to target)
+                activityStore.saveDeviceProfile(owner, target)
                 syncPreferences.setSelectedDirectDevice(deviceId)
-                if (session.activeUserIdOrNull != accountId) return@launch
-                val key = directAuthKeys.get(accountId, deviceId)
+                if (!isDirectAccountActive(owner)) return@launch
+                val key = directAuthKeys.get(owner, deviceId)
                     ?: error("Missing saved wearable key")
                 authKey = key
                 val onProgress: (DirectBleProgress) -> Unit = { progress ->
@@ -825,12 +804,18 @@ class SettingsViewModel internal constructor(
                         authKey = key,
                         onProgress = onProgress,
                         onLog = ::appendDirectDebugLog,
-                        keepConnectionAlive =
-                            syncPreferences.directAutoSyncSettings.value.enabled &&
-                                DirectAutoSyncPlatform.shouldKeepConnectionAlive(),
+                        keepConnectionAlive = false,
                     )
-                    if (session.activeUserIdOrNull != accountId) return@launch
-                    directActivityPreview = result.preview
+                    if (!isDirectAccountActive(owner)) return@launch
+                    val persisted = activityStore.persistPreview(owner, deviceId, result.preview)
+                    val counts = activityStore.counts(owner)
+                    appendDirectDebugLog(
+                        "direct local-store files=${persisted.storedFiles} " +
+                            "parsed-records=${persisted.persistedParsedRecords} " +
+                            "inserted=${persisted.insertedRecords} " +
+                            "dedupe-skipped=${persisted.duplicatesSkipped} " +
+                            "db-records=${counts.first} pending-health=${counts.second}",
+                    )
                     val previewText = result.preview.displayLines().joinToString("\n")
                     localState.update {
                         it.copy(
@@ -847,11 +832,9 @@ class SettingsViewModel internal constructor(
                         authKey = key,
                         onProgress = onProgress,
                         onLog = ::appendDirectDebugLog,
-                        keepConnectionAlive =
-                            syncPreferences.directAutoSyncSettings.value.enabled &&
-                                DirectAutoSyncPlatform.shouldKeepConnectionAlive(),
+                        keepConnectionAlive = false,
                     )
-                    if (session.activeUserIdOrNull != accountId) return@launch
+                    if (!isDirectAccountActive(owner)) return@launch
                     localState.update {
                         it.copy(
                             directBusy = false,
@@ -878,67 +861,101 @@ class SettingsViewModel internal constructor(
                 if (localState.value.directBusy) {
                     localState.update { it.copy(directBusy = false) }
                 }
+                accountId?.takeIf(String::isNotBlank)?.let { refreshDirectHistory(it) }
             }
         }
     }
 
-    private suspend fun acknowledgeDirectActivityFiles(
-        preview: MiWearActivityPreview,
-        result: com.bettermifitness.sync.directble.DirectHealthSyncResult,
-    ) {
+    private suspend fun acknowledgeStoredActivityFiles(accountId: String, deviceId: String) {
         val settings = syncPreferences.directAutoSyncSettings.value
         if (settings.acknowledgementPolicy != DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE) {
             return
         }
-        val fileIds = DirectAutoSyncPolicy.acknowledgementFileIds(
-            preview = preview,
-            result = result,
-            nowEpochSeconds = Clock.System.now().epochSeconds,
-        )
-        if (fileIds.isEmpty()) {
+        val files = activityStore.readyFilesToAcknowledge(accountId)
+            .filter { it.deviceId == deviceId }
+        if (files.isEmpty()) {
             appendDirectDebugLog(
-                "activity app-file-ack withheld reason=write-incomplete-or-unsupported-or-file-not-settled",
+                "direct app-file-ack decision=withheld reason=no-fully-written-settled-files",
             )
             return
         }
-        val deviceId = localState.value.directConnectedDeviceId
-        val target = deviceId?.let(directTargets::get)
-        val accountId = session.activeUserIdOrNull
-        val authKey = if (deviceId != null && accountId != null) {
-            directAuthKeys.get(accountId, deviceId)
-        } else {
-            null
-        }
-        if (target == null || authKey == null) {
+        val target = directTargets[deviceId] ?: activityStore.deviceProfile(accountId, deviceId)
+        val authKey = directAuthKeys.get(accountId, deviceId)
+        if (target == null || authKey == null || !isDirectAccountActive(accountId)) {
             authKey?.fill(0)
-            appendDirectDebugLog("activity app-file-ack withheld reason=paired-device-context-unavailable")
+            appendDirectDebugLog(
+                "direct app-file-ack decision=withheld reason=paired-context-or-key-unavailable",
+            )
             return
         }
         try {
             directBleConnector.acknowledgeActivityFiles(
                 target = target,
                 authKey = authKey,
-                fileIds = fileIds,
-                onLog = ::appendDirectDebugLog,
-                keepConnectionAlive =
-                    settings.enabled && DirectAutoSyncPlatform.shouldKeepConnectionAlive(),
+                fileIds = files.map { it.fileId },
+                onLog = {},
+                keepConnectionAlive = false,
             )
+            files.forEach { file ->
+                activityStore.markFileAckDelivered(accountId, deviceId, file.fileId)
+            }
             appendDirectDebugLog(
-                "activity app-file-ack transport-delivered=${fileIds.size};band-deletion-unconfirmed",
+                "direct app-file-ack decision=sent files=${files.size};band-deletion-unconfirmed",
             )
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            appendDirectDebugLog("activity app-file-ack failed code=acknowledgement_transport")
+            appendDirectDebugLog("direct app-file-ack decision=failed code=acknowledgement-transport")
         } finally {
             authKey.fill(0)
         }
     }
 
+    private suspend fun refreshDirectHistory(accountId: String) {
+        val history = runCatching { activityStore.history(accountId) }
+            .getOrElse { error ->
+                appendDirectDebugLog("direct local-store history-read-failed code=database-read")
+                return
+            }
+        val fallback = if (!localState.value.directLiveActive && !localState.value.directBusy) {
+            runCatching {
+                DirectHealthFallbackFormatter.format(directHealthSnapshotReader.readLatestDirectSnapshot())
+            }
+                .getOrElse {
+                    appendDirectDebugLog("direct health-fallback read-failed code=health-read")
+                    null
+                }
+        } else {
+            null
+        }
+        localState.update {
+            it.copy(
+                directActivityHistory = history,
+                directHealthFallback = fallback,
+            )
+        }
+        appendDirectDebugLog(
+            "direct local-store history records=${history.recordCount} " +
+                "pending-health=${history.pendingHealthWriteCount} days=${history.recentSteps.size}",
+        )
+    }
+
+    private suspend fun isDirectAccountActive(accountId: String): Boolean =
+        tokenStore.miUserId.first() == accountId || session.activeUserIdOrNull == accountId
+
+    private fun DirectBleTarget.toSummary() = DirectDeviceSummary(
+        deviceId = deviceId,
+        name = name,
+        model = model,
+    )
+
     private fun appendDirectDebugLog(message: String) {
         val line = "${Clock.System.now()} ${message.take(MAX_DIRECT_LOG_MESSAGE_CHARS)}"
         localState.update { current ->
             current.copy(directDebugLog = (current.directDebugLog + line).takeLast(MAX_DIRECT_LOG_ENTRIES))
+        }
+        viewModelScope.launch {
+            syncPreferences.appendDirectDiagnosticLines(listOf(line))
         }
     }
 
@@ -1073,7 +1090,6 @@ class SettingsViewModel internal constructor(
             directConnectJob = null
             directLiveJob = null
             syncPreferences.setDirectAutoSync(false)
-            directActivityPreview = null
             session.clear()
             directTargets = emptyMap()
             localState.update {
@@ -1086,6 +1102,8 @@ class SettingsViewModel internal constructor(
                     directError = null,
                     directStatusText = L10n.text(L10n.settingsDirectIdle),
                     directActivitySummary = null,
+                    directActivityHistory = DirectActivityHistory(),
+                    directHealthFallback = null,
                     directDebugLog = emptyList(),
                     directHealthSyncStatus = null,
                     directHealthSyncSummary = null,
@@ -1102,7 +1120,6 @@ class SettingsViewModel internal constructor(
                     directLiveWorkoutStatsReceived = false,
                     directLiveSampleCount = 0,
                     directLiveLowBatteryWarning = false,
-                    directLiveHealthWriteStatus = null,
                 )
             }
             var committed = false
@@ -1152,6 +1169,8 @@ class SettingsViewModel internal constructor(
         val directBatteryLevel: Int? = null,
         val directError: String? = null,
         val directActivitySummary: String? = null,
+        val directActivityHistory: DirectActivityHistory = DirectActivityHistory(),
+        val directHealthFallback: String? = null,
         val directDebugLog: List<String> = emptyList(),
         val directHealthSyncStatus: String? = null,
         val directHealthSyncSummary: String? = null,
@@ -1168,7 +1187,6 @@ class SettingsViewModel internal constructor(
         val directLiveWorkoutStatsReceived: Boolean = false,
         val directLiveSampleCount: Int = 0,
         val directLiveLowBatteryWarning: Boolean = false,
-        val directLiveHealthWriteStatus: String? = null,
     )
 
     private fun MiPairedDevice.toSummary() = DirectDeviceSummary(

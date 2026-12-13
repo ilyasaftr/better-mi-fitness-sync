@@ -25,8 +25,10 @@ internal data class MiWearDirectHealthData(
     val vo2Max: List<Vo2MaxSample>,
     val sleep: List<SleepSession>,
     val workouts: List<WorkoutSession>,
-    val stressSampleCount: Int,
-)
+    val stressValues: List<MiWearTimedValue<Int>>,
+) {
+    val stressSampleCount: Int get() = stressValues.size
+}
 
 internal object MiWearDirectHealthMapper {
     private data class MinuteSource(
@@ -160,7 +162,7 @@ internal object MiWearDirectHealthMapper {
             vo2Max = vo2MaxByTime.values.sortedBy { it.timestamp },
             sleep = sleep,
             workouts = workouts,
-            stressSampleCount = stresses.size,
+            stressValues = stresses.map { (timestamp, value) -> MiWearTimedValue(timestamp, value) },
         )
     }
 
@@ -284,8 +286,17 @@ internal class MiWearDirectHealthSyncer(
         preview: MiWearActivityPreview,
         enabledMetrics: Set<String>,
         onProgress: (metric: String, index: Int, total: Int) -> Unit,
+    ): DirectHealthSyncResult = sync(
+        mapped = MiWearDirectHealthMapper.map(preview),
+        enabledMetrics = enabledMetrics,
+        onProgress = onProgress,
+    )
+
+    suspend fun sync(
+        mapped: MiWearDirectHealthData,
+        enabledMetrics: Set<String>,
+        onProgress: (metric: String, index: Int, total: Int) -> Unit,
     ): DirectHealthSyncResult {
-        val mapped = MiWearDirectHealthMapper.map(preview)
         val workouts = HealthDataNormalizer.normalizeWorkouts(mapped.workouts)
         val steps = HealthDataNormalizer.normalizeSteps(
             HealthDataNormalizer.subtractWorkoutSteps(mapped.steps, workouts),
