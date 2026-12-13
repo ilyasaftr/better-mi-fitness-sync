@@ -15,9 +15,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import platform.CoreBluetooth.CBAdvertisementDataLocalNameKey
+import platform.CoreBluetooth.CBAdvertisementDataServiceUUIDsKey
 import platform.CoreBluetooth.CBCentralManager
 import platform.CoreBluetooth.CBCentralManagerDelegateProtocol
+import platform.CoreBluetooth.CBCentralManagerStatePoweredOff
 import platform.CoreBluetooth.CBCentralManagerStatePoweredOn
+import platform.CoreBluetooth.CBCentralManagerStateResetting
+import platform.CoreBluetooth.CBCentralManagerStateUnauthorized
+import platform.CoreBluetooth.CBCentralManagerStateUnsupported
 import platform.CoreBluetooth.CBCharacteristic
 import platform.CoreBluetooth.CBCharacteristicWriteWithResponse
 import platform.CoreBluetooth.CBPeripheral
@@ -27,6 +32,8 @@ import platform.CoreBluetooth.CBUUID
 import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSNumber
+import platform.Foundation.NSUUID
+import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
 import platform.UIKit.UIDevice
 import platform.darwin.dispatch_get_main_queue
@@ -54,7 +61,7 @@ private const val WRITE_TIMEOUT_MS = 5_000L
 private const val BATTERY_READ_TIMEOUT_MS = 3_000L
 private const val BATTERY_DISCOVERY_TIMEOUT_MS = 2_000L
 private const val MIN_WRITE_CHUNK_BYTES = 20
-private const val MAC_SUFFIX_LENGTH = 4
+private const val PERIPHERAL_IDENTIFIER_PREFERENCE_PREFIX = "direct_ble_peripheral."
 
 internal actual fun createPlatformDirectBleTransport(): DirectBleTransport = IosDirectBleTransport()
 
@@ -66,6 +73,12 @@ internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearD
 
 private class IosDirectBleTransport : DirectBleTransport {
     private val delegate = IosCoreBluetoothDelegate()
+
+    override fun diagnostics(): DirectBleDiagnostics = delegate.diagnostics()
+
+    override fun updateDiagnosticStage(progress: DirectBleProgress) {
+        delegate.updateDiagnosticStage(progress)
+    }
 
     override suspend fun connect(
         target: DirectBleTarget,
@@ -97,52 +110,95 @@ private class IosCoreBluetoothDelegate : NSObject(),
     private var writeCharacteristic: CBCharacteristic? = null
     private var notifyCharacteristic: CBCharacteristic? = null
     private var batteryCharacteristic: CBCharacteristic? = null
+    private var diagnosticStage = "idle"
+    private var retrievedConnectedCount = 0
+    private var scanFoundCount = 0
+    private var diagnosticCentralState = "unknown"
+
+    fun diagnostics(): DirectBleDiagnostics = DirectBleDiagnostics(
+        stage = diagnosticStage,
+        retrievedConnectedCount = retrievedConnectedCount,
+        scanFoundCount = scanFoundCount,
+        centralState = diagnosticCentralState,
+    )
+
+    fun updateDiagnosticStage(progress: DirectBleProgress) {
+        diagnosticStage = progress.name.lowercase()
+    }
 
     suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
         this.target = target
+        diagnosticStage = "waiting_for_bluetooth"
+        retrievedConnectedCount = 0
+        scanFoundCount = 0
         connected = CompletableDeferred()
         notificationsReady = CompletableDeferred()
         batteryReady = CompletableDeferred()
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { poweredOn.await() }
+        diagnosticCentralState = centralStateName(central)
         val selected = findPeripheral(target, onProgress)
         peripheral = selected
         selected.delegate = this
+        diagnosticStage = "connecting"
         onProgress(DirectBleProgress.CONNECTING)
         central.connectPeripheral(selected, options = null)
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
+        diagnosticStage = "discovering_services"
         selected.discoverServices(listOf(FE95_SERVICE, BATTERY_SERVICE))
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { notificationsReady.await() }
+        diagnosticStage = "notifications_ready"
     }
 
     private suspend fun findPeripheral(
         target: DirectBleTarget,
         onProgress: (DirectBleProgress) -> Unit,
     ): CBPeripheral {
+        diagnosticStage = "retrieve_connected"
         onProgress(DirectBleProgress.SEARCHING)
         val connectedPeripherals = central.retrieveConnectedPeripheralsWithServices(listOf(FE95_SERVICE))
             .filterIsInstance<CBPeripheral>()
+        retrievedConnectedCount = connectedPeripherals.size
         preferredWearableCandidate(connectedPeripherals) { candidate ->
             nameMatches(candidate.name.orEmpty(), target)
         }?.let { connected ->
+            diagnosticStage = "connected_peripheral_found"
             onProgress(DirectBleProgress.FOUND)
             return connected
         }
 
+        knownPeripheral(target)?.let { known ->
+            diagnosticStage = "known_peripheral_found"
+            onProgress(DirectBleProgress.FOUND)
+            return known
+        }
+
         preferredScanPeripheral = CompletableDeferred()
         firstScanPeripheral = CompletableDeferred()
-        central.scanForPeripheralsWithServices(listOf(FE95_SERVICE), options = null)
+        diagnosticStage = "scan"
+        central.scanForPeripheralsWithServices(null, options = null)
         val selected = try {
             withTimeout(SCAN_TIMEOUT_MS) {
                 withTimeoutOrNull(SCAN_NAME_PREFERENCE_MS) { preferredScanPeripheral.await() }
                     ?: firstScanPeripheral.await()
             }
         } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            diagnosticStage = "scan_not_found"
             throw DirectBleDeviceNotFoundException()
         } finally {
             central.stopScan()
         }
+        diagnosticStage = "scan_candidate_found"
         onProgress(DirectBleProgress.FOUND)
         return selected
+    }
+
+    private fun knownPeripheral(target: DirectBleTarget): CBPeripheral? {
+        val identifier = NSUserDefaults.standardUserDefaults.stringForKey(
+            PERIPHERAL_IDENTIFIER_PREFERENCE_PREFIX + target.deviceId,
+        ) ?: return null
+        return central.retrievePeripheralsWithIdentifiers(listOf(NSUUID(identifier)))
+            .filterIsInstance<CBPeripheral>()
+            .firstOrNull()
     }
 
     suspend fun write(value: ByteArray) {
@@ -188,6 +244,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
     }
 
     override fun centralManagerDidUpdateState(central: CBCentralManager) {
+        diagnosticCentralState = centralStateName(central)
         if (central.state == CBCentralManagerStatePoweredOn) {
             poweredOn.complete(Unit)
         }
@@ -200,13 +257,23 @@ private class IosCoreBluetoothDelegate : NSObject(),
         RSSI: NSNumber,
     ) {
         val expectedTarget = target ?: return
-        firstScanPeripheral.complete(didDiscoverPeripheral)
+        scanFoundCount++
         val advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         val name = advertisedName ?: didDiscoverPeripheral.name.orEmpty()
-        if (nameMatches(name, expectedTarget)) preferredScanPeripheral.complete(didDiscoverPeripheral)
+        val nameMatchesTarget = nameMatches(name, expectedTarget)
+        if (!matchesWearableAdvertisement(name, expectedTarget, advertisesFe95(advertisementData))) return
+        firstScanPeripheral.complete(didDiscoverPeripheral)
+        if (nameMatchesTarget) preferredScanPeripheral.complete(didDiscoverPeripheral)
     }
 
     override fun centralManager(central: CBCentralManager, didConnectPeripheral: CBPeripheral) {
+        diagnosticStage = "connected"
+        target?.let { selectedTarget ->
+            NSUserDefaults.standardUserDefaults.setObject(
+                didConnectPeripheral.identifier.UUIDString,
+                forKey = PERIPHERAL_IDENTIFIER_PREFERENCE_PREFIX + selectedTarget.deviceId,
+            )
+        }
         connected.complete(Unit)
     }
 
@@ -215,6 +282,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
         didFailToConnectPeripheral: CBPeripheral,
         error: NSError?,
     ) {
+        diagnosticStage = "connect_failed"
         connected.completeExceptionally(IllegalStateException("Could not connect to the band"))
     }
 
@@ -230,15 +298,18 @@ private class IosCoreBluetoothDelegate : NSObject(),
 
     override fun peripheral(peripheral: CBPeripheral, didDiscoverServices: NSError?) {
         if (didDiscoverServices != null) {
+            diagnosticStage = "service_discovery_failed"
             notificationsReady.completeExceptionally(IllegalStateException("Band services are unavailable"))
             return
         }
         val services = peripheral.services.orEmpty().filterIsInstance<CBService>()
         val channelService = services.firstOrNull { it.UUID.isEqual(FE95_SERVICE) }
         if (channelService == null) {
+            diagnosticStage = "channel_unavailable"
             notificationsReady.completeExceptionally(IllegalStateException("Band BLE channel is unavailable"))
             return
         }
+        diagnosticStage = "discovering_characteristics"
         peripheral.discoverCharacteristics(
             listOf(V2_NOTIFY_CHARACTERISTIC, V2_WRITE_CHARACTERISTIC),
             forService = channelService,
@@ -254,6 +325,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
         error: NSError?,
     ) {
         if (error != null) {
+            diagnosticStage = "characteristic_discovery_failed"
             notificationsReady.completeExceptionally(IllegalStateException("Band characteristics are unavailable"))
             return
         }
@@ -269,11 +341,13 @@ private class IosCoreBluetoothDelegate : NSObject(),
         val notify = characteristics.firstOrNull { it.UUID.isEqual(V2_NOTIFY_CHARACTERISTIC) }
         val write = characteristics.firstOrNull { it.UUID.isEqual(V2_WRITE_CHARACTERISTIC) }
         if (notify == null || write == null) {
+            diagnosticStage = "channel_unavailable"
             notificationsReady.completeExceptionally(IllegalStateException("Band BLE channel is unavailable"))
             return
         }
         notifyCharacteristic = notify
         writeCharacteristic = write
+        diagnosticStage = "enabling_notifications"
         peripheral.setNotifyValue(true, forCharacteristic = notify)
     }
 
@@ -285,8 +359,10 @@ private class IosCoreBluetoothDelegate : NSObject(),
     ) {
         if (didUpdateNotificationStateForCharacteristic.UUID.isEqual(V2_NOTIFY_CHARACTERISTIC)) {
             if (error == null && didUpdateNotificationStateForCharacteristic.isNotifying) {
+                diagnosticStage = "notifications_ready"
                 notificationsReady.complete(Unit)
             } else {
+                diagnosticStage = "notification_setup_failed"
                 notificationsReady.completeExceptionally(
                     IllegalStateException("Could not enable band notifications"),
                 )
@@ -320,10 +396,21 @@ private class IosCoreBluetoothDelegate : NSObject(),
     }
 
     private fun nameMatches(advertisedName: String, expected: DirectBleTarget): Boolean {
-        val advertised = advertisedName.trim().lowercase()
-        val suffix = expected.bluetoothAddress?.filter(Char::isLetterOrDigit)?.takeLast(MAC_SUFFIX_LENGTH)
-        return matchesWearableName(advertised, expected.name) ||
-            (suffix != null && advertised.endsWith(suffix.lowercase()))
+        return matchesWearableIdentity(advertisedName, expected)
+    }
+
+    private fun advertisesFe95(advertisementData: Map<Any?, *>): Boolean {
+        val serviceUuids = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? List<*>
+        return serviceUuids?.filterIsInstance<CBUUID>()?.any { it.isEqual(FE95_SERVICE) } == true
+    }
+
+    private fun centralStateName(central: CBCentralManager): String = when (central.state) {
+        CBCentralManagerStatePoweredOn -> "poweredOn"
+        CBCentralManagerStatePoweredOff -> "poweredOff"
+        CBCentralManagerStateUnauthorized -> "unauthorized"
+        CBCentralManagerStateUnsupported -> "unsupported"
+        CBCentralManagerStateResetting -> "resetting"
+        else -> "unknown"
     }
 
     private fun ByteArray.toNSData(): NSData = usePinned { pinned ->

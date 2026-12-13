@@ -49,19 +49,41 @@ private class AndroidDirectBleTransport : DirectBleTransport {
     private var connected = CompletableDeferred<Unit>()
     private var notificationReady = CompletableDeferred<Unit>()
     private var disconnectResult = CompletableDeferred<Unit>()
+    private var diagnosticStage = "idle"
+    private var retrievedConnectedCount = 0
+    private var scanFoundCount = 0
+    private var diagnosticCentralState = "unknown"
+
+    override fun diagnostics(): DirectBleDiagnostics = DirectBleDiagnostics(
+        stage = diagnosticStage,
+        retrievedConnectedCount = retrievedConnectedCount,
+        scanFoundCount = scanFoundCount,
+        centralState = diagnosticCentralState,
+    )
+
+    override fun updateDiagnosticStage(progress: DirectBleProgress) {
+        diagnosticStage = progress.name.lowercase()
+    }
 
     override suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
+        diagnosticStage = "checking_permissions"
         requirePermissions()
-        val adapter = manager.adapter ?: error("Bluetooth is unavailable")
+        val adapter = manager.adapter ?: run {
+            diagnosticCentralState = "unavailable"
+            error("Bluetooth is unavailable")
+        }
+        diagnosticCentralState = if (adapter.isEnabled) "poweredOn" else "poweredOff"
         if (!adapter.isEnabled) error("Bluetooth is turned off")
 
         val device = findDevice(adapter, target, onProgress)
         connected = CompletableDeferred()
         notificationReady = CompletableDeferred()
         disconnectResult = CompletableDeferred()
+        diagnosticStage = "connecting"
         onProgress(DirectBleProgress.CONNECTING)
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
+        diagnosticStage = "discovering_services"
         gatt?.discoverServices() ?: error("Could not discover BLE services")
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { notificationReady.await() }
     }
@@ -121,21 +143,29 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         target: DirectBleTarget,
         onProgress: (DirectBleProgress) -> Unit,
     ): BluetoothDevice {
+        retrievedConnectedCount = 0
+        scanFoundCount = 0
+        diagnosticStage = "retrieve_connected"
         onProgress(DirectBleProgress.SEARCHING)
+        val connectedDevices = manager.getConnectedDevices(BluetoothProfile.GATT)
+        retrievedConnectedCount = connectedDevices.size
         val connectedDevice = preferredWearableCandidate(
-            manager.getConnectedDevices(BluetoothProfile.GATT).filter { matchesTarget(it, target) },
+            connectedDevices.filter { matchesTarget(it, target) },
         ) { device ->
             device.name?.let { matchesName(it, target) } == true
         }
         if (connectedDevice != null) {
+            diagnosticStage = "connected_peripheral_found"
             onProgress(DirectBleProgress.FOUND)
             return connectedDevice
         }
 
+        diagnosticStage = "scan"
         val bleScanner = adapter.bluetoothLeScanner ?: error("Bluetooth scanning is unavailable")
         val found = CompletableDeferred<BluetoothDevice>()
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
+                scanFoundCount++
                 val device = result.device
                 val expectedAddress = target.bluetoothAddress
                 val addressMatches = expectedAddress != null &&
@@ -147,6 +177,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             }
 
             override fun onScanFailed(errorCode: Int) {
+                diagnosticStage = "scan_failed"
                 found.completeExceptionally(IllegalStateException("Bluetooth scan failed ($errorCode)"))
             }
         }
@@ -161,8 +192,10 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             val selected = try {
                 withDirectBleTimeout(SCAN_TIMEOUT_MS) { found.await() }
             } catch (_: DirectBleTimeoutException) {
+                diagnosticStage = "scan_not_found"
                 throw DirectBleDeviceNotFoundException()
             }
+            diagnosticStage = "scan_candidate_found"
             onProgress(DirectBleProgress.FOUND)
             return selected
         } finally {
@@ -173,12 +206,10 @@ private class AndroidDirectBleTransport : DirectBleTransport {
     }
 
     private fun matchesName(advertised: String, target: DirectBleTarget): Boolean {
-        val candidate = advertised.trim().lowercase()
         val model = target.model.substringAfterLast('.').lowercase()
-        val macSuffix = target.bluetoothAddress?.filter(Char::isLetterOrDigit)?.takeLast(MAC_SUFFIX_LENGTH)
-        return matchesWearableName(candidate, target.name) ||
-            (model.isNotBlank() && candidate.contains(model)) ||
-            (macSuffix != null && candidate.endsWith(macSuffix.lowercase()))
+        val candidate = advertised.trim().lowercase()
+        return matchesWearableIdentity(candidate, target) ||
+            (model.isNotBlank() && candidate.contains(model))
     }
 
     private fun matchesTarget(device: BluetoothDevice, target: DirectBleTarget): Boolean {
@@ -215,6 +246,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
+                diagnosticStage = "gatt_connect_failed"
                 connected.completeExceptionally(IllegalStateException("Bluetooth connection failed"))
                 disconnectResult.complete(Unit)
                 return
@@ -230,9 +262,11 @@ private class AndroidDirectBleTransport : DirectBleTransport {
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
+                diagnosticStage = "service_discovery_failed"
                 notificationReady.completeExceptionally(IllegalStateException("Band services are unavailable"))
                 return
             }
+            diagnosticStage = "enabling_notifications"
             val service = gatt.getService(FE95_SERVICE_UUID)
             val write = service?.getCharacteristic(V2_WRITE_UUID)
             val notify = service?.getCharacteristic(V2_NOTIFY_UUID)
@@ -270,10 +304,15 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             status: Int,
         ) {
             if (descriptor.uuid == CLIENT_CONFIGURATION_UUID) {
-                if (status == BluetoothGatt.GATT_SUCCESS) notificationReady.complete(Unit)
-                else notificationReady.completeExceptionally(
-                    IllegalStateException("Could not enable band notifications"),
-                )
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    diagnosticStage = "notifications_ready"
+                    notificationReady.complete(Unit)
+                } else {
+                    diagnosticStage = "notification_setup_failed"
+                    notificationReady.completeExceptionally(
+                        IllegalStateException("Could not enable band notifications"),
+                    )
+                }
             }
         }
 
@@ -340,6 +379,5 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         const val BATTERY_READ_TIMEOUT_MS = 3_000L
         const val DISCONNECT_TIMEOUT_MS = 2_000L
         const val DEFAULT_WRITE_CHUNK_BYTES = 20
-        const val MAC_SUFFIX_LENGTH = 4
     }
 }

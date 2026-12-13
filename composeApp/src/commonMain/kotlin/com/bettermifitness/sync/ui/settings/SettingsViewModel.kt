@@ -12,6 +12,7 @@ import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
 import com.bettermifitness.sync.directble.DirectBleAuthenticationException
 import com.bettermifitness.sync.directble.DirectBleConnector
 import com.bettermifitness.sync.directble.DirectBleDeviceNotFoundException
+import com.bettermifitness.sync.directble.DirectBleException
 import com.bettermifitness.sync.directble.DirectBleProgress
 import com.bettermifitness.sync.directble.DirectBleTarget
 import com.bettermifitness.sync.directble.DirectBleTimeoutException
@@ -340,11 +341,21 @@ class SettingsViewModel internal constructor(
                     is DirectBleTimeoutException -> L10n.settingsDirectTimeout
                     else -> L10n.settingsDirectConnectFailed
                 }
+                val diagnostics = (error as? DirectBleException)?.diagnostics
+                val errorText = diagnostics?.let {
+                    "${L10n.text(message)}\n${L10n.textFmt(
+                        L10n.settingsDirectDiagnostic,
+                        it.stage,
+                        it.retrievedConnectedCount,
+                        it.scanFoundCount,
+                        it.centralState,
+                    )}"
+                } ?: L10n.text(message)
                 localState.update {
                     it.copy(
                         directBusy = false,
                         directStatusText = L10n.text(L10n.settingsDirectIdle),
-                        directError = L10n.text(message),
+                        directError = errorText,
                     )
                 }
             } finally {

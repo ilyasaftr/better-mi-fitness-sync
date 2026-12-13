@@ -136,11 +136,43 @@ internal data class MiWearDeviceProfile(
     val model: String,
 )
 
-internal class DirectBleDeviceNotFoundException : Exception()
+internal data class DirectBleDiagnostics(
+    val stage: String,
+    val retrievedConnectedCount: Int,
+    val scanFoundCount: Int,
+    val centralState: String,
+)
 
-internal class DirectBleTimeoutException : Exception()
+internal enum class DirectBleFailureKind {
+    NOT_FOUND,
+    TIMEOUT,
+    AUTHENTICATION,
+    CONNECTION,
+}
 
-internal class DirectBleAuthenticationException : Exception()
+internal sealed class DirectBleException(
+    val kind: DirectBleFailureKind,
+    diagnostics: DirectBleDiagnostics? = null,
+    cause: Throwable? = null,
+) : Exception(cause) {
+    var diagnostics: DirectBleDiagnostics? = diagnostics
+        private set
+
+    fun attachDiagnosticsIfMissing(value: DirectBleDiagnostics?) {
+        if (diagnostics == null) diagnostics = value
+    }
+}
+
+internal class DirectBleDeviceNotFoundException : DirectBleException(DirectBleFailureKind.NOT_FOUND)
+
+internal class DirectBleTimeoutException : DirectBleException(DirectBleFailureKind.TIMEOUT)
+
+internal class DirectBleAuthenticationException : DirectBleException(DirectBleFailureKind.AUTHENTICATION)
+
+internal class DirectBleTransportException(
+    diagnostics: DirectBleDiagnostics?,
+    cause: Throwable,
+) : DirectBleException(DirectBleFailureKind.CONNECTION, diagnostics, cause)
 
 internal suspend fun <T> withDirectBleTimeout(
     timeoutMillis: Long,
@@ -151,7 +183,17 @@ internal suspend fun <T> withDirectBleTimeout(
     throw DirectBleTimeoutException()
 }
 
+internal enum class DirectBleProgress {
+    SEARCHING,
+    FOUND,
+    CONNECTING,
+    AUTHENTICATING,
+    READING_BATTERY,
+}
+
 internal interface DirectBleTransport {
+    fun diagnostics(): DirectBleDiagnostics? = null
+    fun updateDiagnosticStage(progress: DirectBleProgress) = Unit
     suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit)
     suspend fun write(value: ByteArray)
     suspend fun receiveNotification(): ByteArray
@@ -176,6 +218,21 @@ internal fun matchesWearableName(advertisedName: String, expectedName: String): 
         (advertised == expected || advertised.startsWith(expected))
 }
 
+internal fun matchesWearableIdentity(advertisedName: String, target: DirectBleTarget): Boolean {
+    if (matchesWearableName(advertisedName, target.name)) return true
+    val addressSuffix = target.bluetoothAddress
+        ?.filter(Char::isLetterOrDigit)
+        ?.takeLast(MAC_SUFFIX_LENGTH)
+        ?.lowercase()
+    return addressSuffix != null && advertisedName.trim().lowercase().endsWith(addressSuffix)
+}
+
+internal fun matchesWearableAdvertisement(
+    advertisedName: String,
+    target: DirectBleTarget,
+    advertisesMiWearService: Boolean,
+): Boolean = advertisesMiWearService || matchesWearableIdentity(advertisedName, target)
+
 internal fun <T> preferredWearableCandidate(
     candidates: List<T>,
     nameMatchesExpected: (T) -> Boolean,
@@ -185,14 +242,6 @@ private fun String.normalizedWearableName(): String =
     lowercase()
         .replace(Regex("^(xiaomi|mi)\\s*"), "")
         .filter(Char::isLetterOrDigit)
-
-internal enum class DirectBleProgress {
-    SEARCHING,
-    FOUND,
-    CONNECTING,
-    AUTHENTICATING,
-    READING_BATTERY,
-}
 
 internal expect fun createPlatformDirectBleTransport(): DirectBleTransport
 internal expect fun platformMiWearDeviceProfile(): MiWearDeviceProfile
@@ -209,6 +258,7 @@ internal class MiWearV2Connection(
 
     suspend fun authenticate(authKey: ByteArray): MiWearSessionKeys {
         transport.connect(currentTarget ?: error("Missing BLE target"), onProgress)
+        transport.updateDiagnosticStage(DirectBleProgress.AUTHENTICATING)
         onProgress(DirectBleProgress.AUTHENTICATING)
         var derivedKeys: MiWearSessionKeys? = null
         var phoneNonce: ByteArray? = null
@@ -293,6 +343,7 @@ internal class MiWearV2Connection(
     }
 
     suspend fun readBattery(keys: MiWearSessionKeys): Int {
+        transport.updateDiagnosticStage(DirectBleProgress.READING_BATTERY)
         onProgress(DirectBleProgress.READING_BATTERY)
         val standardLevel = try {
             transport.readBatteryLevel()
@@ -451,6 +502,13 @@ internal class DirectBleConnector(
             }
             keys = connection.authenticate(authKey)
             connection.readBattery(keys)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: DirectBleException) {
+            error.attachDiagnosticsIfMissing(transport?.diagnostics())
+            throw error
+        } catch (error: Exception) {
+            throw DirectBleTransportException(transport?.diagnostics(), error)
         } finally {
             keys?.clear()
             authKey.fill(0)
@@ -468,3 +526,4 @@ internal class DirectBleConnector(
 }
 
 private const val MIN_MATCHING_NAME_LENGTH = 7
+private const val MAC_SUFFIX_LENGTH = 4

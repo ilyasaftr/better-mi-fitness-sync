@@ -24,6 +24,23 @@ class MiWearProtocolTest {
     }
 
     @Test
+    fun wearableIdentityMatchesDynamicNameAndMacSuffix() {
+        val target = DirectBleTarget(
+            deviceId = "account-device",
+            name = "Xiaomi Smart Band 10",
+            model = "miwear.watch.o66gl",
+            bluetoothAddress = "AA:BB:CC:DD:D3:51",
+            region = "CN",
+        )
+
+        assertTrue(matchesWearableIdentity("Xiaomi Smart Band 10 D351", target))
+        assertTrue(matchesWearableIdentity("Unknown Wearable D351", target))
+        assertFalse(matchesWearableIdentity("Unknown Wearable 8C9F", target))
+        assertTrue(matchesWearableAdvertisement("Unknown Wearable", target, advertisesMiWearService = true))
+        assertFalse(matchesWearableAdvertisement("Unknown Wearable", target, advertisesMiWearService = false))
+    }
+
+    @Test
     fun preferredWearableCandidateChoosesNameMatchAndFallsBackToFirstDevice() {
         val candidates = listOf("Xiaomi Smart Band 9", "Xiaomi Smart Band 10")
         val expectedName = "Smart Band 10"

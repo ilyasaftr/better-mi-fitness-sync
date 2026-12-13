@@ -225,6 +225,7 @@ object L10n {
     val settingsDirectNotFound get() = MR.strings.settings_direct_not_found
     val settingsDirectAuthFailed get() = MR.strings.settings_direct_auth_failed
     val settingsDirectTimeout get() = MR.strings.settings_direct_timeout
+    val settingsDirectDiagnostic get() = MR.strings.settings_direct_diagnostic
     val settingsDirectPermission get() = MR.strings.settings_direct_permission
     val settingsDirectPrivacy get() = MR.strings.settings_direct_privacy
     val settingsDaysPicker get() = MR.strings.settings_days_picker
