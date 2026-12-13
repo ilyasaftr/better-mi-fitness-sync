@@ -108,8 +108,11 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         HealthPermission.getReadPermission(BasalMetabolicRateRecord::class),
     )
 
-    private fun availablePermissions(): Set<String> =
-        availableWritePermissions() + availableReadPermissions()
+    private fun availablePermissions(): HealthConnectPermissionSets =
+        HealthConnectPermissionSets(
+            write = availableWritePermissions(),
+            read = availableReadPermissions(),
+        )
 
     actual override suspend fun writeHeartRate(samples: List<HeartRateSample>) {
         val sortedSamples = HealthDataNormalizer.normalizeHeartRate(samples)
@@ -278,9 +281,16 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         starts: List<Long>,
         idOf: (Long) -> String,
     ) {
-        for (ids in HealthRecordIds.legacyActivityIds(starts, idOf).chunked(500)) {
-            client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = ids)
-        }
+        forEachChunkBestEffort(
+            values = HealthRecordIds.legacyActivityIds(starts, idOf),
+            chunkSize = 500,
+            action = { ids ->
+                client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = ids)
+            },
+            onFailure = { error ->
+                Log.w(TAG, "could not delete legacy activity records for $type", error)
+            },
+        )
     }
 
     actual override suspend fun writeActiveCalories(samples: List<ActiveCaloriesSample>) {
@@ -515,9 +525,9 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         if (!isAvailable()) return false
         return try {
             val needed = availablePermissions()
-            if (needed.isEmpty()) return false
+            if (needed.write.isEmpty()) return false
             val granted = client.permissionController.getGrantedPermissions()
-            needed.all { it in granted }
+            needed.hasAllWritePermissions(granted)
         } catch (_: Exception) {
             false
         }
@@ -527,11 +537,11 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         val launcher = HealthConnectPermissionBridge.requestPermissions
             ?: throw IllegalStateException(L10n.text(L10n.healthPermissionsIncomplete))
         val needed = availablePermissions()
-        if (needed.isEmpty()) {
+        if (needed.write.isEmpty()) {
             throw Exception(L10n.text(L10n.healthNotAvailable))
         }
-        val granted = launcher(needed)
-        val missing = needed - granted
+        val granted = launcher(needed.requested)
+        val missing = needed.missingWritePermissions(granted)
         if (missing.isNotEmpty()) {
             throw Exception(L10n.text(L10n.healthPermissionsIncomplete))
         }
