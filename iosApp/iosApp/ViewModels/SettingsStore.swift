@@ -92,12 +92,12 @@ final class SettingsStore: ObservableObject {
         snap.healthNeedsAction = s.healthNeedsAction
         snap.loggedOut = s.loggedOut
         snap.logoutError = s.logoutError
-        snap.directDevices = (s.directDevices as? [DirectDeviceSummary]) ?? []
+        snap.directDevices = s.directDevices
         snap.directDevicesLoading = s.directDevicesLoading
         snap.directBusy = s.directBusy
         snap.directStatusText = s.directStatusText
         snap.directConnectedDeviceId = s.directConnectedDeviceId
-        snap.directBatteryLevel = s.directBatteryLevel
+        snap.directBatteryLevel = s.directBatteryLevel?.int32Value
         snap.directError = s.directError
         state = snap
     }
