@@ -653,6 +653,8 @@ class SettingsViewModel internal constructor(
             throw error
         } catch (_: Exception) {
             appendDirectDebugLog("activity app-file-ack failed code=acknowledgement_transport")
+        } finally {
+            authKey.fill(0)
         }
     }
 

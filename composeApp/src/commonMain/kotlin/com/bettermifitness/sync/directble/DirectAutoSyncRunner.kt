@@ -167,11 +167,12 @@ internal class DirectAutoSyncRunner(
                 }
                 if (acknowledgeIds.isNotEmpty()) {
                     preferences.setDirectSyncProgress(L10n.text(L10n.settingsDirectConnecting))
+                    val acknowledgementKey =
+                        directAuthKeys.get(accountId, device.deviceId) ?: device.copyAuthKey()
                     try {
                         connector.acknowledgeActivityFiles(
                             target = target,
-                            authKey = directAuthKeys.get(accountId, device.deviceId)
-                                ?: device.copyAuthKey(),
+                            authKey = acknowledgementKey,
                             fileIds = acknowledgeIds,
                             onLog = {},
                             keepConnectionAlive = DirectAutoSyncPlatform.shouldKeepConnectionAlive(),
@@ -182,6 +183,8 @@ internal class DirectAutoSyncRunner(
                         throw error
                     } catch (_: Exception) {
                         acknowledgementSummary = "app-file-ack failed;files-retained-if-band-did-not-accept"
+                    } finally {
+                        acknowledgementKey.fill(0)
                     }
                 } else if (
                     currentAckPolicy == DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE
