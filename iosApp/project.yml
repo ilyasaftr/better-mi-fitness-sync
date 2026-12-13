@@ -39,7 +39,8 @@ targets:
         OTHER_LINKER_FLAGS: "$(inherited) -framework ComposeApp -lsqlite3"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
         SWIFT_VERSION: "5.9"
-    dependencies: []
+    dependencies:
+      - sdk: libsqlite3.tbd
     entitlements:
       path: iosApp.entitlements
       properties:
