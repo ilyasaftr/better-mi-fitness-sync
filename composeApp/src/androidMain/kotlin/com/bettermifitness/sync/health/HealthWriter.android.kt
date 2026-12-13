@@ -279,7 +279,19 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         idOf: (Long) -> String,
     ) {
         for (ids in HealthRecordIds.legacyActivityIds(starts, idOf).chunked(500)) {
-            client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = ids)
+            // Best-effort cleanup: legacy hourly records may not exist
+            // (new install, or already deleted by an earlier sync), and
+            // Health Connect fails the whole delete transaction for a
+            // non-existing ID ("Request contains invalid UID"). The new
+            // records are already inserted, so a cleanup failure must
+            // not mark the metric as failed.
+            try {
+                client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = ids)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "could not delete legacy activity records", e)
+            }
         }
     }
 
@@ -514,7 +526,10 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     actual override suspend fun hasWritePermissions(): Boolean {
         if (!isAvailable()) return false
         return try {
-            val needed = availablePermissions()
+            // Write access only: missing read permissions (weight
+            // composition) must not show the "grant write access" hint
+            // to users who allowed every write permission.
+            val needed = availableWritePermissions()
             if (needed.isEmpty()) return false
             val granted = client.permissionController.getGrantedPermissions()
             needed.all { it in granted }
@@ -531,7 +546,9 @@ actual class HealthWriter(private val context: Context) : HealthStore {
             throw Exception(L10n.text(L10n.healthNotAvailable))
         }
         val granted = launcher(needed)
-        val missing = needed - granted
+        // Reads are requested for bidirectional weight sync, but only
+        // missing write access blocks syncing.
+        val missing = availableWritePermissions() - granted
         if (missing.isNotEmpty()) {
             throw Exception(L10n.text(L10n.healthPermissionsIncomplete))
         }
