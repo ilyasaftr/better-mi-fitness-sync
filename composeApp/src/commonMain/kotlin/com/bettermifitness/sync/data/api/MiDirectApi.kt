@@ -55,7 +55,7 @@ internal object WeightUploadPayload {
                         // value (e.g. openScale 2141.75) rejects the whole
                         // composition payload, so always send an integer.
                         val serialized = if (key == "basal_metabolism") {
-                            kotlin.math.round(it).toLong().toString()
+                            kotlin.math.floor(it + 0.5).toLong().toString()
                         } else {
                             it.toString()
                         }
