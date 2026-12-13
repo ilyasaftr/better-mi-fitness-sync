@@ -78,6 +78,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
     private var retrievedConnectedCount = 0
     private var scanFoundCount = 0
     private var diagnosticCentralState = "unknown"
+    private var diagnosticLogSink: (String) -> Unit = {}
 
     override fun diagnostics(): DirectBleDiagnostics = DirectBleDiagnostics(
         stage = diagnosticStage,
@@ -102,17 +103,24 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         diagnosticAuthResponseSubtype = subtype
     }
 
+    override fun setDiagnosticLogSink(sink: (String) -> Unit) {
+        diagnosticLogSink = sink
+    }
+
     override suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
         diagnosticStage = "checking_permissions"
         diagnosticAuthStep = "not_started"
         diagnosticAuthResponseType = null
         diagnosticAuthResponseSubtype = null
+        diagnosticLogSink("central state=checking")
         requirePermissions()
         val adapter = manager.adapter ?: run {
             diagnosticCentralState = "unavailable"
+            diagnosticLogSink("central state=unavailable")
             error("Bluetooth is unavailable")
         }
         diagnosticCentralState = if (adapter.isEnabled) "poweredOn" else "poweredOff"
+        diagnosticLogSink("central state=$diagnosticCentralState")
         if (!adapter.isEnabled) error("Bluetooth is turned off")
 
         val device = findDevice(adapter, target, onProgress)
@@ -121,9 +129,11 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         disconnectResult = CompletableDeferred()
         diagnosticStage = "connecting"
         onProgress(DirectBleProgress.CONNECTING)
+        diagnosticLogSink("connect requested transport=LE")
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
         diagnosticStage = "discovering_services"
+        diagnosticLogSink("service discovery requested")
         gatt?.discoverServices() ?: error("Could not discover BLE services")
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { notificationReady.await() }
     }
@@ -133,6 +143,10 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         val characteristic = writeCharacteristic ?: error("Band write channel is unavailable")
         val chunkSize = DEFAULT_WRITE_CHUNK_BYTES
         writeMutex.withLock {
+            val chunks = (value.size + chunkSize - 1) / chunkSize
+            diagnosticLogSink(
+                "gatt write uuid=${characteristic.uuid} bytes=${value.size} chunks=$chunks mode=with-response",
+            )
             var offset = 0
             while (offset < value.size) {
                 val end = minOf(value.size, offset + chunkSize)
@@ -189,6 +203,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         onProgress(DirectBleProgress.SEARCHING)
         val connectedDevices = manager.getConnectedDevices(BluetoothProfile.GATT)
         retrievedConnectedCount = connectedDevices.size
+        diagnosticLogSink("retrieved-connected service=GATT count=$retrievedConnectedCount")
         val connectedDevice = preferredWearableCandidate(
             connectedDevices.filter { matchesTarget(it, target) },
         ) { device ->
@@ -196,6 +211,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         }
         if (connectedDevice != null) {
             diagnosticStage = "connected_peripheral_found"
+            diagnosticLogSink("retrieved-connected candidate=matched")
             onProgress(DirectBleProgress.FOUND)
             return connectedDevice
         }
@@ -203,9 +219,13 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         diagnosticStage = "scan"
         val bleScanner = adapter.bluetoothLeScanner ?: error("Bluetooth scanning is unavailable")
         val found = CompletableDeferred<BluetoothDevice>()
+        diagnosticLogSink("scan started service=FE95")
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 scanFoundCount++
+                if (scanFoundCount == 1 || scanFoundCount % SCAN_LOG_INTERVAL == 0) {
+                    diagnosticLogSink("scan result count=$scanFoundCount")
+                }
                 val device = result.device
                 val expectedAddress = target.bluetoothAddress
                 val addressMatches = expectedAddress != null &&
@@ -213,11 +233,15 @@ private class AndroidDirectBleTransport : DirectBleTransport {
                 val advertisementName = result.scanRecord?.deviceName
                 val localName = advertisementName ?: runCatching { device.name }.getOrNull()
                 val nameMatches = localName?.let { matchesName(it, target) } == true
-                if ((addressMatches || nameMatches) && !found.isCompleted) found.complete(device)
+                if ((addressMatches || nameMatches) && !found.isCompleted) {
+                    diagnosticLogSink("scan candidate matched result=$scanFoundCount")
+                    found.complete(device)
+                }
             }
 
             override fun onScanFailed(errorCode: Int) {
                 diagnosticStage = "scan_failed"
+                diagnosticLogSink("scan failed code=$errorCode")
                 found.completeExceptionally(IllegalStateException("Bluetooth scan failed ($errorCode)"))
             }
         }
@@ -233,6 +257,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
                 withDirectBleTimeout(SCAN_TIMEOUT_MS) { found.await() }
             } catch (_: DirectBleTimeoutException) {
                 diagnosticStage = "scan_not_found"
+                diagnosticLogSink("timeout stage=scan code=scan_not_found")
                 throw DirectBleDeviceNotFoundException()
             }
             diagnosticStage = "scan_candidate_found"
@@ -285,6 +310,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            diagnosticLogSink("gatt connection callback status=$status state=$newState")
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 diagnosticStage = "gatt_connect_failed"
                 connected.completeExceptionally(IllegalStateException("Bluetooth connection failed"))
@@ -301,10 +327,17 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            diagnosticLogSink("service discovery callback status=$status")
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 diagnosticStage = "service_discovery_failed"
                 notificationReady.completeExceptionally(IllegalStateException("Band services are unavailable"))
                 return
+            }
+            gatt.services.orEmpty().forEach { service ->
+                diagnosticLogSink("service discovered uuid=${service.uuid}")
+                service.characteristics.orEmpty().forEach { characteristic ->
+                    diagnosticLogSink("characteristic discovered uuid=${characteristic.uuid}")
+                }
             }
             diagnosticStage = "enabling_notifications"
             val service = gatt.getService(FE95_SERVICE_UUID)
@@ -318,11 +351,14 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             notifyCharacteristic = notify
             batteryCharacteristic = gatt.getService(BATTERY_SERVICE_UUID)?.getCharacteristic(BATTERY_LEVEL_UUID)
             if (!gatt.setCharacteristicNotification(notify, true)) {
+                diagnosticLogSink("notifications local-enable failed uuid=${notify.uuid}")
                 notificationReady.completeExceptionally(IllegalStateException("Could not enable band notifications"))
                 return
             }
+            diagnosticLogSink("notifications local-enable requested uuid=${notify.uuid}")
             val descriptor = notify.getDescriptor(CLIENT_CONFIGURATION_UUID)
             if (descriptor == null) {
+                diagnosticLogSink("notification descriptor unavailable uuid=${notify.uuid}")
                 notificationReady.completeExceptionally(IllegalStateException("Band notifications are unavailable"))
                 return
             }
@@ -344,8 +380,12 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             status: Int,
         ) {
             if (descriptor.uuid == CLIENT_CONFIGURATION_UUID) {
+                diagnosticLogSink(
+                    "notification descriptor callback uuid=${descriptor.uuid} status=$status",
+                )
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     diagnosticStage = "notifications_ready"
+                    diagnosticLogSink("notifications enabled uuid=$V2_NOTIFY_UUID")
                     notificationReady.complete(Unit)
                 } else {
                     diagnosticStage = "notification_setup_failed"
@@ -361,6 +401,7 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
+            diagnosticLogSink("gatt write callback uuid=${characteristic.uuid} status=$status")
             if (status == BluetoothGatt.GATT_SUCCESS) writeCallbacks.trySend(characteristic.uuid)
             else writeCallbacks.close(IllegalStateException("Band write failed"))
         }
@@ -371,6 +412,9 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             value: ByteArray,
             status: Int,
         ) {
+            if (characteristic.uuid == BATTERY_LEVEL_UUID) {
+                diagnosticLogSink("battery read callback uuid=${characteristic.uuid} status=$status bytes=${value.size}")
+            }
             if (characteristic.uuid == BATTERY_LEVEL_UUID && status == BluetoothGatt.GATT_SUCCESS) {
                 batteryReads.trySend(value.copyOf())
             }
@@ -381,6 +425,12 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
+            if (characteristic.uuid == BATTERY_LEVEL_UUID) {
+                diagnosticLogSink(
+                    "battery read callback uuid=${characteristic.uuid} status=$status " +
+                        "bytes=${characteristic.value?.size ?: 0}",
+                )
+            }
             if (characteristic.uuid == BATTERY_LEVEL_UUID && status == BluetoothGatt.GATT_SUCCESS) {
                 characteristic.value?.let { batteryReads.trySend(it.copyOf()) }
             }
@@ -391,7 +441,10 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray,
         ) {
-            if (characteristic.uuid == V2_NOTIFY_UUID) notifications.trySend(value.copyOf())
+            if (characteristic.uuid == V2_NOTIFY_UUID) {
+                diagnosticLogSink("notification received uuid=${characteristic.uuid} bytes=${value.size}")
+                notifications.trySend(value.copyOf())
+            }
         }
 
         override fun onCharacteristicChanged(
@@ -399,7 +452,10 @@ private class AndroidDirectBleTransport : DirectBleTransport {
             characteristic: BluetoothGattCharacteristic,
         ) {
             if (characteristic.uuid == V2_NOTIFY_UUID) {
-                characteristic.value?.let { notifications.trySend(it.copyOf()) }
+                characteristic.value?.let {
+                    diagnosticLogSink("notification received uuid=${characteristic.uuid} bytes=${it.size}")
+                    notifications.trySend(it.copyOf())
+                }
             }
         }
     }
@@ -419,5 +475,6 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         const val BATTERY_READ_TIMEOUT_MS = 3_000L
         const val DISCONNECT_TIMEOUT_MS = 2_000L
         const val DEFAULT_WRITE_CHUNK_BYTES = 20
+        const val SCAN_LOG_INTERVAL = 25
     }
 }

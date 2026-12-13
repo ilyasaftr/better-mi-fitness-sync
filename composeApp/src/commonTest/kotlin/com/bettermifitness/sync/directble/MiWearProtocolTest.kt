@@ -121,8 +121,10 @@ class MiWearProtocolTest {
         assertContentEquals(byteArrayOf(1, 1, 8, 1), decoded.body)
 
         val corrupted = frame.copyOf().also { it[6] = (it[6].toInt() xor 1).toByte() }
-        val recovered = MiWearFrameDecoder().append(corrupted + frame)
+        val rejected = mutableListOf<String>()
+        val recovered = MiWearFrameDecoder().append(corrupted + frame, rejected::add)
         assertEquals(listOf(9), recovered.map { it.sequence })
+        assertEquals(listOf("frame_crc16_invalid"), rejected)
     }
 
     @Test

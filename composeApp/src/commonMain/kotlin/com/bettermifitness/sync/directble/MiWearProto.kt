@@ -15,6 +15,8 @@ internal data class MiWearCommand(
     val subtype: Int,
     val watchNonce: MiWearWatchNonce? = null,
     val batteryPercent: Int? = null,
+    val activityFileIds: List<MiWearActivityFileId>? = null,
+    val activityFileIdListMalformed: Boolean = false,
 )
 
 internal object MiWearProto {
@@ -44,6 +46,30 @@ internal object MiWearProto {
     }
 
     fun batteryRequest(): ByteArray = command(SYSTEM_COMMAND_TYPE, BATTERY_SUBTYPE, null)
+
+    fun activityFileListTodayRequest(): ByteArray {
+        val todayRequest = ProtoWriter().varintField(ACTIVITY_TODAY_REQUEST_FIELD, 0).toByteArray()
+        val health = ProtoWriter().bytesField(ACTIVITY_SYNC_REQUEST_TODAY_FIELD, todayRequest).toByteArray()
+        todayRequest.fill(0)
+        return try {
+            healthCommand(ACTIVITY_LIST_TODAY_SUBTYPE, health)
+        } finally {
+            health.fill(0)
+        }
+    }
+
+    fun activityFileListPastRequest(): ByteArray = healthCommand(ACTIVITY_LIST_PAST_SUBTYPE, null)
+
+    fun activityFileRequest(fileId: MiWearActivityFileId): ByteArray {
+        val encodedId = fileId.encode()
+        val health = ProtoWriter().bytesField(ACTIVITY_REQUEST_FILE_IDS_FIELD, encodedId).toByteArray()
+        encodedId.fill(0)
+        return try {
+            healthCommand(ACTIVITY_FILE_REQUEST_SUBTYPE, health)
+        } finally {
+            health.fill(0)
+        }
+    }
 
     fun systemGet(subtype: Int): ByteArray = ProtoWriter()
         .varintField(1, SYSTEM_COMMAND_TYPE.toLong())
@@ -109,11 +135,42 @@ internal object MiWearProto {
             ?.firstVarint(BATTERY_LEVEL_FIELD)
             ?.toInt()
             ?.takeIf { it in 0..100 }
+        val healthBytes = fields.firstBytes(HEALTH_FIELD)
+        val health = healthBytes?.let { ProtoReader(it).fields() }
+        val encodedFileIdFields = if (type == HEALTH_COMMAND_TYPE &&
+            subtype in ACTIVITY_LIST_SUBTYPES
+        ) {
+            health?.allBytes(ACTIVITY_REQUEST_FILE_IDS_FIELD)
+        } else {
+            null
+        }
+        val malformedFileIds = (healthBytes != null && health == null) ||
+            encodedFileIdFields?.any { it.size % ACTIVITY_FILE_ID_BYTES != 0 } == true
+        val fileIds = if (encodedFileIdFields == null || malformedFileIds) {
+            null
+        } else {
+            buildList<MiWearActivityFileId> {
+                encodedFileIdFields.forEach { encodedIds ->
+                    var offset = 0
+                    while (offset < encodedIds.size) {
+                        val id = MiWearActivityFileId.decode(
+                            encodedIds.copyOfRange(offset, offset + ACTIVITY_FILE_ID_BYTES),
+                        )
+                        if (id != null && !id.isPlaceholder()) add(id)
+                        offset += ACTIVITY_FILE_ID_BYTES
+                    }
+                }
+            }
+        }
+        encodedFileIdFields?.forEach { it.fill(0) }
+        healthBytes?.fill(0)
         return MiWearCommand(
             type = type,
             subtype = subtype,
             watchNonce = watchNonce,
             batteryPercent = battery,
+            activityFileIds = fileIds,
+            activityFileIdListMalformed = malformedFileIds,
         )
     }
 
@@ -133,6 +190,14 @@ internal object MiWearProto {
         return writer.toByteArray().also { auth?.fill(0) }
     }
 
+    private fun healthCommand(subtype: Int, health: ByteArray?): ByteArray {
+        val writer = ProtoWriter()
+            .varintField(1, HEALTH_COMMAND_TYPE.toLong())
+            .varintField(2, subtype.toLong())
+        health?.let { writer.bytesField(HEALTH_FIELD, it) }
+        return writer.toByteArray()
+    }
+
     private const val AUTH_COMMAND_TYPE = 1
     private const val AUTH_NONCE_SUBTYPE = 26
     private const val AUTH_STEP3_SUBTYPE = 27
@@ -140,10 +205,20 @@ internal object MiWearProto {
     private const val BATTERY_SUBTYPE = 1
     private const val AUTH_FIELD = 3
     private const val SYSTEM_FIELD = 4
+    private const val HEALTH_FIELD = 10
     private const val AUTH_PHONE_NONCE_FIELD = 30
     private const val AUTH_WATCH_NONCE_FIELD = 31
     private const val AUTH_STEP3_FIELD = 32
     private const val BATTERY_LEVEL_FIELD = 1
+    private const val HEALTH_COMMAND_TYPE = 8
+    private const val ACTIVITY_LIST_TODAY_SUBTYPE = 1
+    private const val ACTIVITY_LIST_PAST_SUBTYPE = 2
+    private const val ACTIVITY_FILE_REQUEST_SUBTYPE = 3
+    private const val ACTIVITY_REQUEST_FILE_IDS_FIELD = 2
+    private const val ACTIVITY_SYNC_REQUEST_TODAY_FIELD = 5
+    private const val ACTIVITY_TODAY_REQUEST_FIELD = 1
+    private const val ACTIVITY_FILE_ID_BYTES = 7
+    private val ACTIVITY_LIST_SUBTYPES = setOf(ACTIVITY_LIST_TODAY_SUBTYPE, ACTIVITY_LIST_PAST_SUBTYPE)
     private const val CLOCK_SUBTYPE = 3
     private const val CLOCK_FIELD = 4
     private const val AUTH_NONCE_BYTES = 16
@@ -296,3 +371,6 @@ private fun List<ProtoField>.firstVarint(number: Int): Long? =
 
 private fun List<ProtoField>.firstBytes(number: Int): ByteArray? =
     firstOrNull { it.number == number && it.wireType == 2 }?.bytes
+
+private fun List<ProtoField>.allBytes(number: Int): List<ByteArray> =
+    filter { it.number == number && it.wireType == 2 }.mapNotNull { it.bytes }

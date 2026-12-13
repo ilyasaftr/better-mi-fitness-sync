@@ -47,7 +47,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
@@ -177,9 +180,18 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
 
 @Composable
 private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsViewModel) {
-    var pendingDeviceId by remember { mutableStateOf<String?>(null) }
+    var pendingAction by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var debugLogExpanded by rememberSaveable { mutableStateOf(false) }
+    var debugLogCopied by rememberSaveable { mutableStateOf(false) }
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     val requestConnection = rememberDirectBlePermissionRequest(
-        onGranted = { pendingDeviceId?.let(viewModel::connectDirectDevice) },
+        onGranted = {
+            pendingAction?.let { (deviceId, fetchActivity) ->
+                if (fetchActivity) viewModel.fetchDirectActivityData(deviceId)
+                else viewModel.connectDirectDevice(deviceId)
+            }
+        },
         onDenied = viewModel::directBluetoothPermissionDenied,
     )
     SettingsGroup(title = L10n.string(L10n.settingsDirectConnection)) {
@@ -240,14 +252,27 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            pendingDeviceId = device.deviceId
-                            requestConnection()
-                        },
-                        enabled = !state.directBusy,
-                    ) {
-                        Text(L10n.string(L10n.settingsDirectConnect))
+                    Column(horizontalAlignment = Alignment.End) {
+                        OutlinedButton(
+                            onClick = {
+                                pendingAction = device.deviceId to false
+                                requestConnection()
+                            },
+                            enabled = !state.directBusy,
+                        ) {
+                            Text(L10n.string(L10n.settingsDirectConnect))
+                        }
+                        if (state.directConnectedDeviceId == device.deviceId) {
+                            TextButton(
+                                onClick = {
+                                    pendingAction = device.deviceId to true
+                                    requestConnection()
+                                },
+                                enabled = !state.directBusy,
+                            ) {
+                                Text(L10n.string(L10n.settingsDirectFetchActivity))
+                            }
+                        }
                     }
                 }
             }
@@ -266,6 +291,30 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
             )
         }
+        state.directActivitySummary?.let { summary ->
+            HorizontalDivider(
+                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+            Text(
+                L10n.string(L10n.settingsDirectActivitySummary),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+            Text(
+                L10n.string(L10n.settingsDirectPreviewOnly),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            )
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
         state.directError?.let { error ->
             Text(
                 error,
@@ -274,8 +323,78 @@ private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsView
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "${L10n.string(L10n.settingsDirectDebugLog)} (${state.directDebugLog.size})",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = { debugLogExpanded = !debugLogExpanded }) {
+                Text(
+                    L10n.string(
+                        if (debugLogExpanded) L10n.settingsDirectHideLog else L10n.settingsDirectShowLog,
+                    ),
+                )
+            }
+        }
+        if (debugLogExpanded) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (debugLogCopied) {
+                    Text(
+                        L10n.string(L10n.settingsDirectLogCopied),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(state.directDebugLog.joinToString("\n")))
+                        debugLogCopied = true
+                    },
+                    enabled = state.directDebugLog.isNotEmpty(),
+                ) {
+                    Text(L10n.string(L10n.settingsDirectCopyLog))
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp),
+                ) {
+                    Text(
+                        state.directDebugLog.takeLast(MAX_VISIBLE_DIRECT_LOG_ENTRIES)
+                            .joinToString("\n")
+                            .ifBlank { L10n.string(L10n.settingsDirectNoLog) },
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
+
+private const val MAX_VISIBLE_DIRECT_LOG_ENTRIES = 80
 
 @Composable
 private fun StatusCard(state: SettingsUiState) {

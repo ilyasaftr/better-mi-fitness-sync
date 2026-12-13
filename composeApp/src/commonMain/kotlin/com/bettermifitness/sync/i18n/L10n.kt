@@ -216,6 +216,7 @@ object L10n {
     val settingsDirectConnecting get() = MR.strings.settings_direct_connecting
     val settingsDirectAuthenticating get() = MR.strings.settings_direct_authenticating
     val settingsDirectReadingBattery get() = MR.strings.settings_direct_reading_battery
+    val settingsDirectFetchingActivity get() = MR.strings.settings_direct_fetching_activity
     val settingsDirectConnected get() = MR.strings.settings_direct_connected
     val settingsDirectIdle get() = MR.strings.settings_direct_idle
     val settingsDirectBattery get() = MR.strings.settings_direct_battery
@@ -228,6 +229,15 @@ object L10n {
     val settingsDirectDiagnostic get() = MR.strings.settings_direct_diagnostic
     val settingsDirectPermission get() = MR.strings.settings_direct_permission
     val settingsDirectPrivacy get() = MR.strings.settings_direct_privacy
+    val settingsDirectFetchActivity get() = MR.strings.settings_direct_fetch_activity
+    val settingsDirectActivitySummary get() = MR.strings.settings_direct_activity_summary
+    val settingsDirectDebugLog get() = MR.strings.settings_direct_debug_log
+    val settingsDirectCopyLog get() = MR.strings.settings_direct_copy_log
+    val settingsDirectLogCopied get() = MR.strings.settings_direct_log_copied
+    val settingsDirectNoLog get() = MR.strings.settings_direct_no_log
+    val settingsDirectShowLog get() = MR.strings.settings_direct_show_log
+    val settingsDirectHideLog get() = MR.strings.settings_direct_hide_log
+    val settingsDirectPreviewOnly get() = MR.strings.settings_direct_preview_only
     val settingsDaysPicker get() = MR.strings.settings_days_picker
     val settingsRange1Day get() = MR.strings.settings_range_1_day
     val settingsRangeNDays get() = MR.strings.settings_range_n_days

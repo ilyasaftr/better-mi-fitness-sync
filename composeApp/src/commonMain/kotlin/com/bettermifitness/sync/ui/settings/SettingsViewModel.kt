@@ -9,6 +9,7 @@ import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
 import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
+import com.bettermifitness.sync.directble.DirectBleActivityProtocolException
 import com.bettermifitness.sync.directble.DirectBleAuthenticationException
 import com.bettermifitness.sync.directble.DirectBleConnector
 import com.bettermifitness.sync.directble.DirectBleDeviceNotFoundException
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 
 data class SettingsUiState(
     /**
@@ -70,6 +72,8 @@ data class SettingsUiState(
     val directConnectedDeviceId: String? = null,
     val directBatteryLevel: Int? = null,
     val directError: String? = null,
+    val directActivitySummary: String? = null,
+    val directDebugLog: List<String> = emptyList(),
 )
 
 data class DirectDeviceSummary(
@@ -189,6 +193,8 @@ class SettingsViewModel internal constructor(
             directConnectedDeviceId = local.directConnectedDeviceId,
             directBatteryLevel = local.directBatteryLevel,
             directError = local.directError,
+            directActivitySummary = local.directActivitySummary,
+            directDebugLog = local.directDebugLog,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -294,6 +300,14 @@ class SettingsViewModel internal constructor(
     }
 
     fun connectDirectDevice(deviceId: String) {
+        runDirectBleAction(deviceId, fetchActivity = false)
+    }
+
+    fun fetchDirectActivityData(deviceId: String) {
+        runDirectBleAction(deviceId, fetchActivity = true)
+    }
+
+    private fun runDirectBleAction(deviceId: String, fetchActivity: Boolean) {
         if (localState.value.directBusy) return
         val target = directTargets[deviceId] ?: run {
             localState.update { it.copy(directError = L10n.text(L10n.settingsDirectLoadFailed)) }
@@ -304,11 +318,14 @@ class SettingsViewModel internal constructor(
             it.copy(
                 directBusy = true,
                 directError = null,
-                directBatteryLevel = null,
-                directConnectedDeviceId = null,
+                directBatteryLevel = if (fetchActivity) it.directBatteryLevel else null,
+                directConnectedDeviceId = if (fetchActivity) it.directConnectedDeviceId else null,
+                directActivitySummary = if (fetchActivity) it.directActivitySummary else null,
+                directDebugLog = if (fetchActivity) it.directDebugLog else emptyList(),
                 directStatusText = L10n.text(L10n.settingsDirectSearching),
             )
         }
+        appendDirectDebugLog(if (fetchActivity) "activity fetch requested" else "connection requested")
         directConnectJob = viewModelScope.launch {
             var authKey: ByteArray? = null
             try {
@@ -316,48 +333,53 @@ class SettingsViewModel internal constructor(
                 val key = directAuthKeys.get(accountId, deviceId)
                     ?: error("Missing saved wearable key")
                 authKey = key
-                val battery = directBleConnector.connectAndReadBattery(
-                    target = target,
-                    authKey = key,
-                    onProgress = { progress ->
-                        localState.update { it.copy(directStatusText = progress.localizedStatus()) }
-                    },
-                )
-                if (session.activeUserIdOrNull != accountId) return@launch
-                localState.update {
-                    it.copy(
-                        directBusy = false,
-                        directStatusText = L10n.text(L10n.settingsDirectConnected),
-                        directConnectedDeviceId = deviceId,
-                        directBatteryLevel = battery,
+                val onProgress: (DirectBleProgress) -> Unit = { progress ->
+                    localState.update { it.copy(directStatusText = progress.localizedStatus()) }
+                }
+                if (fetchActivity) {
+                    val result = directBleConnector.connectAndFetchActivity(
+                        target = target,
+                        authKey = key,
+                        onProgress = onProgress,
+                        onLog = ::appendDirectDebugLog,
                     )
+                    if (session.activeUserIdOrNull != accountId) return@launch
+                    val previewText = result.preview.displayLines().joinToString("\n")
+                    localState.update {
+                        it.copy(
+                            directBusy = false,
+                            directStatusText = L10n.text(L10n.settingsDirectConnected),
+                            directConnectedDeviceId = deviceId,
+                            directBatteryLevel = result.batteryPercent,
+                            directActivitySummary = previewText,
+                        )
+                    }
+                } else {
+                    val battery = directBleConnector.connectAndReadBattery(
+                        target = target,
+                        authKey = key,
+                        onProgress = onProgress,
+                        onLog = ::appendDirectDebugLog,
+                    )
+                    if (session.activeUserIdOrNull != accountId) return@launch
+                    localState.update {
+                        it.copy(
+                            directBusy = false,
+                            directStatusText = L10n.text(L10n.settingsDirectConnected),
+                            directConnectedDeviceId = deviceId,
+                            directBatteryLevel = battery,
+                        )
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                val message = when (error) {
-                    is DirectBleDeviceNotFoundException -> L10n.settingsDirectNotFound
-                    is DirectBleAuthenticationException -> L10n.settingsDirectAuthFailed
-                    is DirectBleTimeoutException -> L10n.settingsDirectTimeout
-                    else -> L10n.settingsDirectConnectFailed
-                }
-                val diagnostics = (error as? DirectBleException)?.diagnostics
-                val errorText = diagnostics?.let {
-                    "${L10n.text(message)}\n${L10n.textFmt(
-                        L10n.settingsDirectDiagnostic,
-                        it.stage,
-                        it.retrievedConnectedCount,
-                        it.scanFoundCount,
-                        it.centralState,
-                        it.authStep,
-                        it.authResponseType?.let { type -> "$type/${it.authResponseSubtype ?: "unknown"}" } ?: "none",
-                    )}"
-                } ?: L10n.text(message)
+                appendDirectDebugLog(safeDirectErrorLine(error))
                 localState.update {
                     it.copy(
                         directBusy = false,
                         directStatusText = L10n.text(L10n.settingsDirectIdle),
-                        directError = errorText,
+                        directError = directErrorText(error),
                     )
                 }
             } finally {
@@ -370,7 +392,52 @@ class SettingsViewModel internal constructor(
         }
     }
 
+    private fun appendDirectDebugLog(message: String) {
+        val line = "${Clock.System.now()} ${message.take(MAX_DIRECT_LOG_MESSAGE_CHARS)}"
+        localState.update { current ->
+            current.copy(directDebugLog = (current.directDebugLog + line).takeLast(MAX_DIRECT_LOG_ENTRIES))
+        }
+    }
+
+    private fun safeDirectErrorLine(error: Exception): String {
+        val code = when (error) {
+            is DirectBleActivityProtocolException -> error.code
+            is DirectBleTimeoutException -> "timeout"
+            is DirectBleDeviceNotFoundException -> "device_not_found"
+            is DirectBleAuthenticationException -> "authentication_failed"
+            is DirectBleException -> error.kind.name.lowercase()
+            else -> "unexpected_error"
+        }
+        val diagnostics = (error as? DirectBleException)?.diagnostics
+        return diagnostics?.let {
+            "error code=$code stage=${it.stage} retrieved-connected=${it.retrievedConnectedCount} " +
+                "scan-found=${it.scanFoundCount} central-state=${it.centralState} auth-step=${it.authStep}"
+        } ?: "error code=$code"
+    }
+
+    private fun directErrorText(error: Exception): String {
+        val message = when (error) {
+            is DirectBleDeviceNotFoundException -> L10n.settingsDirectNotFound
+            is DirectBleAuthenticationException -> L10n.settingsDirectAuthFailed
+            is DirectBleTimeoutException -> L10n.settingsDirectTimeout
+            else -> L10n.settingsDirectConnectFailed
+        }
+        val diagnostics = (error as? DirectBleException)?.diagnostics
+        return diagnostics?.let {
+            "${L10n.text(message)}\n${L10n.textFmt(
+                L10n.settingsDirectDiagnostic,
+                it.stage,
+                it.retrievedConnectedCount,
+                it.scanFoundCount,
+                it.centralState,
+                it.authStep,
+                it.authResponseType?.let { type -> "$type/${it.authResponseSubtype ?: "unknown"}" } ?: "none",
+            )}"
+        } ?: L10n.text(message)
+    }
+
     fun directBluetoothPermissionDenied() {
+        appendDirectDebugLog("error code=bluetooth_permission_denied")
         localState.update { it.copy(directError = L10n.text(L10n.settingsDirectPermission)) }
     }
 
@@ -468,6 +535,8 @@ class SettingsViewModel internal constructor(
                     directBatteryLevel = null,
                     directError = null,
                     directStatusText = L10n.text(L10n.settingsDirectIdle),
+                    directActivitySummary = null,
+                    directDebugLog = emptyList(),
                 )
             }
             var committed = false
@@ -516,6 +585,8 @@ class SettingsViewModel internal constructor(
         val directConnectedDeviceId: String? = null,
         val directBatteryLevel: Int? = null,
         val directError: String? = null,
+        val directActivitySummary: String? = null,
+        val directDebugLog: List<String> = emptyList(),
     )
 
     private fun MiPairedDevice.toSummary() = DirectDeviceSummary(
@@ -538,5 +609,9 @@ class SettingsViewModel internal constructor(
         DirectBleProgress.CONNECTING -> L10n.text(L10n.settingsDirectConnecting)
         DirectBleProgress.AUTHENTICATING -> L10n.text(L10n.settingsDirectAuthenticating)
         DirectBleProgress.READING_BATTERY -> L10n.text(L10n.settingsDirectReadingBattery)
+        DirectBleProgress.FETCHING_ACTIVITY -> L10n.text(L10n.settingsDirectFetchingActivity)
     }
 }
+
+private const val MAX_DIRECT_LOG_ENTRIES = 1_000
+private const val MAX_DIRECT_LOG_MESSAGE_CHARS = 600

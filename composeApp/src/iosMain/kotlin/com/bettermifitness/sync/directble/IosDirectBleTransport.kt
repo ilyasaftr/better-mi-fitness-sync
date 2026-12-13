@@ -65,6 +65,7 @@ private val BATTERY_LEVEL_CHARACTERISTIC = CBUUID.UUIDWithString("2A19")
 private const val CONNECTION_TIMEOUT_MS = 20_000L
 private const val SCAN_TIMEOUT_MS = 20_000L
 private const val SCAN_NAME_PREFERENCE_MS = 1_500L
+private const val SCAN_LOG_INTERVAL = 25
 private const val WRITE_TIMEOUT_MS = 5_000L
 private const val BATTERY_READ_TIMEOUT_MS = 3_000L
 private const val BATTERY_DISCOVERY_TIMEOUT_MS = 2_000L
@@ -123,6 +124,10 @@ private class IosDirectBleTransport : DirectBleTransport {
         delegate.updateDiagnosticAuthResponse(type, subtype)
     }
 
+    override fun setDiagnosticLogSink(sink: (String) -> Unit) {
+        delegate.setDiagnosticLogSink(sink)
+    }
+
     override suspend fun connect(
         target: DirectBleTarget,
         onProgress: (DirectBleProgress) -> Unit,
@@ -160,6 +165,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
     private var retrievedConnectedCount = 0
     private var scanFoundCount = 0
     private var diagnosticCentralState = "unknown"
+    private var diagnosticLogSink: (String) -> Unit = {}
 
     fun diagnostics(): DirectBleDiagnostics = DirectBleDiagnostics(
         stage = diagnosticStage,
@@ -184,6 +190,10 @@ private class IosCoreBluetoothDelegate : NSObject(),
         diagnosticAuthResponseSubtype = subtype
     }
 
+    fun setDiagnosticLogSink(sink: (String) -> Unit) {
+        diagnosticLogSink = sink
+    }
+
     suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
         this.target = target
         diagnosticStage = "waiting_for_bluetooth"
@@ -197,14 +207,17 @@ private class IosCoreBluetoothDelegate : NSObject(),
         batteryReady = CompletableDeferred()
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { poweredOn.await() }
         diagnosticCentralState = centralStateName(central)
+        diagnosticLogSink("central state=$diagnosticCentralState")
         val selected = findPeripheral(target, onProgress)
         peripheral = selected
         selected.delegate = this
         diagnosticStage = "connecting"
         onProgress(DirectBleProgress.CONNECTING)
+        diagnosticLogSink("connect requested")
         central.connectPeripheral(selected, options = null)
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
         diagnosticStage = "discovering_services"
+        diagnosticLogSink("service discovery requested services=FE95,180F")
         selected.discoverServices(listOf(FE95_SERVICE, BATTERY_SERVICE))
         withDirectBleTimeout(CONNECTION_TIMEOUT_MS) { notificationsReady.await() }
         diagnosticStage = "notifications_ready"
@@ -219,16 +232,19 @@ private class IosCoreBluetoothDelegate : NSObject(),
         val connectedPeripherals = central.retrieveConnectedPeripheralsWithServices(listOf(FE95_SERVICE))
             .filterIsInstance<CBPeripheral>()
         retrievedConnectedCount = connectedPeripherals.size
+        diagnosticLogSink("retrieved-connected service=FE95 count=$retrievedConnectedCount")
         preferredWearableCandidate(connectedPeripherals) { candidate ->
             nameMatches(candidate.name.orEmpty(), target)
         }?.let { connected ->
             diagnosticStage = "connected_peripheral_found"
+            diagnosticLogSink("retrieved-connected candidate=matched")
             onProgress(DirectBleProgress.FOUND)
             return connected
         }
 
         knownPeripheral(target)?.let { known ->
             diagnosticStage = "known_peripheral_found"
+            diagnosticLogSink("known peripheral identifier retrieved=true")
             onProgress(DirectBleProgress.FOUND)
             return known
         }
@@ -236,6 +252,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
         preferredScanPeripheral = CompletableDeferred()
         firstScanPeripheral = CompletableDeferred()
         diagnosticStage = "scan"
+        diagnosticLogSink("scan started service-filter=none")
         central.scanForPeripheralsWithServices(null, options = null)
         val selected = try {
             withTimeout(SCAN_TIMEOUT_MS) {
@@ -267,6 +284,11 @@ private class IosCoreBluetoothDelegate : NSObject(),
         val characteristic = writeCharacteristic ?: error("Band write channel is unavailable")
         val mtu = connectedPeripheral.maximumWriteValueLengthForType(CBCharacteristicWriteWithoutResponse).toInt()
         val chunkSize = mtu.coerceAtLeast(MIN_WRITE_CHUNK_BYTES)
+        val chunks = (value.size + chunkSize - 1) / chunkSize
+        diagnosticLogSink(
+            "gatt write uuid=${characteristic.UUID.UUIDString} bytes=${value.size} chunks=$chunks " +
+                "mode=without-response",
+        )
         writeMutex.withLock {
             var offset = 0
             while (offset < value.size) {
@@ -306,6 +328,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
 
     override fun centralManagerDidUpdateState(central: CBCentralManager) {
         diagnosticCentralState = centralStateName(central)
+        diagnosticLogSink("central state=$diagnosticCentralState")
         if (central.state == CBCentralManagerStatePoweredOn) {
             poweredOn.complete(Unit)
         }
@@ -319,16 +342,21 @@ private class IosCoreBluetoothDelegate : NSObject(),
     ) {
         val expectedTarget = target ?: return
         scanFoundCount++
+        if (scanFoundCount == 1 || scanFoundCount % SCAN_LOG_INTERVAL == 0) {
+            diagnosticLogSink("scan result count=$scanFoundCount")
+        }
         val advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         val name = advertisedName ?: didDiscoverPeripheral.name.orEmpty()
         val nameMatchesTarget = nameMatches(name, expectedTarget)
         if (!matchesWearableAdvertisement(name, expectedTarget, advertisesFe95(advertisementData))) return
+        diagnosticLogSink("scan candidate matched result=$scanFoundCount name-match=$nameMatchesTarget")
         firstScanPeripheral.complete(didDiscoverPeripheral)
         if (nameMatchesTarget) preferredScanPeripheral.complete(didDiscoverPeripheral)
     }
 
     override fun centralManager(central: CBCentralManager, didConnectPeripheral: CBPeripheral) {
         diagnosticStage = "connected"
+        diagnosticLogSink("connect callback success")
         target?.let { selectedTarget ->
             NSUserDefaults.standardUserDefaults.setObject(
                 didConnectPeripheral.identifier.UUIDString,
@@ -344,6 +372,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
         error: NSError?,
     ) {
         diagnosticStage = "connect_failed"
+        diagnosticLogSink("connect callback failed code=${error?.code ?: "none"}")
         connected.completeExceptionally(IllegalStateException("Could not connect to the band"))
     }
 
@@ -354,16 +383,19 @@ private class IosCoreBluetoothDelegate : NSObject(),
         isReconnecting: Boolean,
         error: NSError?,
     ) {
+        diagnosticLogSink("disconnect callback code=${error?.code ?: 0} reconnecting=$isReconnecting")
         notifications.close()
     }
 
     override fun peripheral(peripheral: CBPeripheral, didDiscoverServices: NSError?) {
         if (didDiscoverServices != null) {
             diagnosticStage = "service_discovery_failed"
+            diagnosticLogSink("service discovery failed code=${didDiscoverServices.code}")
             notificationsReady.completeExceptionally(IllegalStateException("Band services are unavailable"))
             return
         }
         val services = peripheral.services.orEmpty().filterIsInstance<CBService>()
+        services.forEach { diagnosticLogSink("service discovered uuid=${it.UUID.UUIDString}") }
         val channelService = services.firstOrNull { it.UUID.isEqual(FE95_SERVICE) }
         if (channelService == null) {
             diagnosticStage = "channel_unavailable"
@@ -371,6 +403,10 @@ private class IosCoreBluetoothDelegate : NSObject(),
             return
         }
         diagnosticStage = "discovering_characteristics"
+        diagnosticLogSink(
+            "characteristic discovery requested service=${channelService.UUID.UUIDString} " +
+                "uuids=005E,005F",
+        )
         peripheral.discoverCharacteristics(
             listOf(V2_NOTIFY_CHARACTERISTIC, V2_WRITE_CHARACTERISTIC),
             forService = channelService,
@@ -387,11 +423,18 @@ private class IosCoreBluetoothDelegate : NSObject(),
     ) {
         if (error != null) {
             diagnosticStage = "characteristic_discovery_failed"
+            diagnosticLogSink("characteristic discovery failed code=${error.code}")
             notificationsReady.completeExceptionally(IllegalStateException("Band characteristics are unavailable"))
             return
         }
         val characteristics = didDiscoverCharacteristicsForService.characteristics.orEmpty()
             .filterIsInstance<CBCharacteristic>()
+        characteristics.forEach { characteristic ->
+            diagnosticLogSink(
+                "characteristic discovered uuid=${characteristic.UUID.UUIDString} " +
+                    "properties=${characteristic.properties}",
+            )
+        }
         if (didDiscoverCharacteristicsForService.UUID.isEqual(BATTERY_SERVICE)) {
             batteryCharacteristic = characteristics.firstOrNull {
                 it.UUID.isEqual(BATTERY_LEVEL_CHARACTERISTIC)
@@ -409,6 +452,7 @@ private class IosCoreBluetoothDelegate : NSObject(),
         notifyCharacteristic = notify
         writeCharacteristic = write
         diagnosticStage = "enabling_notifications"
+        diagnosticLogSink("notification enable requested uuid=${notify.UUID.UUIDString}")
         peripheral.setNotifyValue(true, forCharacteristic = notify)
     }
 
@@ -419,6 +463,11 @@ private class IosCoreBluetoothDelegate : NSObject(),
         error: NSError?,
     ) {
         if (didUpdateNotificationStateForCharacteristic.UUID.isEqual(V2_NOTIFY_CHARACTERISTIC)) {
+            diagnosticLogSink(
+                "notification state uuid=${didUpdateNotificationStateForCharacteristic.UUID.UUIDString} " +
+                    "enabled=${didUpdateNotificationStateForCharacteristic.isNotifying} " +
+                    "code=${error?.code ?: 0}",
+            )
             if (error == null && didUpdateNotificationStateForCharacteristic.isNotifying) {
                 diagnosticStage = "notifications_ready"
                 notificationsReady.complete(Unit)
@@ -437,18 +486,35 @@ private class IosCoreBluetoothDelegate : NSObject(),
         didUpdateValueForCharacteristic: CBCharacteristic,
         error: NSError?,
     ) {
-        if (error != null) return
+        if (error != null) {
+            diagnosticLogSink(
+                "characteristic update failed uuid=${didUpdateValueForCharacteristic.UUID.UUIDString} " +
+                    "code=${error.code}",
+            )
+            return
+        }
         val value = didUpdateValueForCharacteristic.value?.toByteArray() ?: return
         when {
-            didUpdateValueForCharacteristic.UUID.isEqual(V2_NOTIFY_CHARACTERISTIC) ->
+            didUpdateValueForCharacteristic.UUID.isEqual(V2_NOTIFY_CHARACTERISTIC) -> {
+                diagnosticLogSink(
+                    "notification received uuid=${didUpdateValueForCharacteristic.UUID.UUIDString} bytes=${value.size}",
+                )
                 notifications.trySend(value)
-            didUpdateValueForCharacteristic.UUID.isEqual(BATTERY_LEVEL_CHARACTERISTIC) ->
+            }
+            didUpdateValueForCharacteristic.UUID.isEqual(BATTERY_LEVEL_CHARACTERISTIC) -> {
+                diagnosticLogSink(
+                    "battery notification uuid=${didUpdateValueForCharacteristic.UUID.UUIDString} bytes=${value.size}",
+                )
                 batteryReads.trySend(value)
+            }
         }
     }
 
     override fun peripheralIsReadyToSendWriteWithoutResponse(peripheral: CBPeripheral) {
-        if (peripheral == this.peripheral) writeReady.trySend(Unit)
+        if (peripheral == this.peripheral) {
+            diagnosticLogSink("write ready without response")
+            writeReady.trySend(Unit)
+        }
     }
 
     private fun nameMatches(advertisedName: String, expected: DirectBleTarget): Boolean {
