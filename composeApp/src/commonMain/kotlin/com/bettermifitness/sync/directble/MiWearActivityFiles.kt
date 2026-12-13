@@ -383,7 +383,7 @@ internal class MiWearActivityPreviewBuilder(
     private var maximumHeartRate: Int? = null
     private val activityLevelCounts = mutableMapOf<Int, Int>()
     private val activityTypeCounts = mutableMapOf<Int, Int>()
-    private val summaryFieldKeys = sortedSetOf<String>()
+    private val summaryFieldKeys = mutableSetOf<String>()
     private val downloadedIds = mutableSetOf<MiWearActivityFileId>()
 
     fun hasFile(fileId: MiWearActivityFileId): Boolean = fileId in downloadedIds
@@ -401,7 +401,7 @@ internal class MiWearActivityPreviewBuilder(
                 latestSummarySteps = steps
             }
         }
-        summaryFieldKeys += records.summaryFieldKeys
+        summaryFieldKeys.addAll(records.summaryFieldKeys)
         records.minuteSamples.forEach { sample ->
             sample.steps?.let { steps ->
                 val value = MiWearTimedValue(sample.timestampSeconds, steps)
@@ -470,7 +470,7 @@ internal class MiWearActivityPreviewBuilder(
         maximumHeartRate = maximumHeartRate,
         activityLevelCounts = activityLevelCounts.toMap(),
         activityTypeCounts = activityTypeCounts.toMap(),
-        summaryFieldKeys = summaryFieldKeys.toList(),
+        summaryFieldKeys = summaryFieldKeys.sorted(),
         warnings = warnings.map { (code, count) -> if (count == 1) code else "$code x$count" },
     )
 
