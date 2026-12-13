@@ -182,6 +182,9 @@ internal data class DirectBleDiagnostics(
     val retrievedConnectedCount: Int,
     val scanFoundCount: Int,
     val centralState: String,
+    val authStep: String = "not_started",
+    val authResponseType: Int? = null,
+    val authResponseSubtype: Int? = null,
 )
 
 internal enum class DirectBleFailureKind {
@@ -236,6 +239,7 @@ internal interface DirectBleTransport {
     fun diagnostics(): DirectBleDiagnostics? = null
     fun updateDiagnosticStage(progress: DirectBleProgress) = Unit
     fun updateDiagnosticStep(step: String) = Unit
+    fun updateDiagnosticAuthResponse(type: Int?, subtype: Int?) = Unit
     suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit)
     suspend fun write(value: ByteArray)
     suspend fun receiveNotification(): ByteArray
@@ -313,7 +317,7 @@ internal class MiWearV2Connection(
         sessionConfigReceived: Boolean,
     ): MiWearSessionKeys {
         transport.updateDiagnosticStage(DirectBleProgress.AUTHENTICATING)
-        transport.updateDiagnosticStep(if (sessionConfigReceived) "session_restart_auth" else "session_config")
+        transport.updateDiagnosticStep(if (sessionConfigReceived) "session-restart-auth" else "session-config")
         onProgress(DirectBleProgress.AUTHENTICATING)
         var derivedKeys: MiWearSessionKeys? = null
         var phoneNonce: ByteArray? = null
@@ -324,13 +328,18 @@ internal class MiWearV2Connection(
         var encryptedDeviceInfo: ByteArray? = null
         try {
             if (!sessionConfigReceived) {
-                transport.updateDiagnosticStep("session_config")
+                transport.updateDiagnosticStep("session-config-sent")
+                transport.updateDiagnosticAuthResponse(null, null)
                 transport.write(MiWearFrameCodec.sessionConfig())
-                nextFrame(
+                transport.updateDiagnosticStep("session-config-wait")
+                val sessionConfigResponse = nextFrame(
                     timeoutMillis = SESSION_TIMEOUT_MS,
                     predicate = MiWearFrameCodec::isSessionConfigResponse,
                 )
-                    ?: throw DirectBleTimeoutException()
+                if (sessionConfigResponse == null) {
+                    failAuthenticationTimeout("session-config-timeout")
+                }
+                transport.updateDiagnosticStep("session-config-accepted")
             }
 
             var keys: MiWearSessionKeys? = null
@@ -338,13 +347,30 @@ internal class MiWearV2Connection(
             while (keys == null) {
                 val phoneNonceBytes = CryptographyRandom.Default.nextBytes(AUTH_NONCE_BYTES)
                 phoneNonce = phoneNonceBytes
-                transport.updateDiagnosticStep("phone_nonce")
+                transport.updateDiagnosticStep("nonce-sent")
+                transport.updateDiagnosticAuthResponse(null, null)
                 sendPlainCommand(MiWearProto.phoneNonceCommand(phoneNonceBytes))
 
-                transport.updateDiagnosticStep("watch_nonce")
-                val receivedWatchNonce = nextCommand(timeoutMillis = AUTH_TIMEOUT_MS) { command ->
-                    command.type == AUTH_COMMAND_TYPE && command.subtype == AUTH_NONCE_SUBTYPE
-                }?.watchNonce ?: throw DirectBleTimeoutException()
+                transport.updateDiagnosticStep("watch-nonce-wait")
+                val nonceResponse = nextCommand(timeoutMillis = AUTH_TIMEOUT_MS) { command ->
+                    command.type == AUTH_COMMAND_TYPE
+                }
+                if (nonceResponse == null) {
+                    failAuthenticationTimeout("watch-nonce-timeout")
+                }
+                if (nonceResponse.subtype == AUTH_PAIRING_SUBTYPE) {
+                    clearWatchNonce(nonceResponse)
+                    failAuthentication("pairing-confirmation-required")
+                }
+                if (nonceResponse.subtype != AUTH_NONCE_SUBTYPE) {
+                    clearWatchNonce(nonceResponse)
+                    failAuthentication("watch-nonce-rejected")
+                }
+                val receivedWatchNonce = nonceResponse.watchNonce
+                if (receivedWatchNonce == null) {
+                    failAuthentication("watch-nonce-response-invalid")
+                }
+                transport.updateDiagnosticStep("watch-nonce-received")
                 watchNonce = receivedWatchNonce
 
                 val candidateKeys = MiWearCrypto.deriveSessionKeys(
@@ -359,13 +385,15 @@ internal class MiWearV2Connection(
                     receivedHmac = receivedWatchNonce.hmac,
                 )
                 if (validProof) {
+                    transport.updateDiagnosticStep("nonce-verified")
                     keys = candidateKeys
                 } else {
                     candidateKeys.clear()
                     nonceAttempts++
                     if (nonceAttempts >= MAX_AUTH_NONCE_ATTEMPTS) {
-                        throw DirectBleAuthenticationException()
+                        failAuthentication("nonce-proof-mismatch")
                     }
+                    transport.updateDiagnosticStep("nonce-proof-mismatch")
                     phoneNonceBytes.fill(0)
                     receivedWatchNonce.nonce.fill(0)
                     receivedWatchNonce.hmac.fill(0)
@@ -394,20 +422,31 @@ internal class MiWearV2Connection(
                 plaintext = deviceInfoBytes,
             )
             encryptedDeviceInfo = encryptedDeviceInfoBytes
-            transport.updateDiagnosticStep("auth_step3")
+            transport.updateDiagnosticStep("auth-step3-sent")
+            transport.updateDiagnosticAuthResponse(null, null)
             sendPlainCommand(
                 MiWearProto.authStep3Command(encryptedNonceProof, encryptedDeviceInfoBytes),
             )
-            transport.updateDiagnosticStep("auth_confirmation")
-            val confirmed = nextCommand(timeoutMillis = AUTH_TIMEOUT_MS) { command ->
-                command.type == AUTH_COMMAND_TYPE && command.subtype == AUTH_STEP3_SUBTYPE
+            transport.updateDiagnosticStep("auth-confirmation-wait")
+            val confirmation = nextCommand(timeoutMillis = AUTH_TIMEOUT_MS) { command ->
+                command.type == AUTH_COMMAND_TYPE && command.subtype != AUTH_NONCE_SUBTYPE
             }
-            if (confirmed == null) {
+            if (confirmation == null) {
                 session.clear()
-                throw DirectBleTimeoutException()
+                failAuthenticationTimeout("auth-confirmation-timeout")
+            }
+            if (confirmation.subtype == AUTH_PAIRING_SUBTYPE) {
+                clearWatchNonce(confirmation)
+                session.clear()
+                failAuthentication("pairing-confirmation-required")
+            }
+            if (confirmation.subtype != AUTH_STEP3_SUBTYPE) {
+                clearWatchNonce(confirmation)
+                session.clear()
+                failAuthentication("auth-confirmation-rejected")
             }
             authenticated = true
-            transport.updateDiagnosticStep("post_auth_init")
+            transport.updateDiagnosticStep("post-auth-init")
             sendPostAuthInitialization(session)
             return session
         } catch (error: Throwable) {
@@ -425,6 +464,23 @@ internal class MiWearV2Connection(
             deviceInfo?.fill(0)
             ccmNonce?.fill(0)
             encryptedDeviceInfo?.fill(0)
+        }
+    }
+
+    private fun failAuthentication(step: String): Nothing {
+        transport.updateDiagnosticStep(step)
+        throw DirectBleAuthenticationException()
+    }
+
+    private fun failAuthenticationTimeout(step: String): Nothing {
+        transport.updateDiagnosticStep(step)
+        throw DirectBleTimeoutException()
+    }
+
+    private fun clearWatchNonce(command: MiWearCommand) {
+        command.watchNonce?.let {
+            it.nonce.fill(0)
+            it.hmac.fill(0)
         }
     }
 
@@ -592,6 +648,9 @@ internal class MiWearV2Connection(
                 if (plain !== payload) plain.fill(0)
                 payload.fill(0)
             } ?: continue
+            if (command.type == AUTH_COMMAND_TYPE) {
+                transport.updateDiagnosticAuthResponse(command.type, command.subtype)
+            }
             if (predicate(command)) return command
             command.watchNonce?.let {
                 it.nonce.fill(0)
@@ -642,6 +701,7 @@ internal class MiWearV2Connection(
         const val AUTH_COMMAND_TYPE = 1
         const val AUTH_NONCE_SUBTYPE = 26
         const val AUTH_STEP3_SUBTYPE = 27
+        const val AUTH_PAIRING_SUBTYPE = 16
         const val SYSTEM_COMMAND_TYPE = 2
         const val BATTERY_SUBTYPE = 1
         const val DEVICE_INFO_SUBTYPE = 2

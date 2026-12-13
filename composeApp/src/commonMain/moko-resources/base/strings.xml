@@ -217,7 +217,7 @@
     <string name="settings_direct_not_found">Wearable not found. Keep it nearby and try again.</string>
     <string name="settings_direct_auth_failed">Authentication failed. Refresh paired devices and try again.</string>
     <string name="settings_direct_timeout">The connection timed out. Keep the band nearby and try again.</string>
-    <string name="settings_direct_diagnostic">Details: stage=%1$s, retrieved-connected=%2$d, scan-found=%3$d, central-state=%4$s</string>
+    <string name="settings_direct_diagnostic">Details: stage=%1$s, retrieved-connected=%2$d, scan-found=%3$d, central-state=%4$s, auth-step=%5$s, auth-response=%6$s</string>
     <string name="settings_direct_permission">Allow Bluetooth access to connect.</string>
     <string name="settings_direct_privacy">The BLE auth key is stored in encrypted device storage and cleared when you log out.</string>
     <string name="settings_dynamic_color">Dynamic color</string>

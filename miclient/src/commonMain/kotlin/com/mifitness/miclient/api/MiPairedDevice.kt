@@ -41,7 +41,7 @@ object MiPairedDeviceParser {
             val sourceObject = source.asObject() ?: return@mapNotNull null
             val detail = sourceObject["detail"].asObject() ?: return@mapNotNull null
             val authKey = detail["encrypt_key"]?.jsonPrimitive?.content
-                ?.takeIf(::isAuthKey)
+                ?.normalizeAuthKey()
                 ?: return@mapNotNull null
             val name = sourceObject.stringValue("name").orEmpty()
             val model = sourceObject.stringValue("model").orEmpty()
@@ -60,8 +60,14 @@ object MiPairedDeviceParser {
         }
     }
 
-    private fun isAuthKey(value: String): Boolean =
-        value.length == AUTH_KEY_HEX_LENGTH && value.all { it.isHexDigit() }
+    private fun String.normalizeAuthKey(): String? {
+        val normalized = trim().let { value ->
+            if (value.startsWith("0x", ignoreCase = true)) value.drop(2) else value
+        }
+        return normalized.takeIf { value ->
+            value.length == AUTH_KEY_HEX_LENGTH && value.all { it.isHexDigit() }
+        }
+    }
 
     private fun String.hexToBytes(): ByteArray =
         chunked(2).map { it.toInt(16).toByte() }.toByteArray()

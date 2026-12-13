@@ -119,6 +119,10 @@ private class IosDirectBleTransport : DirectBleTransport {
         delegate.updateDiagnosticStep(step)
     }
 
+    override fun updateDiagnosticAuthResponse(type: Int?, subtype: Int?) {
+        delegate.updateDiagnosticAuthResponse(type, subtype)
+    }
+
     override suspend fun connect(
         target: DirectBleTarget,
         onProgress: (DirectBleProgress) -> Unit,
@@ -150,6 +154,9 @@ private class IosCoreBluetoothDelegate : NSObject(),
     private var notifyCharacteristic: CBCharacteristic? = null
     private var batteryCharacteristic: CBCharacteristic? = null
     private var diagnosticStage = "idle"
+    private var diagnosticAuthStep = "not_started"
+    private var diagnosticAuthResponseType: Int? = null
+    private var diagnosticAuthResponseSubtype: Int? = null
     private var retrievedConnectedCount = 0
     private var scanFoundCount = 0
     private var diagnosticCentralState = "unknown"
@@ -159,6 +166,9 @@ private class IosCoreBluetoothDelegate : NSObject(),
         retrievedConnectedCount = retrievedConnectedCount,
         scanFoundCount = scanFoundCount,
         centralState = diagnosticCentralState,
+        authStep = diagnosticAuthStep,
+        authResponseType = diagnosticAuthResponseType,
+        authResponseSubtype = diagnosticAuthResponseSubtype,
     )
 
     fun updateDiagnosticStage(progress: DirectBleProgress) {
@@ -166,12 +176,20 @@ private class IosCoreBluetoothDelegate : NSObject(),
     }
 
     fun updateDiagnosticStep(step: String) {
-        diagnosticStage = step
+        diagnosticAuthStep = step
+    }
+
+    fun updateDiagnosticAuthResponse(type: Int?, subtype: Int?) {
+        diagnosticAuthResponseType = type
+        diagnosticAuthResponseSubtype = subtype
     }
 
     suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
         this.target = target
         diagnosticStage = "waiting_for_bluetooth"
+        diagnosticAuthStep = "not_started"
+        diagnosticAuthResponseType = null
+        diagnosticAuthResponseSubtype = null
         retrievedConnectedCount = 0
         scanFoundCount = 0
         connected = CompletableDeferred()

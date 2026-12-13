@@ -43,6 +43,15 @@ class MiWearCryptoTest {
 
             val proof = hex("17aa8eecac21d9d71cba6ea653d126d77abc2f4d0357f1cce01d433d40e42235")
             assertTrue(MiWearCrypto.verifyWatchProof(keys.decryptionKey, watchNonce, phoneNonce, proof))
+            val phoneProofInput = phoneNonce + watchNonce
+            try {
+                assertHexEquals(
+                    "7e6e4d786282c1af4441b2ed315da93c8ae2c820a72df584d62315d73913a9dc",
+                    MiWearCrypto.hmacSha256(keys.encryptionKey, phoneProofInput),
+                )
+            } finally {
+                phoneProofInput.fill(0)
+            }
             assertFalse(MiWearCrypto.verifyWatchProof(keys.decryptionKey, watchNonce, phoneNonce, proof.copyOf().also {
                 it[0] = (it[0].toInt() xor 1).toByte()
             }))
@@ -73,6 +82,44 @@ class MiWearCryptoTest {
         assertContentEquals(plaintext, MiWearCrypto.decryptCcm(key, nonce, encrypted))
         val tampered = encrypted.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
         assertNull(MiWearCrypto.decryptCcm(key, nonce, tampered))
+    }
+
+    @Test
+    fun authDeviceInfoCcm_matchesFreebandNonceAndTagVector() = runTest {
+        val authKey = ByteArray(16) { it.toByte() }
+        val phoneNonce = ByteArray(16) { (0x10 + it).toByte() }
+        val watchNonce = ByteArray(16) { (0x20 + it).toByte() }
+        val keys = MiWearCrypto.deriveSessionKeys(authKey, phoneNonce, watchNonce)
+        val nonce = keys.encryptionNonce + ByteArray(8)
+        val companion = hex("08011a0942616e6450726f626520ffffffff0f")
+        try {
+            assertHexEquals(
+                "806ca21561ee28be15582142ea0d5b694f411f82ce2739",
+                MiWearCrypto.encryptCcm(keys.encryptionKey, nonce, companion),
+            )
+        } finally {
+            keys.clear()
+            authKey.fill(0)
+            phoneNonce.fill(0)
+            watchNonce.fill(0)
+            nonce.fill(0)
+            companion.fill(0)
+        }
+    }
+
+    @Test
+    fun aesCcm_matchesIndependentFreebandVector() = runTest {
+        val key = ByteArray(16) { it.toByte() }
+        val nonce = ByteArray(12) { (48 + it).toByte() }
+        val plaintext = "BandProbe companion device test vector!".encodeToByteArray()
+
+        val encrypted = MiWearCrypto.encryptCcm(key, nonce, plaintext)
+
+        assertHexEquals(
+            "850f66ad737777e154492ec72450f2503e6b4f7795c9b01fc021a537c7bb8e9cb5fa31ab45db8b8c945215",
+            encrypted,
+        )
+        assertContentEquals(plaintext, MiWearCrypto.decryptCcm(key, nonce, encrypted))
     }
 
     private fun assertHexEquals(expected: String, actual: ByteArray) {

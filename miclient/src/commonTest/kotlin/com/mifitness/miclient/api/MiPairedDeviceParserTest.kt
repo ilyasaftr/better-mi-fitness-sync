@@ -45,6 +45,32 @@ class MiPairedDeviceParserTest {
     }
 
     @Test
+    fun acceptsHexAuthKeyPrefixButNeverUsesBeaconKeyAsAuthKey() = runTest {
+        val response = Json.parseToJsonElement(
+            """
+                {"code":0,"result":{"list":[
+                  {"name":"Prefixed","model":"band","detail":{"encrypt_key":"0x00112233445566778899aabbccddeeff"}},
+                  {"name":"Beacon only","model":"band","detail":{"beaconkey":"00112233445566778899aabbccddeeff"}}
+                ]}}
+            """.trimIndent(),
+        )
+
+        val devices = MiPairedDeviceParser.parse(response)
+
+        assertEquals(1, devices.size)
+        assertEquals("Prefixed", devices.single().name)
+        assertContentEquals(
+            byteArrayOf(
+                0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77.toByte(),
+                0x88.toByte(), 0x99.toByte(), 0xaa.toByte(), 0xbb.toByte(),
+                0xcc.toByte(), 0xdd.toByte(), 0xee.toByte(), 0xff.toByte(),
+            ),
+            devices.single().copyAuthKey(),
+        )
+        devices.forEach { it.clearAuthKey() }
+    }
+
+    @Test
     fun rejectsBusinessErrorsWithoutEchoingResponseData() = runTest {
         val response = Json.parseToJsonElement("""{"code":7,"message":"private response"}""")
 

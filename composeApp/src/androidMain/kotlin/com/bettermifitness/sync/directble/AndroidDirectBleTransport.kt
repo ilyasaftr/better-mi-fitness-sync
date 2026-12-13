@@ -72,6 +72,9 @@ private class AndroidDirectBleTransport : DirectBleTransport {
     private var notificationReady = CompletableDeferred<Unit>()
     private var disconnectResult = CompletableDeferred<Unit>()
     private var diagnosticStage = "idle"
+    private var diagnosticAuthStep = "not_started"
+    private var diagnosticAuthResponseType: Int? = null
+    private var diagnosticAuthResponseSubtype: Int? = null
     private var retrievedConnectedCount = 0
     private var scanFoundCount = 0
     private var diagnosticCentralState = "unknown"
@@ -81,6 +84,9 @@ private class AndroidDirectBleTransport : DirectBleTransport {
         retrievedConnectedCount = retrievedConnectedCount,
         scanFoundCount = scanFoundCount,
         centralState = diagnosticCentralState,
+        authStep = diagnosticAuthStep,
+        authResponseType = diagnosticAuthResponseType,
+        authResponseSubtype = diagnosticAuthResponseSubtype,
     )
 
     override fun updateDiagnosticStage(progress: DirectBleProgress) {
@@ -88,11 +94,19 @@ private class AndroidDirectBleTransport : DirectBleTransport {
     }
 
     override fun updateDiagnosticStep(step: String) {
-        diagnosticStage = step
+        diagnosticAuthStep = step
+    }
+
+    override fun updateDiagnosticAuthResponse(type: Int?, subtype: Int?) {
+        diagnosticAuthResponseType = type
+        diagnosticAuthResponseSubtype = subtype
     }
 
     override suspend fun connect(target: DirectBleTarget, onProgress: (DirectBleProgress) -> Unit) {
         diagnosticStage = "checking_permissions"
+        diagnosticAuthStep = "not_started"
+        diagnosticAuthResponseType = null
+        diagnosticAuthResponseSubtype = null
         requirePermissions()
         val adapter = manager.adapter ?: run {
             diagnosticCentralState = "unavailable"

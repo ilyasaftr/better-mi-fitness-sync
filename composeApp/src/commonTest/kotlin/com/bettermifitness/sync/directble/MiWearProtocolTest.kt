@@ -136,6 +136,34 @@ class MiWearProtocolTest {
     }
 
     @Test
+    fun firstPhoneNonceFrame_matchesIndependentV2Vector() {
+        val nonceCommand = MiWearProto.phoneNonceCommand(ByteArray(16) { it.toByte() })
+
+        assertHexEquals(
+            "a5a503001d00d7f701010801101a1a15f201120a10000102030405060708090a0b0c0d0e0f",
+            MiWearFrameCodec.data(
+                sequence = 0,
+                channel = MiWearFrameCodec.CHANNEL_PROTOBUF,
+                opcode = MiWearFrameCodec.OPCODE_PLAIN,
+                payload = nonceCommand,
+            ),
+        )
+    }
+
+    @Test
+    fun authStep3Command_matchesIndependentFreebandVector() {
+        assertHexEquals(
+            "0801101b1a3e82023b0a20" +
+                "7e6e4d786282c1af4441b2ed315da93c8ae2c820a72df584d62315d73913a9dc" +
+                "1217806ca21561ee28be15582142ea0d5b694f411f82ce2739",
+            MiWearProto.authStep3Command(
+                encryptedNonces = hex("7e6e4d786282c1af4441b2ed315da93c8ae2c820a72df584d62315d73913a9dc"),
+                encryptedDeviceInfo = hex("806ca21561ee28be15582142ea0d5b694f411f82ce2739"),
+            ),
+        )
+    }
+
+    @Test
     fun iosDeviceInfoEncodesIosTypeApiLevelCapabilityAndPhoneLanguage() {
         assertHexEquals(
             "0801150000d0411a066950686f6e6520ffffffff0f2a02454e",
@@ -201,6 +229,11 @@ class MiWearProtocolTest {
         assertEquals(26, authCommand.subtype)
         assertContentEquals(watchNonce, authCommand.watchNonce?.nonce)
         assertContentEquals(proof, authCommand.watchNonce?.hmac)
+
+        val pairingCommand = MiWearProto.parseCommand(hex("08011010"))
+        assertNotNull(pairingCommand)
+        assertEquals(1, pairingCommand.type)
+        assertEquals(16, pairingCommand.subtype)
 
         val batteryCommand = MiWearProto.parseCommand(hex("080210012202082e"))
         assertNotNull(batteryCommand)

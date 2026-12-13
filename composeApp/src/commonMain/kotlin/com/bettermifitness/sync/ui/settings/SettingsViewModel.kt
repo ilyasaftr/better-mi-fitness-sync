@@ -349,6 +349,8 @@ class SettingsViewModel internal constructor(
                         it.retrievedConnectedCount,
                         it.scanFoundCount,
                         it.centralState,
+                        it.authStep,
+                        it.authResponseType?.let { type -> "$type/${it.authResponseSubtype ?: "unknown"}" } ?: "none",
                     )}"
                 } ?: L10n.text(message)
                 localState.update {
