@@ -134,10 +134,6 @@ object IosAppBridge : KoinComponent {
         vm.stopDirectLiveStats()
     }
 
-    fun setDirectLiveHeartRateToHealth(vm: SettingsViewModel, enabled: Boolean) {
-        vm.setDirectLiveHeartRateToHealth(enabled)
-    }
-
     fun dismissDirectLiveBatteryWarning(vm: SettingsViewModel) {
         vm.dismissDirectLiveBatteryWarning()
     }

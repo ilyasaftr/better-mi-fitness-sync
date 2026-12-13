@@ -185,9 +185,6 @@ final class SettingsStore: ObservableObject {
     func stopDirectLiveStats() {
         IosAppBridge.shared.stopDirectLiveStats(vm: vm)
     }
-    func setDirectLiveHeartRateToHealth(_ enabled: Bool) {
-        IosAppBridge.shared.setDirectLiveHeartRateToHealth(vm: vm, enabled: enabled)
-    }
     func dismissDirectLiveBatteryWarning() {
         IosAppBridge.shared.dismissDirectLiveBatteryWarning(vm: vm)
     }

@@ -723,7 +723,7 @@ actual class HealthWriter : HealthStore {
                             it.value == HKCategoryValueSleepAnalysisAsleepCore ||
                             it.value == HKCategoryValueSleepAnalysisAsleepUnspecified
                     }
-                    ?.maxByOrNull { it.endDate }
+                    ?.maxByOrNull { it.endDate.timeIntervalSinceReferenceDate }
                 continuation.resume(
                     latestAsleep?.let {
                         ((it.endDate.timeIntervalSinceReferenceDate -
