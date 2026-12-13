@@ -11,6 +11,8 @@
     <string name="health_checking">확인 중…</string>
     <string name="health_not_available">이 기기에서는 건강 서비스를 사용할 수 없습니다.</string>
     <string name="health_permissions_incomplete">쓰기 권한이 완전하지 않습니다 — 접근을 허용한 후 다시 시도하세요.</string>
+    <string name="health_weight_read_missing">%s에서 체지방과 제지방량을 읽어 Mi Fitness와 동기화할 수 있도록 허용하세요. 허용하지 않아도 체중은 동기화됩니다.</string>
+    <string name="weight_composition_rejected">체중은 Mi Fitness와 동기화되었지만 Mi가 체성분 값을 거부했습니다(%s). 다음 동기화에서 다시 시도합니다.</string>
     <string name="health_status_check_failed">건강 서비스 상태를 확인할 수 없습니다.</string>
     <string name="health_write_failed">건강 서비스를 사용할 수 없습니다.</string>
 

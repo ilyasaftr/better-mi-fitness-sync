@@ -11,6 +11,8 @@
     <string name="health_checking">Comprobando…</string>
     <string name="health_not_available">El servicio de salud no está disponible en este dispositivo.</string>
     <string name="health_permissions_incomplete">Permisos de escritura incompletos — otorga acceso e inténtalo de nuevo.</string>
+    <string name="health_weight_read_missing">Permite que %s lea la grasa corporal y la masa magra para que se sincronicen con Mi Fitness. El peso se sincroniza igualmente sin ello.</string>
+    <string name="weight_composition_rejected">El peso se sincronizó con Mi Fitness, pero Mi rechazó los valores de composición corporal (%s). Se reintentará en la próxima sincronización.</string>
     <string name="health_status_check_failed">No se pudo comprobar el estado del servicio de salud.</string>
     <string name="health_write_failed">El servicio de salud no está disponible.</string>
 

@@ -65,4 +65,34 @@ class MiDirectApiWeightUploadTest {
         assertTrue("\"time\":1700000000" in fallback)
         assertFalse("body_fat_rate" in fallback)
     }
+
+    @Test
+    fun compositionFieldNames_listsPresentFieldsWithoutValues() {
+        val fields = WeightUploadPayload.compositionFieldNames(
+            WeightMeasurement(
+                timestamp = 1_700_000_000L,
+                weightKg = 70.0,
+                bodyFatPercent = 20.0,
+                leanBodyMassKg = 54.0,
+            ),
+        )
+
+        assertTrue("body_fat_rate" in fields)
+        assertTrue("fat_free_body" in fields)
+        assertTrue("fat_mass" in fields)
+        assertFalse("bone_mass" in fields)
+        assertFalse(fields.any { it.contains("20") || it.contains("54") })
+    }
+
+    @Test
+    fun rejectionInfo_parsesCodeAndMessage() {
+        val rejected = Json.parseToJsonElement("""{"code":1001,"message":"bad field"}""")
+        val msgOnly = Json.parseToJsonElement("""{"code":2,"msg":"nope"}""")
+        val accepted = Json.parseToJsonElement("""{"code":0}""")
+
+        assertTrue(WeightUploadPayload.rejectionCode(rejected) == 1001)
+        assertTrue(WeightUploadPayload.rejectionMessage(rejected) == "bad field")
+        assertTrue(WeightUploadPayload.rejectionMessage(msgOnly) == "nope")
+        assertTrue(WeightUploadPayload.rejectionMessage(accepted) == null)
+    }
 }

@@ -11,6 +11,8 @@
     <string name="health_checking">পরীক্ষা করা হচ্ছে…</string>
     <string name="health_not_available">এই ডিভাইসে Health সেবা উপলব্ধ নয়।</string>
     <string name="health_permissions_incomplete">লেখার অনুমতি অসম্পূর্ণ — অ্যাক্সেস দিন এবং আবার চেষ্টা করুন।</string>
+    <string name="health_weight_read_missing">%s-কে শরীরের চর্বি ও চর্বিহীন ভর পড়ার অনুমতি দিন যাতে সেগুলো Mi Fitness-এ সিঙ্ক হয়। এটি ছাড়াও ওজন সিঙ্ক হয়।</string>
+    <string name="weight_composition_rejected">ওজন Mi Fitness-এ সিঙ্ক হয়েছে, কিন্তু Mi শরীরের গঠনের মানগুলো প্রত্যাখ্যান করেছে (%s)। পরের সিঙ্কে আবার চেষ্টা করা হবে।</string>
     <string name="health_status_check_failed">Health সেবার অবস্থা পরীক্ষা করা যায়নি।</string>
     <string name="health_write_failed">Health সেবা উপলব্ধ নয়।</string>
 

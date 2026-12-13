@@ -514,10 +514,23 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     actual override suspend fun hasWritePermissions(): Boolean {
         if (!isAvailable()) return false
         return try {
-            val needed = availablePermissions()
+            // Write access only: missing read permissions (weight body
+            // composition) are surfaced separately and must not block
+            // syncing or show the "grant write access" hint.
+            val needed = availableWritePermissions()
             if (needed.isEmpty()) return false
             val granted = client.permissionController.getGrantedPermissions()
             needed.all { it in granted }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    actual override suspend fun hasWeightReadPermissions(): Boolean {
+        if (!isAvailable()) return false
+        return try {
+            val granted = client.permissionController.getGrantedPermissions()
+            availableReadPermissions().all { it in granted }
         } catch (_: Exception) {
             false
         }
@@ -531,7 +544,10 @@ actual class HealthWriter(private val context: Context) : HealthStore {
             throw Exception(L10n.text(L10n.healthNotAvailable))
         }
         val granted = launcher(needed)
-        val missing = needed - granted
+        // Reads are requested for bidirectional weight sync, but only
+        // missing write access blocks syncing. Missing reads are
+        // surfaced through readiness instead of failing the request.
+        val missing = availableWritePermissions() - granted
         if (missing.isNotEmpty()) {
             throw Exception(L10n.text(L10n.healthPermissionsIncomplete))
         }
@@ -541,12 +557,13 @@ actual class HealthWriter(private val context: Context) : HealthStore {
 
     actual override suspend fun availabilityHint(): String? {
         return when (HealthConnectClient.getSdkStatus(context)) {
-            HealthConnectClient.SDK_AVAILABLE ->
-                if (hasWritePermissions()) {
-                    null
-                } else {
+            HealthConnectClient.SDK_AVAILABLE -> when {
+                !hasWritePermissions() ->
                     L10n.textFmt(L10n.homeAllowAccessDetail, healthServiceName())
-                }
+                !hasWeightReadPermissions() ->
+                    L10n.textFmt(L10n.healthWeightReadMissing, healthServiceName())
+                else -> null
+            }
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
                 L10n.text(L10n.healthNotAvailable)
             else ->

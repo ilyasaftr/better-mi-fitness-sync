@@ -51,6 +51,7 @@ data class SettingsUiState(
     val healthStatusTitle: String = "",
     val healthStatusDetail: String = "",
     val healthNeedsAction: Boolean = false,
+    val healthWeightReadMissing: Boolean = false,
     val loggedOut: Boolean = false,
     val logoutError: String? = null,
 )
@@ -153,6 +154,7 @@ class SettingsViewModel(
             healthStatusTitle = health.statusTitle,
             healthStatusDetail = health.statusDetail,
             healthNeedsAction = !health.isReady,
+            healthWeightReadMissing = health.weightReadPermissionsMissing,
             loggedOut = local.loggedOut,
             logoutError = local.logoutError,
         )

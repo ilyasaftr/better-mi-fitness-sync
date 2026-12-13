@@ -645,6 +645,12 @@ actual class HealthWriter : HealthStore {
         }
     }
 
+    actual override suspend fun hasWeightReadPermissions(): Boolean {
+        // HealthKit does not report read authorization, so this cannot
+        // be detected; returning true avoids a permanent false hint.
+        return true
+    }
+
     actual override suspend fun requestPermissions() {
         // Share set must be sample types only. Including HKCorrelationType (e.g. blood pressure)
         // makes HealthKit throw NSException via _throwIfAuthorizationDisallowedForSharing.

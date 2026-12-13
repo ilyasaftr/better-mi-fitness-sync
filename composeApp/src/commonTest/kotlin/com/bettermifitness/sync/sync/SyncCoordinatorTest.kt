@@ -307,6 +307,7 @@ class SyncCoordinatorTest {
         override fun healthServiceName(): String = "Test Health"
         override fun openHealthService() = Unit
         override suspend fun hasWritePermissions(): Boolean = available && permissionError == null
+        override suspend fun hasWeightReadPermissions(): Boolean = true
         override suspend fun requestPermissions() {
             permissionError?.let { throw Exception(it) }
         }
