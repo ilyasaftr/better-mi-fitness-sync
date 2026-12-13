@@ -279,7 +279,19 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         idOf: (Long) -> String,
     ) {
         for (ids in HealthRecordIds.legacyActivityIds(starts, idOf).chunked(500)) {
-            client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = ids)
+            // Best-effort cleanup: legacy hourly records may not exist
+            // (new install, or already deleted by an earlier sync), and
+            // Health Connect fails the whole delete transaction for a
+            // non-existing ID ("Request contains invalid UID"). The new
+            // records are already inserted, so a cleanup failure must
+            // not mark the metric as failed.
+            try {
+                client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = ids)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "could not delete legacy activity records", e)
+            }
         }
     }
 
