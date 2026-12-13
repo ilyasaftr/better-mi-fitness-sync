@@ -32,6 +32,13 @@ final class SettingsStore: ObservableObject {
         var healthNeedsAction: Bool = false
         var loggedOut: Bool = false
         var logoutError: String?
+        var directDevices: [DirectDeviceSummary] = []
+        var directDevicesLoading: Bool = false
+        var directBusy: Bool = false
+        var directStatusText: String = L10n.settingsDirectIdle
+        var directConnectedDeviceId: String?
+        var directBatteryLevel: Int32?
+        var directError: String?
     }
 
     let metricKeys: [String]
@@ -85,6 +92,13 @@ final class SettingsStore: ObservableObject {
         snap.healthNeedsAction = s.healthNeedsAction
         snap.loggedOut = s.loggedOut
         snap.logoutError = s.logoutError
+        snap.directDevices = (s.directDevices as? [DirectDeviceSummary]) ?? []
+        snap.directDevicesLoading = s.directDevicesLoading
+        snap.directBusy = s.directBusy
+        snap.directStatusText = s.directStatusText
+        snap.directConnectedDeviceId = s.directConnectedDeviceId
+        snap.directBatteryLevel = s.directBatteryLevel
+        snap.directError = s.directError
         state = snap
     }
 
@@ -101,6 +115,8 @@ final class SettingsStore: ObservableObject {
     }
 
     func refreshHealth() { vm.refreshHealth() }
+    func refreshDirectDevices() { vm.refreshDirectDevices() }
+    func connectDirect(_ deviceId: String) { vm.connectDirectDevice(deviceId: deviceId) }
     func openHealth() { vm.openHealthService() }
     func runBgTest() { vm.runBackgroundRefreshTest() }
     func logout() { vm.logout() }

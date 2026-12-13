@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.directble.rememberDirectBlePermissionRequest
 import com.bettermifitness.sync.platform.appVersionLabel
 import com.bettermifitness.sync.platform.openPerAppLanguageSettings
 import com.bettermifitness.sync.platform.supportsDynamicColor
@@ -159,6 +160,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                 dynamicColor = state.dynamicColor,
                 onDynamicColorChange = viewModel::setDynamicColor,
             )
+            DirectConnectionCard(state, viewModel)
             StatusCard(state)
 
             if (state.showShortcutsHelp) {
@@ -169,6 +171,108 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
             AboutCard()
 
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsViewModel) {
+    var pendingDeviceId by remember { mutableStateOf<String?>(null) }
+    val requestConnection = rememberDirectBlePermissionRequest(
+        onGranted = { pendingDeviceId?.let(viewModel::connectDirectDevice) },
+        onDenied = viewModel::directBluetoothPermissionDenied,
+    )
+    SettingsGroup(title = L10n.string(L10n.settingsDirectConnection)) {
+        Text(
+            L10n.string(L10n.settingsDirectDetail),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        )
+        Text(
+            L10n.string(L10n.settingsDirectPrivacy),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+        TextButton(
+            onClick = viewModel::refreshDirectDevices,
+            enabled = !state.directDevicesLoading && !state.directBusy,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        ) {
+            if (state.directDevicesLoading) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(8.dp))
+            }
+            Text(L10n.string(L10n.settingsDirectRefresh))
+        }
+        when {
+            state.directDevicesLoading -> Unit
+            state.directDevices.isEmpty() && state.directError == null -> Text(
+                L10n.string(L10n.settingsDirectNoDevices),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+            else -> state.directDevices.forEachIndexed { index, device ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        Modifier.padding(start = 14.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            device.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            device.model,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            pendingDeviceId = device.deviceId
+                            requestConnection()
+                        },
+                        enabled = !state.directBusy,
+                    ) {
+                        Text(L10n.string(L10n.settingsDirectConnect))
+                    }
+                }
+            }
+        }
+        Text(
+            state.directStatusText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+        state.directBatteryLevel?.let { battery ->
+            Text(
+                L10n.stringFmt(L10n.settingsDirectBattery, battery),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+        }
+        state.directError?.let { error ->
+            Text(
+                error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
         }
     }
 }

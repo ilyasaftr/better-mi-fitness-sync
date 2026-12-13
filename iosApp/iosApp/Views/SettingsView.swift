@@ -89,6 +89,66 @@ struct SettingsView: View {
                 LabeledContent(L10n.settingsLastBackgroundSync, value: store.state.lastBackgroundSyncLabel)
             }
 
+            Section(L10n.settingsDirectConnection) {
+                Text(L10n.settingsDirectDetail)
+                    .font(.subheadline)
+                    .foregroundStyle(Brand.secondaryLabel)
+                Text(L10n.settingsDirectPrivacy)
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryLabel)
+
+                Button {
+                    store.refreshDirectDevices()
+                } label: {
+                    if store.state.directDevicesLoading {
+                        ProgressView()
+                    } else {
+                        Text(L10n.settingsDirectRefresh)
+                    }
+                }
+                .disabled(store.state.directDevicesLoading || store.state.directBusy)
+
+                if store.state.directDevices.isEmpty &&
+                    !store.state.directDevicesLoading &&
+                    store.state.directError == nil {
+                    Text(L10n.settingsDirectNoDevices)
+                        .font(.caption)
+                        .foregroundStyle(Brand.secondaryLabel)
+                }
+
+                ForEach(store.state.directDevices, id: \.deviceId) { device in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(device.name)
+                                Text(device.model)
+                                    .font(.caption)
+                                    .foregroundStyle(Brand.secondaryLabel)
+                            }
+                            Spacer()
+                            Button(L10n.settingsDirectConnect) {
+                                store.connectDirect(device.deviceId)
+                            }
+                            .disabled(store.state.directBusy)
+                        }
+                    }
+                }
+
+                Text(store.state.directStatusText)
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryLabel)
+                if let battery = store.state.directBatteryLevel {
+                    Text(L10n.settingsDirectBattery(Int(battery)))
+                        .font(.subheadline)
+                        .foregroundStyle(Brand.primary)
+                }
+                if let error = store.state.directError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(Brand.danger)
+                }
+            }
+
             if store.state.showShortcutsHelp {
                 Section(L10n.settingsSectionShortcuts) {
                     Text(L10n.settingsShortcutsHelp)

@@ -171,6 +171,19 @@ class MiDataClient(
         return encryptedPost(host = host, path = path, signPath = signPath, payload = jsonPayload)
     }
 
+    /**
+     * Returns wearable sources linked to this Mi account, including each source's BLE auth key.
+     * The auth key is kept in a non-data model whose string representation never includes it.
+     */
+    suspend fun getPairedDevices(pageSize: Int = 20): List<MiPairedDevice> {
+        require(pageSize in 1..100) { "pageSize must be between 1 and 100" }
+        val response = post(
+            path = SOURCE_LIST_PATH,
+            payload = mapOf("page_size" to pageSize, "status" to 1),
+        )
+        return MiPairedDeviceParser.parse(response)
+    }
+
     private fun buildCookieHeader(): String {
         // APK plantHealthCookie uses cUserId for .hlth.io.mi.com; fall back to userId for legacy sessions.
         // Official traffic also carries PassportDeviceId on health calls (Reqable record 2213).
@@ -206,6 +219,7 @@ class MiDataClient(
     fun close() { httpClient.close() }
 
     companion object {
+        private const val SOURCE_LIST_PATH = "/app/v1/source/get_source_list"
         private const val AUTH_KEY = "rwelJuWBFJxmbMKD"
         private const val DEFAULT_USER_AGENT = "APP/com.xiaomi.miwatch.pro APPV/3.49.1 " +
             "iosPassportSDK/4.2.64 iOS/18.7.8 MK/aVBob25lMTQsMw== " +

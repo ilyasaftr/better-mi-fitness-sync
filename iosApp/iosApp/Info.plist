@@ -66,6 +66,8 @@
 	<string>Better Mi Fitness Sync reads weight and available body composition from Apple Health to sync it to Mi Fitness.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Better Mi Fitness Sync writes your Mi Fitness health data (heart rate, sleep, workouts, GPS workout routes, steps, weight, body composition, SpO2, blood pressure, temperature, VO2 max) to Apple Health.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Better Mi Fitness Sync uses Bluetooth to connect to your paired Xiaomi wearable for the experimental direct connection feature.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIBackgroundModes</key>

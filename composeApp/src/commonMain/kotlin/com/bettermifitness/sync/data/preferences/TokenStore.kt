@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.bettermifitness.sync.data.SilentRelogin
+import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +19,7 @@ class TokenStore(
     val sync: SyncPreferences = SyncPreferences(dataStore),
     private val silentRelogin: SilentRelogin? = null,
     private val avatarStore: AvatarStore? = null,
+    private val directAuthKeys: DirectAuthKeyStore? = null,
 ) {
     val token: Flow<String?> get() = credentials.token
     val miUserId: Flow<String?> get() = credentials.miUserId
@@ -81,6 +83,13 @@ class TokenStore(
             throw e
         } catch (_: Exception) {
             // Retried via the signed-out start; see above.
+        }
+        try {
+            directAuthKeys?.clearAll()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The signed-out bootstrap retries the encrypted index cleanup.
         }
         // One transaction: an interrupted logout can never leave the device
         // signed out but still holding the previous account's sync history.

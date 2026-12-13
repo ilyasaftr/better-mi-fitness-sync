@@ -1,0 +1,318 @@
+package com.bettermifitness.sync.directble
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.ParcelUuid
+import androidx.core.content.ContextCompat
+import com.bettermifitness.sync.di.androidAppContext
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal actual fun createPlatformDirectBleTransport(): DirectBleTransport = AndroidDirectBleTransport()
+
+internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearDeviceProfile(
+    deviceTypeCode = 0,
+    model = Build.MODEL.orEmpty().ifBlank { "Android" },
+)
+
+private class AndroidDirectBleTransport : DirectBleTransport {
+    private val context = androidAppContext()
+    private val manager = context.getSystemService(BluetoothManager::class.java)
+    private val notifications = Channel<ByteArray>(Channel.UNLIMITED)
+    private val batteryReads = Channel<ByteArray>(Channel.BUFFERED)
+    private val writeCallbacks = Channel<UUID>(Channel.BUFFERED)
+    private val writeMutex = Mutex()
+    private var gatt: BluetoothGatt? = null
+    private var writeCharacteristic: BluetoothGattCharacteristic? = null
+    private var notifyCharacteristic: BluetoothGattCharacteristic? = null
+    private var batteryCharacteristic: BluetoothGattCharacteristic? = null
+    private var scanner: android.bluetooth.le.BluetoothLeScanner? = null
+    private var activeScanCallback: ScanCallback? = null
+    private var connected = CompletableDeferred<Unit>()
+    private var notificationReady = CompletableDeferred<Unit>()
+    private var disconnectResult = CompletableDeferred<Unit>()
+
+    override suspend fun connect(target: DirectBleTarget) {
+        requirePermissions()
+        val adapter = manager.adapter ?: error("Bluetooth is unavailable")
+        if (!adapter.isEnabled) error("Bluetooth is turned off")
+
+        val device = findDevice(adapter, target)
+        connected = CompletableDeferred()
+        notificationReady = CompletableDeferred()
+        disconnectResult = CompletableDeferred()
+        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        withTimeout(CONNECTION_TIMEOUT_MS) { connected.await() }
+        gatt?.discoverServices() ?: error("Could not discover BLE services")
+        withTimeout(CONNECTION_TIMEOUT_MS) { notificationReady.await() }
+    }
+
+    override suspend fun write(value: ByteArray) {
+        val connection = gatt ?: error("Bluetooth is not connected")
+        val characteristic = writeCharacteristic ?: error("Band write channel is unavailable")
+        val chunkSize = DEFAULT_WRITE_CHUNK_BYTES
+        writeMutex.withLock {
+            var offset = 0
+            while (offset < value.size) {
+                val end = minOf(value.size, offset + chunkSize)
+                val chunk = value.copyOfRange(offset, end)
+                val accepted = if (Build.VERSION.SDK_INT >= ANDROID_13_API) {
+                    connection.writeCharacteristic(
+                        characteristic,
+                        chunk,
+                        BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+                    ) == BluetoothStatusCodes.SUCCESS
+                } else {
+                    characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    characteristic.value = chunk
+                    connection.writeCharacteristic(characteristic)
+                }
+                if (!accepted) error("Could not write to the band")
+                val completedUuid = withTimeout(WRITE_TIMEOUT_MS) { writeCallbacks.receive() }
+                if (completedUuid != characteristic.uuid) error("Band write did not complete")
+                offset = end
+            }
+        }
+    }
+
+    override suspend fun receiveNotification(): ByteArray = notifications.receive()
+
+    override suspend fun readBatteryLevel(): Int? {
+        val connection = gatt ?: return null
+        val characteristic = batteryCharacteristic ?: return null
+        val accepted = connection.readCharacteristic(characteristic)
+        if (!accepted) return null
+        val bytes = withTimeoutOrNull(BATTERY_READ_TIMEOUT_MS) { batteryReads.receive() } ?: return null
+        return bytes.firstOrNull()?.toInt()?.and(0xff)?.takeIf { it in 0..100 }
+    }
+
+    override suspend fun disconnect() {
+        stopScan()
+        gatt?.disconnect()
+        withTimeoutOrNull(DISCONNECT_TIMEOUT_MS) { disconnectResult.await() }
+        gatt?.close()
+        gatt = null
+        writeCharacteristic = null
+        notifyCharacteristic = null
+        batteryCharacteristic = null
+    }
+
+    private suspend fun findDevice(adapter: BluetoothAdapter, target: DirectBleTarget): BluetoothDevice {
+        val bleScanner = adapter.bluetoothLeScanner ?: error("Bluetooth scanning is unavailable")
+        val found = CompletableDeferred<BluetoothDevice>()
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val device = result.device
+                val expectedAddress = target.bluetoothAddress
+                val addressMatches = expectedAddress != null &&
+                    expectedAddress.equals(device.address, ignoreCase = true)
+                val advertisementName = result.scanRecord?.deviceName
+                val localName = advertisementName ?: runCatching { device.name }.getOrNull()
+                val nameMatches = localName?.let { matchesName(it, target) } == true
+                if ((addressMatches || nameMatches) && !found.isCompleted) found.complete(device)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                found.completeExceptionally(IllegalStateException("Bluetooth scan failed ($errorCode)"))
+            }
+        }
+        scanner = bleScanner
+        activeScanCallback = callback
+        try {
+            bleScanner.startScan(
+                listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(FE95_SERVICE_UUID)).build()),
+                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
+                callback,
+            )
+            return withTimeout(SCAN_TIMEOUT_MS) { found.await() }
+        } finally {
+            bleScanner.stopScan(callback)
+            activeScanCallback = null
+            scanner = null
+        }
+    }
+
+    private fun matchesName(advertised: String, target: DirectBleTarget): Boolean {
+        val candidate = advertised.trim().lowercase()
+        val model = target.model.substringAfterLast('.').lowercase()
+        val macSuffix = target.bluetoothAddress?.filter(Char::isLetterOrDigit)?.takeLast(MAC_SUFFIX_LENGTH)
+        return matchesWearableName(candidate, target.name) ||
+            (model.isNotBlank() && candidate.contains(model)) ||
+            (macSuffix != null && candidate.endsWith(macSuffix.lowercase()))
+    }
+
+    private fun stopScan() {
+        val currentScanner = scanner
+        val callback = activeScanCallback
+        if (currentScanner != null && callback != null) {
+            try {
+                currentScanner.stopScan(callback)
+            } catch (_: SecurityException) {
+                // Bluetooth permission may be revoked while scanning.
+            }
+        }
+        activeScanCallback = null
+        scanner = null
+    }
+
+    private fun requirePermissions() {
+        val required = if (Build.VERSION.SDK_INT >= ANDROID_12_API) {
+            listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (required.any { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }) {
+            error("Bluetooth permission is required")
+        }
+    }
+
+    private val callback = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                connected.completeExceptionally(IllegalStateException("Bluetooth connection failed"))
+                disconnectResult.complete(Unit)
+                return
+            }
+            when (newState) {
+                BluetoothProfile.STATE_CONNECTED -> connected.complete(Unit)
+                BluetoothProfile.STATE_DISCONNECTED -> {
+                    disconnectResult.complete(Unit)
+                    notifications.close()
+                }
+            }
+        }
+
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                notificationReady.completeExceptionally(IllegalStateException("Band services are unavailable"))
+                return
+            }
+            val service = gatt.getService(FE95_SERVICE_UUID)
+            val write = service?.getCharacteristic(V2_WRITE_UUID)
+            val notify = service?.getCharacteristic(V2_NOTIFY_UUID)
+            if (write == null || notify == null) {
+                notificationReady.completeExceptionally(IllegalStateException("Band BLE channel is unavailable"))
+                return
+            }
+            writeCharacteristic = write
+            notifyCharacteristic = notify
+            batteryCharacteristic = gatt.getService(BATTERY_SERVICE_UUID)?.getCharacteristic(BATTERY_LEVEL_UUID)
+            if (!gatt.setCharacteristicNotification(notify, true)) {
+                notificationReady.completeExceptionally(IllegalStateException("Could not enable band notifications"))
+                return
+            }
+            val descriptor = notify.getDescriptor(CLIENT_CONFIGURATION_UUID)
+            if (descriptor == null) {
+                notificationReady.completeExceptionally(IllegalStateException("Band notifications are unavailable"))
+                return
+            }
+            val accepted = if (Build.VERSION.SDK_INT >= ANDROID_13_API) {
+                gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
+                    BluetoothStatusCodes.SUCCESS
+            } else {
+                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                gatt.writeDescriptor(descriptor)
+            }
+            if (!accepted) notificationReady.completeExceptionally(
+                IllegalStateException("Could not enable band notifications"),
+            )
+        }
+
+        override fun onDescriptorWrite(
+            gatt: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int,
+        ) {
+            if (descriptor.uuid == CLIENT_CONFIGURATION_UUID) {
+                if (status == BluetoothGatt.GATT_SUCCESS) notificationReady.complete(Unit)
+                else notificationReady.completeExceptionally(
+                    IllegalStateException("Could not enable band notifications"),
+                )
+            }
+        }
+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            if (status == BluetoothGatt.GATT_SUCCESS) writeCallbacks.trySend(characteristic.uuid)
+            else writeCallbacks.close(IllegalStateException("Band write failed"))
+        }
+
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+            status: Int,
+        ) {
+            if (characteristic.uuid == BATTERY_LEVEL_UUID && status == BluetoothGatt.GATT_SUCCESS) {
+                batteryReads.trySend(value.copyOf())
+            }
+        }
+
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            if (characteristic.uuid == BATTERY_LEVEL_UUID && status == BluetoothGatt.GATT_SUCCESS) {
+                characteristic.value?.let { batteryReads.trySend(it.copyOf()) }
+            }
+        }
+
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+        ) {
+            if (characteristic.uuid == V2_NOTIFY_UUID) notifications.trySend(value.copyOf())
+        }
+
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+        ) {
+            if (characteristic.uuid == V2_NOTIFY_UUID) {
+                characteristic.value?.let { notifications.trySend(it.copyOf()) }
+            }
+        }
+    }
+
+    private companion object {
+        val FE95_SERVICE_UUID: UUID = UUID.fromString("0000fe95-0000-1000-8000-00805f9b34fb")
+        val V2_NOTIFY_UUID: UUID = UUID.fromString("0000005e-0000-1000-8000-00805f9b34fb")
+        val V2_WRITE_UUID: UUID = UUID.fromString("0000005f-0000-1000-8000-00805f9b34fb")
+        val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+        val BATTERY_LEVEL_UUID: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
+        val CLIENT_CONFIGURATION_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        const val ANDROID_12_API = 31
+        const val ANDROID_13_API = 33
+        const val SCAN_TIMEOUT_MS = 20_000L
+        const val CONNECTION_TIMEOUT_MS = 20_000L
+        const val WRITE_TIMEOUT_MS = 5_000L
+        const val BATTERY_READ_TIMEOUT_MS = 3_000L
+        const val DISCONNECT_TIMEOUT_MS = 2_000L
+        const val DEFAULT_WRITE_CHUNK_BYTES = 20
+        const val MAC_SUFFIX_LENGTH = 4
+    }
+}

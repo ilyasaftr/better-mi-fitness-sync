@@ -130,6 +130,17 @@ enum L10n {
     static var settingsSectionShortcuts: String { s(strings.settings_section_shortcuts) }
     static var settingsSectionAccount: String { s(strings.settings_section_account) }
     static var settingsSectionAbout: String { s(strings.settings_section_about) }
+    static var settingsDirectConnection: String { s(strings.settings_direct_connection) }
+    static var settingsDirectDetail: String { s(strings.settings_direct_detail) }
+    static var settingsDirectRefresh: String { s(strings.settings_direct_refresh) }
+    static var settingsDirectConnect: String { s(strings.settings_direct_connect) }
+    static var settingsDirectConnected: String { s(strings.settings_direct_connected) }
+    static var settingsDirectIdle: String { s(strings.settings_direct_idle) }
+    static var settingsDirectNoDevices: String { s(strings.settings_direct_no_devices) }
+    static var settingsDirectLoadFailed: String { s(strings.settings_direct_load_failed) }
+    static var settingsDirectConnectFailed: String { s(strings.settings_direct_connect_failed) }
+    static var settingsDirectPrivacy: String { s(strings.settings_direct_privacy) }
+    static func settingsDirectBattery(_ level: Int) -> String { f(strings.settings_direct_battery, [level]) }
     static var settingsDaysPicker: String { s(strings.settings_days_picker) }
     static var settingsRange1Day: String { s(strings.settings_range_1_day) }
     static func settingsRangeNDays(_ n: Int) -> String { f(strings.settings_range_n_days, [n]) }

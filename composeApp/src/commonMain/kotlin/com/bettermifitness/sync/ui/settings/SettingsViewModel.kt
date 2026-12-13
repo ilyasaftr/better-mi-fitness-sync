@@ -7,12 +7,17 @@ import com.bettermifitness.sync.AutoSyncPlatform
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.TokenStore
+import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
 import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
+import com.bettermifitness.sync.directble.DirectBleConnector
+import com.bettermifitness.sync.directble.DirectBleProgress
+import com.bettermifitness.sync.directble.DirectBleTarget
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
 import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.util.RelativeTime
+import com.mifitness.miclient.api.MiPairedDevice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 data class SettingsUiState(
@@ -53,6 +59,19 @@ data class SettingsUiState(
     val healthNeedsAction: Boolean = false,
     val loggedOut: Boolean = false,
     val logoutError: String? = null,
+    val directDevices: List<DirectDeviceSummary> = emptyList(),
+    val directDevicesLoading: Boolean = false,
+    val directBusy: Boolean = false,
+    val directStatusText: String = "",
+    val directConnectedDeviceId: String? = null,
+    val directBatteryLevel: Int? = null,
+    val directError: String? = null,
+)
+
+data class DirectDeviceSummary(
+    val deviceId: String,
+    val name: String,
+    val model: String,
 )
 
 internal fun SettingsUiState.withPreferences(snapshot: UserPrefsSnapshot): SettingsUiState = copy(
@@ -63,18 +82,22 @@ internal fun SettingsUiState.withPreferences(snapshot: UserPrefsSnapshot): Setti
     dynamicColor = snapshot.dynamicColor,
 )
 
-class SettingsViewModel(
+class SettingsViewModel internal constructor(
     private val syncPreferences: SyncPreferences,
     private val healthAvailability: HealthAvailability,
     private val healthPermissions: HealthPermissionRequester,
     private val tokenStore: TokenStore,
     private val session: MiSessionManager,
+    private val directAuthKeys: DirectAuthKeyStore,
+    private val directBleConnector: DirectBleConnector,
 ) : ViewModel() {
 
     /** Hot snapshot: single DataStore subscription, shared with all screens. */
     private val prefsSnapshot: StateFlow<UserPrefsSnapshot> = syncPreferences.snapshot
 
     private val showShortcutsHelp = AutoSyncPlatform.supportsShortcutsHelp()
+    private var directTargets: Map<String, DirectBleTarget> = emptyMap()
+    private var directConnectJob: Job? = null
 
     private val localState = MutableStateFlow(
         LocalSettingsState(
@@ -155,6 +178,13 @@ class SettingsViewModel(
             healthNeedsAction = !health.isReady,
             loggedOut = local.loggedOut,
             logoutError = local.logoutError,
+            directDevices = local.directDevices,
+            directDevicesLoading = local.directDevicesLoading,
+            directBusy = local.directBusy,
+            directStatusText = local.directStatusText,
+            directConnectedDeviceId = local.directConnectedDeviceId,
+            directBatteryLevel = local.directBatteryLevel,
+            directError = local.directError,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -170,11 +200,156 @@ class SettingsViewModel(
             canTestBgRefresh = localState.value.canTestBgRefresh,
             showShortcutsHelp = showShortcutsHelp,
             healthServiceName = healthAvailability.healthServiceName(),
+            directStatusText = L10n.text(L10n.settingsDirectIdle),
         ).withPreferences(prefsSnapshot.value),
     )
 
     init {
         refreshHealth()
+        refreshDirectDevices()
+    }
+
+    fun refreshDirectDevices() {
+        if (localState.value.directDevicesLoading) return
+        localState.update {
+            it.copy(
+                directDevicesLoading = true,
+                directError = null,
+                directConnectedDeviceId = null,
+                directBatteryLevel = null,
+                directStatusText = L10n.text(L10n.settingsDirectIdle),
+            )
+        }
+        viewModelScope.launch {
+            try {
+                if (!session.ensureActive()) {
+                    directTargets = emptyMap()
+                    localState.update {
+                        it.copy(
+                            directDevices = emptyList(),
+                            directDevicesLoading = false,
+                            directStatusText = L10n.text(L10n.settingsDirectIdle),
+                        )
+                    }
+                    return@launch
+                }
+                val accountId = session.activeUserIdOrNull ?: return@launch
+                val api = session.apiFor(accountId) ?: return@launch
+                val devices = api.getPairedDevices()
+                try {
+                    if (session.activeUserIdOrNull != accountId) return@launch
+
+                    val region = tokenStore.loadCredentials()
+                        ?.takeIf { it.userId == accountId }
+                        ?.region
+                        ?.takeIf { it.length == 2 && it.all { character -> character.isLetter() } }
+                        ?.uppercase()
+                        ?: "CN"
+                    val targets = devices.associate { device ->
+                        device.deviceId to device.toDirectTarget(region)
+                    }
+                    devices.forEach { device ->
+                        val authKey = device.copyAuthKey()
+                        try {
+                            directAuthKeys.put(accountId, device.deviceId, authKey) {
+                                session.activeUserIdOrNull == accountId
+                            }
+                        } finally {
+                            authKey.fill(0)
+                        }
+                    }
+                    if (session.activeUserIdOrNull != accountId) return@launch
+                    directTargets = targets
+                    localState.update {
+                        it.copy(
+                            directDevices = devices.map { it.toSummary() },
+                            directDevicesLoading = false,
+                            directError = null,
+                        )
+                    }
+                } finally {
+                    devices.forEach { it.clearAuthKey() }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                directTargets = emptyMap()
+                localState.update {
+                    it.copy(
+                        directDevices = emptyList(),
+                        directDevicesLoading = false,
+                        directError = L10n.text(L10n.settingsDirectLoadFailed),
+                    )
+                }
+            } finally {
+                if (localState.value.directDevicesLoading) {
+                    localState.update { it.copy(directDevicesLoading = false) }
+                }
+            }
+        }
+    }
+
+    fun connectDirectDevice(deviceId: String) {
+        if (localState.value.directBusy) return
+        val target = directTargets[deviceId] ?: run {
+            localState.update { it.copy(directError = L10n.text(L10n.settingsDirectLoadFailed)) }
+            return
+        }
+        val accountId = session.activeUserIdOrNull ?: return
+        localState.update {
+            it.copy(
+                directBusy = true,
+                directError = null,
+                directBatteryLevel = null,
+                directConnectedDeviceId = null,
+                directStatusText = L10n.text(L10n.settingsDirectConnecting),
+            )
+        }
+        directConnectJob = viewModelScope.launch {
+            var authKey: ByteArray? = null
+            try {
+                if (session.activeUserIdOrNull != accountId) return@launch
+                val key = directAuthKeys.get(accountId, deviceId)
+                    ?: error("Missing saved wearable key")
+                authKey = key
+                val battery = directBleConnector.connectAndReadBattery(
+                    target = target,
+                    authKey = key,
+                    onProgress = { progress ->
+                        localState.update { it.copy(directStatusText = progress.localizedStatus()) }
+                    },
+                )
+                if (session.activeUserIdOrNull != accountId) return@launch
+                localState.update {
+                    it.copy(
+                        directBusy = false,
+                        directStatusText = L10n.text(L10n.settingsDirectConnected),
+                        directConnectedDeviceId = deviceId,
+                        directBatteryLevel = battery,
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                localState.update {
+                    it.copy(
+                        directBusy = false,
+                        directStatusText = L10n.text(L10n.settingsDirectIdle),
+                        directError = L10n.text(L10n.settingsDirectConnectFailed),
+                    )
+                }
+            } finally {
+                authKey?.fill(0)
+                directConnectJob = null
+                if (localState.value.directBusy) {
+                    localState.update { it.copy(directBusy = false) }
+                }
+            }
+        }
+    }
+
+    fun directBluetoothPermissionDenied() {
+        localState.update { it.copy(directError = L10n.text(L10n.settingsDirectPermission)) }
     }
 
     fun refreshHealth() {
@@ -258,6 +433,21 @@ class SettingsViewModel(
 
     fun logout() {
         viewModelScope.launch {
+            directConnectJob?.cancel()
+            directConnectJob = null
+            session.clear()
+            directTargets = emptyMap()
+            localState.update {
+                it.copy(
+                    directDevices = emptyList(),
+                    directDevicesLoading = false,
+                    directBusy = false,
+                    directConnectedDeviceId = null,
+                    directBatteryLevel = null,
+                    directError = null,
+                    directStatusText = L10n.text(L10n.settingsDirectIdle),
+                )
+            }
             var committed = false
             try {
                 committed = tokenStore.clear()
@@ -265,9 +455,6 @@ class SettingsViewModel(
                 throw e
             } catch (_: Exception) {
                 // Treated as not committed below.
-            } finally {
-                // In-memory revocation never depends on store cleanup.
-                session.clear()
             }
             if (committed) {
                 AutoSyncPlatform.cancelManualSync()
@@ -300,5 +487,32 @@ class SettingsViewModel(
         val bgTestRunning: Boolean = false,
         val loggedOut: Boolean = false,
         val logoutError: String? = null,
+        val directDevices: List<DirectDeviceSummary> = emptyList(),
+        val directDevicesLoading: Boolean = false,
+        val directBusy: Boolean = false,
+        val directStatusText: String = L10n.text(L10n.settingsDirectIdle),
+        val directConnectedDeviceId: String? = null,
+        val directBatteryLevel: Int? = null,
+        val directError: String? = null,
     )
+
+    private fun MiPairedDevice.toSummary() = DirectDeviceSummary(
+        deviceId = deviceId,
+        name = name,
+        model = model,
+    )
+
+    private fun MiPairedDevice.toDirectTarget(region: String) = DirectBleTarget(
+        deviceId = deviceId,
+        name = name,
+        model = model,
+        bluetoothAddress = bluetoothAddress,
+        region = region,
+    )
+
+    private fun DirectBleProgress.localizedStatus(): String = when (this) {
+        DirectBleProgress.CONNECTING -> L10n.text(L10n.settingsDirectConnecting)
+        DirectBleProgress.AUTHENTICATING -> L10n.text(L10n.settingsDirectAuthenticating)
+        DirectBleProgress.READING_BATTERY -> L10n.text(L10n.settingsDirectReadingBattery)
+    }
 }
