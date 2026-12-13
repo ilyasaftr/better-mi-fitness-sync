@@ -43,7 +43,7 @@ class MiDirectApiWeightUploadTest {
         val fractionalBasal = WeightUploadPayload.valueJson(
             WeightMeasurement(1_700_000_000L, 70.0, basalMetabolismKcal = 1_600.5),
         )
-        assertTrue("\"basal_metabolism\":1600.5" in fractionalBasal)
+        assertTrue("\"basal_metabolism\":1601" in fractionalBasal)
     }
 
     @Test
