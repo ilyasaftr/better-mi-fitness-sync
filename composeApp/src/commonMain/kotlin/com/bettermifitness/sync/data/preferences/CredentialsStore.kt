@@ -296,7 +296,8 @@ class CredentialsStore(
     /**
      * Adopts the ID from Xiaomi's completed browser trust redirect, even when
      * it differs from the locally derived or previously stored ID. Persist it
-     * before password login so an OTP/captcha challenge cannot lose the grant.
+     * as established (not pending auth) before password login because the
+     * browser redirect is already the trust grant; OTP/captcha retries keep it.
      */
     suspend fun adoptBrowserTrustedDeviceId(deviceId: String) {
         require(deviceId.isNotBlank()) { "A browser-trusted device ID must not be blank." }

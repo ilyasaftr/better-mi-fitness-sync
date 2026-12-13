@@ -42,6 +42,18 @@ class LoginViewModelHelpersTest {
     }
 
     @Test
+    fun extractDeviceId_rejectsNonStsRedirects() {
+        assertEquals(
+            "",
+            LoginViewModel.extractDeviceId("https://example.com/healthapp/sts?d=wb_untrusted"),
+        )
+        assertEquals(
+            "",
+            LoginViewModel.extractDeviceId("https://sts-hlth.io.mi.com.attacker/healthapp/sts?d=wb_untrusted"),
+        )
+    }
+
+    @Test
     fun shouldFallbackToBrowser_detectsKnownHints() {
         assertTrue(
             LoginViewModel.shouldFallbackToBrowser(

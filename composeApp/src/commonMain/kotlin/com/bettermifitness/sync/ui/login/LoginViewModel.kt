@@ -598,10 +598,14 @@ class LoginViewModel(
         fun isPictureCaptchaForStep(type: String): Boolean =
             com.mifitness.miclient.auth.PassportAuthUtils.isPictureCaptchaType(type)
 
-        // Browser-trusted candidate from the pasted STS redirect URL (d=/deviceId).
-        // Stored and platform-stable identities take precedence over this value.
+        // Device ID carried by the pasted STS redirect; completed browser trust may replace
+        // an identity already stored for this install.
         fun extractDeviceId(url: String): String {
             val cleaned = url.trim().lines().firstOrNull { it.isNotBlank() }?.trim() ?: return ""
+            if (!cleaned.startsWith(STS_REDIRECT_URL, ignoreCase = true)) return ""
+            val nextCharacter = cleaned.getOrNull(STS_REDIRECT_URL.length)
+            if (nextCharacter != null && nextCharacter != '?' && nextCharacter != '#') return ""
+            val redirect = cleaned.substringBefore('#')
             // Xiaomi uses d= on STS; some pages also use deviceId=
             val patterns = listOf(
                 Regex("[?&]d=([^&]+)"),
@@ -609,10 +613,12 @@ class LoginViewModel(
                 Regex("[?&]device_id=([^&]+)"),
             )
             for (regex in patterns) {
-                val value = regex.find(cleaned)?.groupValues?.get(1)
+                val value = regex.find(redirect)?.groupValues?.get(1)
                 if (!value.isNullOrBlank()) return value
             }
             return ""
         }
+
+        private const val STS_REDIRECT_URL = "https://sts-hlth.io.mi.com/healthapp/sts"
     }
 }
