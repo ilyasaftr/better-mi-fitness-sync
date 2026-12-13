@@ -1,0 +1,5 @@
+Sync your Mi Fitness data to Health Connect: steps, distance, active calories, heart rate, resting heart rate, HRV, sleep with stages, SpO2, weight and body composition, blood pressure, body temperature, VO2 Max, and workouts with GPS routes and per-second heart rate.
+
+Sign in with your Mi account, grant Health Connect access, and sync manually or with optional background auto-sync. Weight and body composition also sync back from Health Connect to Mi Fitness.
+
+This is an unofficial open-source app, not affiliated with Xiaomi. It requires a Mi account and the Mi Fitness cloud service.
