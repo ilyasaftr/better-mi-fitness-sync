@@ -63,9 +63,18 @@ internal actual fun platformMiWearDeviceProfile(): MiWearDeviceProfile = MiWearD
     model = UIDevice.currentDevice.model.ifBlank { "iPhone" },
 )
 
+private class IosDirectBleTransport : DirectBleTransport {
+    private val delegate = IosCoreBluetoothDelegate()
+
+    override suspend fun connect(target: DirectBleTarget) = delegate.connect(target)
+    override suspend fun write(value: ByteArray) = delegate.write(value)
+    override suspend fun receiveNotification(): ByteArray = delegate.receiveNotification()
+    override suspend fun readBatteryLevel(): Int? = delegate.readBatteryLevel()
+    override suspend fun disconnect() = delegate.disconnect()
+}
+
 @OptIn(ExperimentalForeignApi::class)
-private class IosDirectBleTransport : NSObject(),
-    DirectBleTransport,
+private class IosCoreBluetoothDelegate : NSObject(),
     CBCentralManagerDelegateProtocol,
     CBPeripheralDelegateProtocol {
     private val central = CBCentralManager(delegate = this, queue = dispatch_get_main_queue())
@@ -84,7 +93,7 @@ private class IosDirectBleTransport : NSObject(),
     private var notifyCharacteristic: CBCharacteristic? = null
     private var batteryCharacteristic: CBCharacteristic? = null
 
-    override suspend fun connect(target: DirectBleTarget) {
+    suspend fun connect(target: DirectBleTarget) {
         this.target = target
         peripheralFound = CompletableDeferred()
         connected = CompletableDeferred()
@@ -105,7 +114,7 @@ private class IosDirectBleTransport : NSObject(),
         withTimeout(CONNECTION_TIMEOUT_MS) { notificationsReady.await() }
     }
 
-    override suspend fun write(value: ByteArray) {
+    suspend fun write(value: ByteArray) {
         val connectedPeripheral = peripheral ?: error("Bluetooth is not connected")
         val characteristic = writeCharacteristic ?: error("Band write channel is unavailable")
         val mtu = connectedPeripheral.maximumWriteValueLengthForType(CBCharacteristicWriteWithResponse).toInt()
@@ -127,9 +136,9 @@ private class IosDirectBleTransport : NSObject(),
         }
     }
 
-    override suspend fun receiveNotification(): ByteArray = notifications.receive()
+    suspend fun receiveNotification(): ByteArray = notifications.receive()
 
-    override suspend fun readBatteryLevel(): Int? {
+    suspend fun readBatteryLevel(): Int? {
         val connectedPeripheral = peripheral ?: return null
         withTimeoutOrNull(BATTERY_DISCOVERY_TIMEOUT_MS) { batteryReady.await() }
         val characteristic = batteryCharacteristic ?: return null
@@ -138,7 +147,7 @@ private class IosDirectBleTransport : NSObject(),
         return bytes.firstOrNull()?.toInt()?.and(0xff)?.takeIf { it in 0..100 }
     }
 
-    override suspend fun disconnect() {
+    suspend fun disconnect() {
         central.stopScan()
         peripheral?.let(central::cancelPeripheralConnection)
         peripheral = null
