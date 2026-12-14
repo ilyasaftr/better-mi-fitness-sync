@@ -10,8 +10,8 @@ fun appVersionProp(name: String, envKey: String, default: String): String =
         ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
         ?: default
 
-val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "1.1.7")
-val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "1001007").toInt()
+val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "1.1.8")
+val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "1001008").toInt()
 
 android {
     namespace = "com.bettermifitness.sync"
