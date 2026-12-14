@@ -15,15 +15,57 @@ struct MetricDef {
     var format: (Int) -> String = { "\($0)" }
 }
 
+private func stepsValue(_ day: DirectMetricDay) -> Int? {
+    guard let value = day.steps else { return nil }
+    return Int(value.int32Value)
+}
+private func sleepValue(_ day: DirectMetricDay) -> Int? {
+    guard let value = day.sleepMinutes else { return nil }
+    return Int(value.int32Value)
+}
+private func heartRateValue(_ day: DirectMetricDay) -> Int? {
+    guard let value = day.avgHeartRateBpm else { return nil }
+    return Int(value.int32Value)
+}
+private func restingHeartRateValue(_ day: DirectMetricDay) -> Int? {
+    guard let value = day.restingHeartRateBpm else { return nil }
+    return Int(value.int32Value)
+}
+private func spo2Value(_ day: DirectMetricDay) -> Int? {
+    guard let value = day.spo2Percent else { return nil }
+    return Int(value.int32Value)
+}
+private func stressValue(_ day: DirectMetricDay) -> Int? {
+    guard let value = day.stress else { return nil }
+    return Int(value.int32Value)
+}
+private func activeCaloriesValue(_ day: DirectMetricDay) -> Int? {
+    guard let value = day.activeCalories else { return nil }
+    return Int(value.int32Value)
+}
+private func distanceValue(_ day: DirectMetricDay) -> Int? {
+    guard let value = day.distanceMeters else { return nil }
+    return Int(value.int32Value)
+}
+private func formatSleepMinutes(_ minutes: Int) -> String {
+    "\(minutes / 60)h \(minutes % 60)m"
+}
+private func formatDistanceMeters(_ meters: Int) -> String {
+    String(format: "%.1f km", Double(meters) / 1000.0)
+}
+
+private let stepsDef = MetricDef(key: "steps", title: "Steps", unit: "steps", icon: "figure.walk", value: stepsValue)
+private let sleepDef = MetricDef(key: "sleep", title: "Sleep", unit: "min", icon: "moon.zzz.fill", value: sleepValue, format: formatSleepMinutes)
+private let heartRateDef = MetricDef(key: "heart_rate", title: "Heart rate", unit: "bpm", icon: "heart.fill", value: heartRateValue)
+private let restingHeartRateDef = MetricDef(key: "resting_heart_rate", title: "Resting HR", unit: "bpm", icon: "heart.circle.fill", value: restingHeartRateValue)
+private let spo2Def = MetricDef(key: "spo2", title: "SpO2", unit: "%", icon: "drop.fill", value: spo2Value)
+private let stressDef = MetricDef(key: "stress", title: "Stress", unit: "", icon: "leaf.fill", value: stressValue)
+private let activeCaloriesDef = MetricDef(key: "active_calories", title: "Active calories", unit: "kcal", icon: "flame.fill", value: activeCaloriesValue)
+private let distanceDef = MetricDef(key: "distance", title: "Distance", unit: "m", icon: "ruler.fill", value: distanceValue, format: formatDistanceMeters)
+
 let metricDefs: [MetricDef] = [
-    MetricDef(key: "steps", title: "Steps", unit: "steps", icon: "figure.walk", value: { $0.steps?.int32Value.map(Int.init) }),
-    MetricDef(key: "sleep", title: "Sleep", unit: "min", icon: "moon.zzz.fill", value: { $0.sleepMinutes?.int32Value.map(Int.init) }, format: { "\($0 / 60)h \($0 % 60)m" }),
-    MetricDef(key: "heart_rate", title: "Heart rate", unit: "bpm", icon: "heart.fill", value: { $0.avgHeartRateBpm?.int32Value.map(Int.init) }),
-    MetricDef(key: "resting_heart_rate", title: "Resting HR", unit: "bpm", icon: "heart.circle.fill", value: { $0.restingHeartRateBpm?.int32Value.map(Int.init) }),
-    MetricDef(key: "spo2", title: "SpO2", unit: "%", icon: "drop.fill", value: { $0.spo2Percent?.int32Value.map(Int.init) }),
-    MetricDef(key: "stress", title: "Stress", unit: "", icon: "leaf.fill", value: { $0.stress?.int32Value.map(Int.init) }),
-    MetricDef(key: "active_calories", title: "Active calories", unit: "kcal", icon: "flame.fill", value: { $0.activeCalories?.int32Value.map(Int.init) }),
-    MetricDef(key: "distance", title: "Distance", unit: "m", icon: "ruler.fill", value: { $0.distanceMeters?.int32Value.map(Int.init) }, format: { String(format: "%.1f km", Double($0) / 1000) }),
+    stepsDef, sleepDef, heartRateDef, restingHeartRateDef,
+    spo2Def, stressDef, activeCaloriesDef, distanceDef,
 ]
 
 func metricDef(_ key: String) -> MetricDef { metricDefs.first { $0.key == key } ?? metricDefs[0] }
@@ -32,6 +74,21 @@ private let cardBg = Color(red: 0.078, green: 0.125, blue: 0.20)
 private let pageBg = Color(red: 0.043, green: 0.082, blue: 0.141)
 private let muted = Color(red: 0.69, green: 0.74, blue: 0.82)
 private let teal = Color(red: 0.18, green: 0.83, blue: 0.75)
+
+private struct SleepStage: Identifiable {
+    let name: String
+    let minutes: Int
+    let color: Color
+    var id: String { name }
+}
+
+private func sleepStages(_ h: DirectActivityHistory) -> [SleepStage] {
+    let deep = SleepStage(name: "Deep", minutes: Int(h.sleepDeepMinutes?.int32Value ?? 0), color: Color(red: 0.24, green: 0.35, blue: 1.0))
+    let light = SleepStage(name: "Light", minutes: Int(h.sleepLightMinutes?.int32Value ?? 0), color: Color(red: 0.25, green: 0.77, blue: 1.0))
+    let rem = SleepStage(name: "REM", minutes: Int(h.sleepRemMinutes?.int32Value ?? 0), color: Color(red: 0.70, green: 0.53, blue: 1.0))
+    let awake = SleepStage(name: "Awake", minutes: Int(h.sleepAwakeMinutes?.int32Value ?? 0), color: Color(red: 1.0, green: 0.67, blue: 0.25))
+    return [deep, light, rem, awake]
+}
 
 /// Whoop-style local dashboard with Coach Bara. Real stored direct-BLE data only.
 struct DashboardView: View {
@@ -201,13 +258,8 @@ struct DashboardView: View {
     @ViewBuilder
     private func sleepCard(_ h: DirectActivityHistory) -> some View {
         if let minutes = h.latestSleepMinutes?.int32Value {
-            let stages: [(String, Int, Color)] = [
-                ("Deep", Int(h.sleepDeepMinutes?.int32Value ?? 0), Color(red: 0.24, green: 0.35, blue: 1.0)),
-                ("Light", Int(h.sleepLightMinutes?.int32Value ?? 0), Color(red: 0.25, green: 0.77, blue: 1.0)),
-                ("REM", Int(h.sleepRemMinutes?.int32Value ?? 0), Color(red: 0.70, green: 0.53, blue: 1.0)),
-                ("Awake", Int(h.sleepAwakeMinutes?.int32Value ?? 0), Color(red: 1.0, green: 0.67, blue: 0.25)),
-            ]
-            let total = max(stages.reduce(0) { $0 + $1.1 }, 1)
+            let stages: [SleepStage] = sleepStages(h)
+            let total: Int = max(stages.reduce(0) { $0 + $1.minutes }, 1)
             Button { selectedMetric = "sleep" } label: {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("SLEEP", systemImage: "moon.zzz.fill")
@@ -216,9 +268,9 @@ struct DashboardView: View {
                         .font(.largeTitle.bold()).foregroundStyle(.white)
                     GeometryReader { geo in
                         HStack(spacing: 0) {
-                            ForEach(stages, id: \.0) { stage in
-                                if stage.1 > 0 {
-                                    stage.2.frame(width: geo.size.width * CGFloat(stage.1) / CGFloat(total))
+                            ForEach(stages) { stage in
+                                if stage.minutes > 0 {
+                                    stage.color.frame(width: geo.size.width * CGFloat(stage.minutes) / CGFloat(total))
                                 }
                             }
                         }
@@ -226,12 +278,12 @@ struct DashboardView: View {
                     .frame(height: 14)
                     .clipShape(RoundedRectangle(cornerRadius: 7))
                     HStack {
-                        ForEach(stages, id: \.0) { stage in
+                        ForEach(stages) { stage in
                             VStack(spacing: 2) {
-                                Text(stage.0).font(.caption.bold()).foregroundStyle(stage.2)
-                                Text("\(stage.1)m").font(.caption).foregroundStyle(muted)
+                                Text(stage.name).font(.caption.bold()).foregroundStyle(stage.color)
+                                Text("\(stage.minutes)m").font(.caption).foregroundStyle(muted)
                             }
-                            if stage.0 != "Awake" { Spacer() }
+                            if stage.name != "Awake" { Spacer() }
                         }
                     }
                 }
@@ -321,30 +373,52 @@ struct MetricDetailView: View {
     @State private var range = 1
     @State private var selected: (String, Int)?
 
+    private var def: MetricDef { metricDef(metricKey) }
+
+    private var series: [DirectMetricDay] {
+        guard let history = store.state.directActivityHistory else { return [] }
+        return Array(history.dailySeries)
+    }
+
+    private var days: [DirectMetricDay] {
+        switch range {
+        case 0: return Array(series.suffix(1))
+        case 1: return Array(series.suffix(7))
+        default: return Array(series.suffix(30))
+        }
+    }
+
+    private var values: [(String, Int)] {
+        var result: [(String, Int)] = []
+        for day in days {
+            if let value = def.value(day) {
+                result.append((day.date, value))
+            }
+        }
+        return result
+    }
+
+    private var previous: [Int] {
+        let previousDays: [DirectMetricDay]
+        switch range {
+        case 0: previousDays = Array(series.dropLast(1).suffix(1))
+        case 1: previousDays = Array(series.dropLast(7).suffix(7))
+        default: previousDays = []
+        }
+        var result: [Int] = []
+        for day in previousDays {
+            if let value = def.value(day) {
+                result.append(value)
+            }
+        }
+        return result
+    }
+
     var body: some View {
-        let def = metricDef(metricKey)
-        let history = store.state.directActivityHistory
-        let series = history.map { Array($0.dailySeries) } ?? []
-        let days = range == 0 ? Array(series.suffix(1)) : range == 1 ? Array(series.suffix(7)) : Array(series.suffix(30))
-        let values: [(String, Int)] = days.compactMap { day in def.value(day).map { (day.date, $0) } }
-        let previous: [Int] = (range == 0
-            ? Array(series.dropLast(1).suffix(1))
-            : range == 1 ? Array(series.dropLast(7).suffix(7)) : [])
-            .compactMap { def.value($0) }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if values.isEmpty {
-                    VStack(spacing: 12) {
-                        Image("coach_bara_flex").resizable().scaledToFill()
-                            .frame(width: 220, height: 160).clipShape(RoundedRectangle(cornerRadius: 24))
-                        Text("No local data yet").font(.title2.bold()).foregroundStyle(.white)
-                        Text("Sync your band directly over Bluetooth. Cloud history is not imported into local charts yet.")
-                            .foregroundStyle(muted).multilineTextAlignment(.center)
-                        Button("Set up direct sync") { onDirectSync() }
-                            .buttonStyle(.borderedProminent).tint(Brand.primary)
-                    }
-                    .padding(28).frame(maxWidth: .infinity)
-                    .background(cardBg, in: RoundedRectangle(cornerRadius: 24))
+                    detailEmptyState
                 } else {
                     Text(def.format(values.last?.1 ?? 0))
                         .font(.system(size: 44, weight: .bold)).foregroundStyle(.white)
@@ -376,6 +450,20 @@ struct MetricDetailView: View {
         .navigationTitle(def.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
+    }
+
+    private var detailEmptyState: some View {
+        VStack(spacing: 12) {
+            Image("coach_bara_flex").resizable().scaledToFill()
+                .frame(width: 220, height: 160).clipShape(RoundedRectangle(cornerRadius: 24))
+            Text("No local data yet").font(.title2.bold()).foregroundStyle(.white)
+            Text("Sync your band directly over Bluetooth. Cloud history is not imported into local charts yet.")
+                .foregroundStyle(muted).multilineTextAlignment(.center)
+            Button("Set up direct sync") { onDirectSync() }
+                .buttonStyle(.borderedProminent).tint(Brand.primary)
+        }
+        .padding(28).frame(maxWidth: .infinity)
+        .background(cardBg, in: RoundedRectangle(cornerRadius: 24))
     }
 
     private func chart(days: [DirectMetricDay], def: MetricDef) -> some View {
