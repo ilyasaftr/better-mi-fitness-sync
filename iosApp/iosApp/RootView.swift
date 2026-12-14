@@ -13,6 +13,7 @@ struct RootView: View {
         case home
         case settings
         case sync
+        case dashboard
     }
 
     @State private var auth: AuthPhase = .loading
@@ -39,6 +40,7 @@ struct RootView: View {
                         // transition cannot stack duplicate screens.
                         onSync: { if path.isEmpty { path.append(MainRoute.sync) } },
                         onSettings: { if path.isEmpty { path.append(MainRoute.settings) } },
+                        onDashboard: { if path.isEmpty { path.append(MainRoute.dashboard) } },
                         onLogout: {
                             path = NavigationPath()
                             auth = .loggedOut
@@ -55,6 +57,8 @@ struct RootView: View {
                             })
                         case .sync:
                             SyncView()
+                        case .dashboard:
+                            DashboardView(onDirectSync: { path.append(MainRoute.settings) })
                         }
                     }
                 }

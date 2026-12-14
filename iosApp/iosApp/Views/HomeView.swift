@@ -6,6 +6,7 @@ struct HomeView: View {
     @StateObject private var store = HomeStore()
     var onSync: () -> Void
     var onSettings: () -> Void
+    var onDashboard: () -> Void = {}
     var onLogout: () -> Void
 
     var body: some View {
@@ -17,6 +18,21 @@ struct HomeView: View {
                     if let banner = blockingBanner {
                         blockingBannerView(banner)
                     }
+
+                    Button { onDashboard() } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Today")
+                                .font(.title3.bold()).foregroundStyle(.white)
+                            Text("Sleep, steps, heart rate and stress from your band, stored on this phone.")
+                                .font(.subheadline)
+                                .foregroundStyle(Color(red: 0.69, green: 0.74, blue: 0.82))
+                                .multilineTextAlignment(.leading)
+                        }
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Brand.mark, in: RoundedRectangle(cornerRadius: 20))
+                    }
+                    .buttonStyle(.plain)
 
                     bridgeSection
                     activityFootnote

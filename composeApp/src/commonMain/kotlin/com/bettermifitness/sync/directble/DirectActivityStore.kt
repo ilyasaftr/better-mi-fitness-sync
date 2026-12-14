@@ -77,6 +77,18 @@ data class DirectActivityHistory(
     val latestSpo2Percent: Int? = null,
     val latestSleepMinutes: Int? = null,
     val recentSteps: List<DirectActivityDaySummary> = emptyList(),
+    val latestRestingHeartRateBpm: Int? = null,
+    val latestStress: Int? = null,
+    val todayActiveCalories: Int? = null,
+    val todayDistanceMeters: Int? = null,
+    val sleepDeepMinutes: Int? = null,
+    val sleepLightMinutes: Int? = null,
+    val sleepRemMinutes: Int? = null,
+    val sleepAwakeMinutes: Int? = null,
+    val sleepStartEpochSeconds: Long? = null,
+    val sleepEndEpochSeconds: Long? = null,
+    val latestHrvMs: Int? = null,
+    val lastObservedEpochSeconds: Long? = null,
 )
 
 @Serializable
@@ -294,7 +306,17 @@ class DirectActivityStore(
         }
         val latestHeartRate = all.firstOrNull { it.metric == METRIC_HEART_RATE }?.value?.toInt()
         val latestSpo2 = all.firstOrNull { it.metric == METRIC_SPO2 }?.value?.toInt()
-        val latestSleepMinutes = all.firstOrNull { it.metric == METRIC_SLEEP }?.value?.toInt()
+        val latestSleep = all.firstOrNull { it.metric == METRIC_SLEEP }
+        val latestSleepMinutes = latestSleep?.value?.toInt()
+        val sleepSession = latestSleep?.let { it.toRecordOrNull() as? SleepSession }
+        fun stageMinutes(stage: Int): Int? = sleepSession?.stages
+            ?.filter { it.stage == stage }
+            ?.sumOf { ((it.endTime - it.startTime) / 60).toInt() }
+            ?.takeIf { sleepSession.stages.isNotEmpty() }
+        fun todaySum(metric: String): Int? = all
+            .filter { it.metric == metric && it.localDayStart() == todayStart }
+            .takeIf { it.isNotEmpty() }
+            ?.sumOf { it.value ?: 0.0 }?.toInt()
         val todaySteps = stepsByDay[todayStart]
         DirectActivityHistory(
             recordCount = queries.getAccountRecordCount(accountId).executeAsOne().toInt(),
@@ -304,6 +326,20 @@ class DirectActivityStore(
             latestSpo2Percent = latestSpo2,
             latestSleepMinutes = latestSleepMinutes,
             recentSteps = recentDays,
+            latestRestingHeartRateBpm = all.firstOrNull {
+                it.metric == METRIC_RESTING_HEART_RATE
+            }?.value?.toInt(),
+            latestStress = all.firstOrNull { it.metric == METRIC_STRESS }?.value?.toInt(),
+            todayActiveCalories = todaySum(METRIC_ACTIVE_CALORIES),
+            todayDistanceMeters = todaySum(METRIC_DISTANCE),
+            sleepDeepMinutes = stageMinutes(2),
+            sleepLightMinutes = stageMinutes(3),
+            sleepRemMinutes = stageMinutes(4),
+            sleepAwakeMinutes = stageMinutes(5),
+            sleepStartEpochSeconds = sleepSession?.startTime,
+            sleepEndEpochSeconds = sleepSession?.endTime,
+            latestHrvMs = sleepSession?.avgHrvMs,
+            lastObservedEpochSeconds = all.maxOfOrNull { it.observedAtSeconds },
         )
     }
 

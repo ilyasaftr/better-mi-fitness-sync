@@ -913,6 +913,13 @@ class SettingsViewModel internal constructor(
         }
     }
 
+    fun refreshDirectHistory() {
+        viewModelScope.launch {
+            val accountId = tokenStore.miUserId.first() ?: session.activeUserIdOrNull
+            if (!accountId.isNullOrBlank()) refreshDirectHistory(accountId)
+        }
+    }
+
     private suspend fun refreshDirectHistory(accountId: String) {
         val history = runCatching { activityStore.history(accountId) }
             .getOrElse { error ->

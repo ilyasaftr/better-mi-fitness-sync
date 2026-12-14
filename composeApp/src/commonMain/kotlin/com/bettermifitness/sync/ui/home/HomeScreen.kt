@@ -75,6 +75,7 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     onSyncClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onDashboardClick: () -> Unit = {},
     onLogout: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -230,6 +231,21 @@ fun HomeScreen(
                 },
                 onSyncOptionsClick = onSettingsClick,
             )
+
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable { onDashboardClick() },
+                shape = RoundedCornerShape(20.dp),
+                color = BrandColors.Navy,
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Today", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Sleep, steps, heart rate and stress from your band, stored on this phone.",
+                        color = BrandColors.OnDarkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
 
             ActivitySection(state = state)
         }

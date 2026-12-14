@@ -22,6 +22,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.TokenStore
+import com.bettermifitness.sync.ui.dashboard.DashboardScreen
 import com.bettermifitness.sync.ui.home.HomeScreen
 import com.bettermifitness.sync.ui.login.LoginScreen
 import com.bettermifitness.sync.ui.settings.SettingsScreen
@@ -39,6 +40,9 @@ private data object SettingsRoute
 
 @Serializable
 private data object SyncRoute
+
+@Serializable
+private data object DashboardRoute
 
 /** Flipped once auth bootstrap resolves; Android splash waits on it. */
 object AuthBootstrapGate {
@@ -130,7 +134,21 @@ fun NavGraph() {
                                 navController.navigate(SettingsRoute) { launchSingleTop = true }
                             }
                         },
+                        onDashboardClick = {
+                            if (navController.currentDestination?.hasRoute<HomeRoute>() == true) {
+                                navController.navigate(DashboardRoute) { launchSingleTop = true }
+                            }
+                        },
                         onLogout = { auth = AuthBootstrap.LoggedOut },
+                    )
+                }
+                composable<DashboardRoute> { entry ->
+                    DashboardScreen(
+                        viewModel = entry.sharedKoinViewModel(navController),
+                        onBack = { navController.popBackStack() },
+                        onDirectSyncClick = {
+                            navController.navigate(SettingsRoute) { launchSingleTop = true }
+                        },
                     )
                 }
                 composable<SettingsRoute> { entry ->
