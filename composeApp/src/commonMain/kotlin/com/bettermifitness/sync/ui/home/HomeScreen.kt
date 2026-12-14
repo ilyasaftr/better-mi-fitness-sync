@@ -1,5 +1,6 @@
 package com.bettermifitness.sync.ui.home
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +64,10 @@ import com.bettermifitness.sync.ui.components.PrimaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
+import mi_fitness_app.composeapp.generated.resources.Res
+import mi_fitness_app.composeapp.generated.resources.coach_bara_celebrate
+import mi_fitness_app.composeapp.generated.resources.coach_bara_flex
+import org.jetbrains.compose.resources.painterResource
 
 /**
  * Home hub (parity with iOS SwiftUI HomeView):
@@ -148,27 +153,27 @@ fun HomeScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = BrandColors.NavyDeep,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = BrandColors.NavyDeep,
                 ),
                 actions = {
                     IconButton(onClick = onSettingsClick) {
                         AppIcon(
                             AppIcons.Settings,
                             contentDescription = L10n.string(L10n.homeSettingsAccessibility),
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = Color.White,
                         )
                     }
                 },
             )
         },
         bottomBar = {
-            StickyCtaBar(modifier = Modifier.navigationBarsPadding()) {
+            StickyCtaBar(modifier = Modifier.navigationBarsPadding(), containerColor = BrandColors.NavyDeep) {
                 PrimaryButton(
                     text = primaryLabel,
                     onClick = {
@@ -194,9 +199,10 @@ fun HomeScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = BrandSpacing.ScreenHorizontal)
                 .padding(top = 4.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            SyncHeader()
             AccountHero(
                 name = titleName,
                 subtitle = when {
@@ -234,15 +240,33 @@ fun HomeScreen(
 
             Surface(
                 modifier = Modifier.fillMaxWidth().clickable { onDashboardClick() },
-                shape = RoundedCornerShape(20.dp),
-                color = BrandColors.Navy,
+                shape = RoundedCornerShape(24.dp),
+                color = BrandColors.NavyMid,
             ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Today", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Sleep, steps, heart rate and stress from your band, stored on this phone.",
-                        color = BrandColors.OnDarkMuted,
-                        style = MaterialTheme.typography.bodyMedium,
+                Row(
+                    Modifier.padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Today", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Sleep, steps, heart rate and stress from your band, stored on this phone.",
+                            color = BrandColors.OnDarkMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Image(
+                        painterResource(Res.drawable.coach_bara_celebrate),
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    )
+                    AppIcon(
+                        AppIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = BrandColors.OnDarkMuted,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -253,21 +277,55 @@ fun HomeScreen(
 }
 
 @Composable
+private fun SyncHeader() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "Sync",
+                color = Color.White,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "Coach Bara keeps your band and Health in step.",
+                color = BrandColors.OnDarkMuted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        Image(
+            painterResource(Res.drawable.coach_bara_flex),
+            contentDescription = null,
+            modifier = Modifier.size(72.dp),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        )
+    }
+}
+
+@Composable
 private fun AccountHero(name: String, subtitle: String, isError: Boolean, avatarImageBase64: String?) {
     val letter = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = BrandColors.NavyMid,
+    ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 20.dp),
     ) {
         AvatarImage(avatarImageBase64) ?: LetterAvatar(letter)
         Text(
             name,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -277,11 +335,12 @@ private fun AccountHero(name: String, subtitle: String, isError: Boolean, avatar
             color = if (isError) {
                 MaterialTheme.colorScheme.error
             } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                BrandColors.OnDarkMuted
             },
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+    }
     }
 }
 
@@ -307,7 +366,7 @@ private fun LetterAvatar(letter: String) {
         modifier = Modifier
             .size(72.dp)
             .clip(CircleShape)
-            .background(BrandColors.Navy),
+            .background(BrandColors.Orange),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -361,8 +420,8 @@ private fun BlockingBannerCard(banner: Banner) {
         modifier = Modifier
             .fillMaxWidth()
             .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(14.dp),
-        color = accent.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(24.dp),
+        color = BrandColors.NavyMid,
     ) {
         Column(
             Modifier.padding(14.dp),
@@ -377,7 +436,7 @@ private fun BlockingBannerCard(banner: Banner) {
             Text(
                 banner.detail,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = BrandColors.OnDarkMuted,
             )
         }
     }
@@ -397,8 +456,8 @@ private fun SetupSection(
         SectionLabel(L10n.string(L10n.homeSetup))
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(24.dp),
+            color = BrandColors.NavyMid,
         ) {
             Column {
                 SetupRow(
@@ -418,7 +477,7 @@ private fun SetupSection(
                     trailingColor = if (state.healthNeedsAction) {
                         MaterialTheme.colorScheme.error
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        BrandColors.OnDarkMuted
                     },
                     showChevron = state.healthNeedsAction || state.healthWeightReadMissing,
                     onClick = if (state.healthNeedsAction || state.healthWeightReadMissing) {
@@ -427,20 +486,20 @@ private fun SetupSection(
                         null
                     },
                 )
-                HorizontalDivider(Modifier.padding(start = 52.dp))
+                HorizontalDivider(Modifier.padding(start = 58.dp), color = Color.White.copy(alpha = 0.08f))
                 SetupRow(
                     icon = AppIcons.Tune,
                     badgeColor = if (state.enabledMetricsCount == 0) {
                         MaterialTheme.colorScheme.tertiary
                     } else {
-                        BrandColors.Navy
+                        BrandColors.Orange
                     },
                     title = L10n.string(L10n.homeSyncOptions),
                     detail = planSummary(state),
                     detailColor = if (state.enabledMetricsCount == 0) {
                         MaterialTheme.colorScheme.tertiary
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        BrandColors.OnDarkMuted
                     },
                     showChevron = true,
                     onClick = onSyncOptionsClick,
@@ -469,9 +528,9 @@ private fun SetupRow(
     badgeColor: Color,
     title: String,
     detail: String? = null,
-    detailColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    detailColor: Color = BrandColors.OnDarkMuted,
     trailing: String? = null,
-    trailingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trailingColor: Color = BrandColors.OnDarkMuted,
     showChevron: Boolean,
     onClick: (() -> Unit)?,
 ) {
@@ -488,7 +547,7 @@ private fun SetupRow(
                 Modifier
             },
         )
-        .padding(horizontal = 14.dp, vertical = 12.dp)
+        .padding(horizontal = 16.dp, vertical = 14.dp)
 
     Row(
         modifier = rowModifier,
@@ -508,7 +567,7 @@ private fun SetupRow(
             Text(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -533,7 +592,7 @@ private fun SetupRow(
             AppIcon(
                 AppIcons.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                tint = BrandColors.OnDarkMuted.copy(alpha = 0.7f),
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -549,8 +608,8 @@ private fun ActivitySection(state: HomeUiState) {
         SectionLabel(L10n.string(L10n.homeActivity))
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(24.dp),
+            color = BrandColors.NavyMid,
         ) {
             Column {
                 FootnoteRow(
@@ -558,14 +617,14 @@ private fun ActivitySection(state: HomeUiState) {
                     value = lastSyncValue(state),
                     valueColor = lastSyncColor(state),
                 )
-                HorizontalDivider(Modifier.padding(start = 14.dp))
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = Color.White.copy(alpha = 0.08f))
                 FootnoteRow(
                     title = L10n.string(L10n.homeBackgroundSync),
                     value = backgroundValue(state),
                     valueColor = if (state.lastBackgroundIsError) {
                         MaterialTheme.colorScheme.error
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        BrandColors.OnDarkMuted
                     },
                 )
             }
@@ -587,7 +646,7 @@ private fun lastSyncColor(state: HomeUiState): Color = when {
     state.isSyncing -> MaterialTheme.colorScheme.primary
     state.lastSyncIsError -> MaterialTheme.colorScheme.error
     state.lastSyncIsWarning -> MaterialTheme.colorScheme.tertiary
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
+    else -> BrandColors.OnDarkMuted
 }
 
 private fun backgroundValue(state: HomeUiState): String {
@@ -601,14 +660,14 @@ private fun FootnoteRow(title: String, value: String, valueColor: Color) {
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) { stateDescription = value }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             title,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = BrandColors.OnDarkMuted,
             modifier = Modifier.weight(1f),
         )
         Text(
@@ -628,7 +687,7 @@ private fun SectionLabel(text: String) {
         text.uppercase(),
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = BrandColors.OnDarkMuted,
         modifier = Modifier.padding(start = 4.dp),
     )
 }

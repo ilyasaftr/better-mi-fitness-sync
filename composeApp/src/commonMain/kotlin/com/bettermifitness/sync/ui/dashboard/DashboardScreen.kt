@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -183,8 +182,8 @@ private fun CoachBaraGreeting(history: DirectActivityHistory) {
             Image(
                 painterResource(Res.drawable.coach_bara_celebrate),
                 contentDescription = "Coach Bara",
-                modifier = Modifier.size(84.dp).clip(CircleShape),
-                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(84.dp),
+                contentScale = ContentScale.Fit,
             )
             Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Coach Bara", color = BrandColors.Orange, fontWeight = FontWeight.Bold)
@@ -202,8 +201,8 @@ private fun MascotBanner(image: DrawableResource, title: String, subtitle: Strin
             Image(
                 painterResource(image),
                 contentDescription = "Coach Bara",
-                modifier = Modifier.size(72.dp).clip(CircleShape),
-                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(72.dp),
+                contentScale = ContentScale.Fit,
             )
             Column(Modifier.padding(start = 16.dp)) {
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -238,8 +237,8 @@ private fun EmptyState(onDirectSyncClick: () -> Unit) {
             Image(
                 painterResource(Res.drawable.coach_bara_flex),
                 contentDescription = "Coach Bara",
-                modifier = Modifier.size(160.dp).clip(RoundedCornerShape(24.dp)),
-                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(180.dp),
+                contentScale = ContentScale.Fit,
             )
             Text("No local data yet", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(

@@ -12,7 +12,8 @@ struct HomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 16) {
+                    syncHeader
                     accountHero
 
                     if let banner = blockingBanner {
@@ -20,17 +21,26 @@ struct HomeView: View {
                     }
 
                     Button { onDashboard() } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Today")
-                                .font(.title3.bold()).foregroundStyle(.white)
-                            Text("Sleep, steps, heart rate and stress from your band, stored on this phone.")
-                                .font(.subheadline)
-                                .foregroundStyle(Color(red: 0.69, green: 0.74, blue: 0.82))
-                                .multilineTextAlignment(.leading)
+                        HStack(spacing: 16) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Today")
+                                    .font(.title3.bold()).foregroundStyle(.white)
+                                Text("Sleep, steps, heart rate and stress from your band, stored on this phone.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Brand.dashboardMuted)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer()
+                            Image("coach_bara_celebrate").resizable().scaledToFit()
+                                .frame(width: 64, height: 64).accessibilityHidden(true)
+                            Image(systemName: "chevron.forward")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Brand.dashboardMuted)
+                                .accessibilityHidden(true)
                         }
                         .padding(20)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Brand.mark, in: RoundedRectangle(cornerRadius: 20))
+                        .background(Brand.dashboardCard, in: RoundedRectangle(cornerRadius: 24))
                     }
                     .buttonStyle(.plain)
 
@@ -47,7 +57,8 @@ struct HomeView: View {
 
             stickyCta
         }
-        .background(Brand.pageBackground.ignoresSafeArea())
+        .background(Brand.dashboardPage.ignoresSafeArea())
+        .toolbarColorScheme(.dark, for: .navigationBar)
         // Account hero is the real header, so keep the bar title hidden
         // with an empty principal item. The screen still needs a real
         // title, otherwise the long-press back-button menu shows an
@@ -62,7 +73,8 @@ struct HomeView: View {
                 Button {
                     onSettings()
                 } label: {
-                    Image(systemName: "gearshape")
+                    Image(systemName: "gearshape.fill").foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(L10n.homeSettingsAccessibility)
             }
@@ -76,6 +88,20 @@ struct HomeView: View {
         }
     }
 
+    private var syncHeader: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Sync").font(.largeTitle.bold()).foregroundStyle(.white)
+                Text("Coach Bara keeps your band and Health in step.")
+                    .font(.subheadline).foregroundStyle(Brand.dashboardMuted)
+            }
+            Spacer()
+            Image("coach_bara_flex").resizable().scaledToFit()
+                .frame(width: 72, height: 72).accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: - Account hero (primary story)
 
     private var accountHero: some View {
@@ -84,14 +110,14 @@ struct HomeView: View {
             VStack(spacing: 4) {
                 Text(store.state.profileName)
                     .font(.title2.bold())
-                    .foregroundStyle(Brand.label)
+                    .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
 
                 Text(profileSubtitle)
                     .font(.subheadline)
                     .foregroundStyle(
-                        store.state.profileError != nil ? Brand.danger : Brand.secondaryLabel
+                        store.state.profileError != nil ? Brand.danger : Brand.dashboardMuted
                     )
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -100,7 +126,9 @@ struct HomeView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+        .padding(.vertical, 20)
+        .padding(.horizontal, 16)
+        .background(Brand.dashboardCard, in: RoundedRectangle(cornerRadius: 24))
         .accessibilityElement(children: .combine)
     }
 
@@ -129,7 +157,7 @@ struct HomeView: View {
             .font(.title2.bold())
             .foregroundStyle(.white)
             .frame(width: 72, height: 72)
-            .background(Brand.mark)
+            .background(Brand.primary)
             .clipShape(Circle())
             .accessibilityHidden(true)
     }
@@ -180,13 +208,13 @@ struct HomeView: View {
                 .foregroundStyle(banner.accent)
             Text(banner.detail)
                 .font(.caption)
-                .foregroundStyle(Brand.secondaryLabel)
+                .foregroundStyle(Brand.dashboardMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(banner.accent.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Brand.dashboardCard)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     // MARK: - Bridge section (setup, not data)
@@ -198,11 +226,11 @@ struct HomeView: View {
 
             VStack(spacing: 0) {
                 healthRow
-                Divider().padding(.leading, 52)
+                Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 58)
                 planRow
             }
-            .background(Brand.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Brand.dashboardCard)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
     }
 
@@ -212,7 +240,7 @@ struct HomeView: View {
     }
 
     private var syncOptionsBadgeColor: Color {
-        store.state.enabledMetricsCount == 0 ? Brand.caution : Brand.mark
+        store.state.enabledMetricsCount == 0 ? Brand.caution : Brand.primary
     }
 
     private var healthRow: some View {
@@ -227,7 +255,7 @@ struct HomeView: View {
                 badgeColor: healthBadgeColor,
                 title: store.state.healthServiceName,
                 trailing: healthRowValue,
-                trailingColor: store.state.healthNeedsAction ? Brand.danger : Brand.secondaryLabel,
+                trailingColor: store.state.healthNeedsAction ? Brand.danger : Brand.dashboardMuted,
                 showChevron: store.state.healthNeedsAction
             )
         }
@@ -258,7 +286,7 @@ struct HomeView: View {
                 badgeColor: syncOptionsBadgeColor,
                 title: L10n.homeSyncOptions,
                 detail: planSummary,
-                detailColor: store.state.enabledMetricsCount == 0 ? Brand.caution : Brand.secondaryLabel,
+                detailColor: store.state.enabledMetricsCount == 0 ? Brand.caution : Brand.dashboardMuted,
                 trailing: nil,
                 showChevron: true
             )
@@ -286,9 +314,9 @@ struct HomeView: View {
         badgeColor: Color,
         title: String,
         detail: String? = nil,
-        detailColor: Color = Brand.secondaryLabel,
+        detailColor: Color = Brand.dashboardMuted,
         trailing: String?,
-        trailingColor: Color = Brand.secondaryLabel,
+        trailingColor: Color = Brand.dashboardMuted,
         showChevron: Bool
     ) -> some View {
         HStack(alignment: .center, spacing: 12) {
@@ -303,7 +331,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.body)
-                    .foregroundStyle(Brand.label)
+                    .foregroundStyle(.white)
                     .lineLimit(1)
 
                 if let detail, !detail.isEmpty {
@@ -327,12 +355,12 @@ struct HomeView: View {
             if showChevron {
                 Image(systemName: "chevron.forward")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Brand.secondaryLabel.opacity(0.7))
+                    .foregroundStyle(Brand.dashboardMuted.opacity(0.7))
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
     }
 
@@ -348,15 +376,15 @@ struct HomeView: View {
                     value: lastSyncValue,
                     valueColor: lastSyncColor
                 )
-                Divider().padding(.leading, 14)
+                Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 16)
                 footnoteRow(
                     title: L10n.homeBackgroundSync,
                     value: backgroundValue,
-                    valueColor: store.state.lastBackgroundIsError ? Brand.danger : Brand.secondaryLabel
+                    valueColor: store.state.lastBackgroundIsError ? Brand.danger : Brand.dashboardMuted
                 )
             }
-            .background(Brand.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Brand.dashboardCard)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
     }
 
@@ -385,7 +413,7 @@ struct HomeView: View {
         if s.isSyncing { return Brand.primary }
         if s.lastSyncIsError { return Brand.danger }
         if s.lastSyncIsWarning { return Brand.caution }
-        return Brand.secondaryLabel
+        return Brand.dashboardMuted
     }
 
     private var backgroundValue: String {
@@ -400,7 +428,7 @@ struct HomeView: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(title)
                 .font(.subheadline)
-                .foregroundStyle(Brand.secondaryLabel)
+                .foregroundStyle(Brand.dashboardMuted)
                 .layoutPriority(1)
 
             Spacer(minLength: 8)
@@ -412,14 +440,14 @@ struct HomeView: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
     }
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(Brand.secondaryLabel)
+            .foregroundStyle(Brand.dashboardMuted)
             .textCase(.uppercase)
             .padding(.leading, 4)
     }

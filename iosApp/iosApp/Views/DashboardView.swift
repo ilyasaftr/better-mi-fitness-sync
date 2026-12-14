@@ -178,8 +178,8 @@ struct DashboardView: View {
             ? "Goal smashed. Coach Bara is proud."
             : steps >= 5_000 ? "Halfway there. Keep going." : "Coach Bara says: small steps count."
         return HStack(spacing: 16) {
-            Image("coach_bara_celebrate").resizable().scaledToFill()
-                .frame(width: 84, height: 84).clipShape(Circle())
+            Image("coach_bara_celebrate").resizable().scaledToFit()
+                .frame(width: 84, height: 84).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Coach Bara").font(.headline).foregroundStyle(Brand.primary)
                 Text(message).font(.title3.bold()).foregroundStyle(.white)
@@ -193,8 +193,8 @@ struct DashboardView: View {
 
     private func mascotBanner(_ image: String, _ title: String, _ subtitle: String) -> some View {
         HStack(spacing: 16) {
-            Image(image).resizable().scaledToFill()
-                .frame(width: 72, height: 72).clipShape(Circle())
+            Image(image).resizable().scaledToFit()
+                .frame(width: 72, height: 72).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title2.bold()).foregroundStyle(.white)
                 Text(subtitle).font(.caption).foregroundStyle(muted)
@@ -207,8 +207,8 @@ struct DashboardView: View {
 
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Image("coach_bara_flex").resizable().scaledToFill()
-                .frame(width: 220, height: 160).clipShape(RoundedRectangle(cornerRadius: 24))
+            Image("coach_bara_flex").resizable().scaledToFit()
+                .frame(width: 200, height: 200).accessibilityHidden(true)
             Text("No local data yet").font(.title2.bold()).foregroundStyle(.white)
             Text("Coach Bara is ready. Sync your band directly over Bluetooth and sleep, heart rate, steps and stress will show here, stored on this phone. Cloud history is not imported into local charts yet.")
                 .foregroundStyle(muted).multilineTextAlignment(.center)
@@ -464,8 +464,8 @@ struct MetricDetailView: View {
 
     private var detailEmptyState: some View {
         VStack(spacing: 12) {
-            Image("coach_bara_flex").resizable().scaledToFill()
-                .frame(width: 220, height: 160).clipShape(RoundedRectangle(cornerRadius: 24))
+            Image("coach_bara_flex").resizable().scaledToFit()
+                .frame(width: 200, height: 200).accessibilityHidden(true)
             Text("No local data yet").font(.title2.bold()).foregroundStyle(.white)
             Text("Sync your band directly over Bluetooth. Cloud history is not imported into local charts yet.")
                 .foregroundStyle(muted).multilineTextAlignment(.center)

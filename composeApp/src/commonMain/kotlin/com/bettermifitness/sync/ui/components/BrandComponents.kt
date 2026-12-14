@@ -135,13 +135,14 @@ fun PrimaryButton(
 fun StickyCtaBar(
     modifier: Modifier = Modifier,
     hint: String? = null,
+    containerColor: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shadowElevation = 8.dp,
         tonalElevation = 1.dp,
-        color = MaterialTheme.colorScheme.surface,
+        color = if (containerColor == Color.Unspecified) MaterialTheme.colorScheme.surface else containerColor,
     ) {
         Column(
             Modifier

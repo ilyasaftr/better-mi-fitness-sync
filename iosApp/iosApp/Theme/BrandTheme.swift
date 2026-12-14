@@ -55,6 +55,12 @@ enum Brand {
     static let caution = Color(uiColor: .systemYellow)
     static let danger = Color(uiColor: .systemRed)
 
+    // MARK: - Dashboard (Whoop-style dark navy, fixed in both appearances)
+
+    static let dashboardPage = Color(red: 0.043, green: 0.082, blue: 0.141)
+    static let dashboardCard = Color(red: 0.078, green: 0.125, blue: 0.20)
+    static let dashboardMuted = Color(red: 0.69, green: 0.74, blue: 0.82)
+
     // MARK: - Layout
 
     static let cardRadius: CGFloat = 20
@@ -166,7 +172,7 @@ struct StickyPrimaryBar<Label: View, Footer: View>: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 12)
-        .background(.bar)
+        .background(Brand.dashboardPage)
     }
 }
 
