@@ -8,7 +8,7 @@ struct SyncView: View {
     private var history: HistorySnapshot { store.state.history }
 
     private var subtitle: String {
-        if history.isRunning || history.canResume {
+        if history.isRunning || history.canResume || history.isCompleted {
             switch history.choice {
             case "DAYS_90": return L10n.historyLast90
             case "YEAR_1": return L10n.historyLastYear

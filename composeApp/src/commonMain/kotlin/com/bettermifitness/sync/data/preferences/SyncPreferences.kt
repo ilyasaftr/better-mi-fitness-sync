@@ -130,6 +130,7 @@ class SyncPreferences(
             emptyStreak = prefs[HISTORY_EMPTY_STREAK_KEY]?.toIntOrNull() ?: 0,
             message = prefs[HISTORY_MESSAGE_KEY],
             completedAtEpochSeconds = prefs[HISTORY_COMPLETED_AT_KEY] ?: 0L,
+            interrupted = prefs[HISTORY_INTERRUPTED_KEY]?.toBooleanStrictOrNull() ?: false,
         )
     }
 
@@ -162,6 +163,7 @@ class SyncPreferences(
                 prefs[HISTORY_MESSAGE_KEY] = state.message.take(400)
             }
             prefs[HISTORY_COMPLETED_AT_KEY] = state.completedAtEpochSeconds
+            prefs[HISTORY_INTERRUPTED_KEY] = state.interrupted.toString()
         }
     }
 
@@ -348,6 +350,7 @@ class SyncPreferences(
         remove(HISTORY_EMPTY_STREAK_KEY)
         remove(HISTORY_MESSAGE_KEY)
         remove(HISTORY_COMPLETED_AT_KEY)
+        remove(HISTORY_INTERRUPTED_KEY)
     }
 
     companion object {
@@ -404,5 +407,7 @@ class SyncPreferences(
         private val HISTORY_MESSAGE_KEY = stringPreferencesKey("history_sync_message")
         private val HISTORY_COMPLETED_AT_KEY =
             longPreferencesKey("history_sync_completed_at")
+        private val HISTORY_INTERRUPTED_KEY =
+            stringPreferencesKey("history_sync_interrupted")
     }
 }

@@ -31,6 +31,7 @@ final class SyncStore: ObservableObject {
 
     init() {
         self.vm = IosAppBridge.shared.createSyncViewModel()
+        self.apply(IosAppBridge.shared.currentSyncState(vm: vm))
         subscription = FlowSubscription(
             IosAppBridge.shared.watchSync(vm: vm) { [weak self] s in
                 Task { @MainActor in

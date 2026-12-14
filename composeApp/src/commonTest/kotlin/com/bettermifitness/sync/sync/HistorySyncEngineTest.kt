@@ -137,6 +137,38 @@ class HistorySyncEngineTest {
         assertEquals(done.totalPeriods, done.periodsDone)
     }
 
+    @Test
+    fun interruptedStop_isMarkedForAutoResume_userStopIsNot() = runBlocking {
+        val runner = RecordingRunner { _, _ ->
+            delay(120)
+            success(records = 1)
+        }
+        val engine = engine(runner)
+        engine.start(HistoryRangeChoice.YEAR_1)
+        withTimeout(5_000) { engine.state.first { it.periodsDone >= 1 } }
+        engine.stop(interrupted = true)
+        val stopped = awaitStatus(engine, HistorySyncStatus.STOPPED)
+        assertTrue(stopped.interrupted)
+
+        engine.resume()
+        withTimeout(5_000) {
+            engine.state.first { it.status == HistorySyncStatus.RUNNING }
+        }
+        engine.stop()
+        val userStopped = awaitStatus(engine, HistorySyncStatus.STOPPED)
+        assertEquals(false, userStopped.interrupted)
+    }
+
+    @Test
+    fun completedHistory_skipsForegroundAutoSync() = runBlocking {
+        val runner = RecordingRunner { _, _ -> success(records = 1) }
+        val engine = engine(runner)
+        assertEquals(false, engine.shouldSkipForegroundAutoSync())
+        engine.start(HistoryRangeChoice.DAYS_90)
+        awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertTrue(engine.shouldSkipForegroundAutoSync())
+    }
+
     private suspend fun awaitStatus(
         engine: HistorySyncEngine,
         status: HistorySyncStatus,

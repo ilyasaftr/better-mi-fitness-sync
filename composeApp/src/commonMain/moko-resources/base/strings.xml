@@ -252,4 +252,8 @@
     <string name="history_since">Since %s</string>
     <string name="history_leave_note">You can leave this screen. Progress stays in Settings and on Home.</string>
     <string name="history_pick_date">Start date</string>
+    <string name="history_sheet_detail_android">One-time sync of all enabled metrics. Your regular sync range stays at %d days. You can leave the app, progress shows in a notification and you can resume if it stops.</string>
+    <string name="history_notification_channel">History sync</string>
+    <string name="history_notification_done">Older history sync finished.</string>
+    <string name="history_notification_failed">Older history sync stopped. Open the app to resume.</string>
 </resources>
