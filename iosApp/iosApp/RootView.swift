@@ -34,35 +34,10 @@ struct RootView: View {
                     path = NavigationPath()
                 }
             case .loggedIn:
-                NavigationStack(path: $path) {
-                    HomeView(
-                        // Guard on an empty path so rapid taps during the
-                        // transition cannot stack duplicate screens.
-                        onSync: { if path.isEmpty { path.append(MainRoute.sync) } },
-                        onSettings: { if path.isEmpty { path.append(MainRoute.settings) } },
-                        onDashboard: { if path.isEmpty { path.append(MainRoute.dashboard) } },
-                        onLogout: {
-                            path = NavigationPath()
-                            auth = .loggedOut
-                        }
-                    )
-                    .navigationDestination(for: MainRoute.self) { route in
-                        switch route {
-                        case .home:
-                            EmptyView()
-                        case .settings:
-                            SettingsView(onLogout: {
-                                path = NavigationPath()
-                                auth = .loggedOut
-                            })
-                        case .sync:
-                            SyncView()
-                        case .dashboard:
-                            DashboardView(onDirectSync: { path.append(MainRoute.settings) })
-                        }
-                    }
-                }
-            }
+                MainTabView(onLogout: {
+                    path = NavigationPath()
+                    auth = .loggedOut
+                })
         }
         .tint(Brand.primary)
         .task {
@@ -79,5 +54,63 @@ struct RootView: View {
                 }
             }
         }
+    }
+}
+
+/// Apple HIG tab bar: five top-level sections, each with its own navigation stack.
+struct MainTabView: View {
+    var onLogout: () -> Void
+    @State private var selection = 0
+    @State private var showSettings = false
+    @State private var syncPath = NavigationPath()
+
+    var body: some View {
+        TabView(selection: $selection) {
+            dashboardTab(.today, "Today", "figure.walk").tag(0)
+            dashboardTab(.activity, "Activity", "flame.fill").tag(1)
+            dashboardTab(.sleep, "Sleep", "moon.zzz.fill").tag(2)
+            dashboardTab(.health, "Health", "heart.fill").tag(3)
+            NavigationStack(path: $syncPath) {
+                HomeView(
+                    onSync: { if syncPath.isEmpty { syncPath.append(RootView.MainRoute.sync) } },
+                    onSettings: { showSettings = true },
+                    onDashboard: { selection = 0 },
+                    onLogout: onLogout
+                )
+                .navigationDestination(for: RootView.MainRoute.self) { route in
+                    switch route {
+                    case .sync: SyncView()
+                    case .settings: SettingsView(onLogout: onLogout)
+                    case .home, .dashboard: EmptyView()
+                    }
+                }
+            }
+            .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+            .tag(4)
+        }
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                SettingsView(onLogout: {
+                    showSettings = false
+                    onLogout()
+                })
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showSettings = false }
+                    }
+                }
+            }
+        }
+    }
+
+    private func dashboardTab(_ tab: DashboardTabKind, _ title: String, _ icon: String) -> some View {
+        NavigationStack {
+            DashboardView(
+                tab: tab,
+                onDirectSync: { showSettings = true },
+                onSettings: { showSettings = true }
+            )
+        }
+        .tabItem { Label(title, systemImage: icon) }
     }
 }

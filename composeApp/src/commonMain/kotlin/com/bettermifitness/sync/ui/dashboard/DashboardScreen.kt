@@ -1,111 +1,230 @@
 package com.bettermifitness.sync.ui.dashboard
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.directble.DirectActivityHistory
+import com.bettermifitness.sync.directble.DirectMetricDay
 import com.bettermifitness.sync.theme.BrandColors
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
 import com.bettermifitness.sync.ui.settings.SettingsViewModel
+import mi_fitness_app.composeapp.generated.resources.Res
+import mi_fitness_app.composeapp.generated.resources.coach_bara_celebrate
+import mi_fitness_app.composeapp.generated.resources.coach_bara_flex
+import mi_fitness_app.composeapp.generated.resources.coach_bara_run
+import mi_fitness_app.composeapp.generated.resources.coach_bara_sleep
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 
 private val CardBg = BrandColors.NavyMid
 private val Muted = BrandColors.OnDarkMuted
+private val Teal = Color(0xFF2DD4BF)
 private const val STEP_GOAL = 10_000
 
-@OptIn(ExperimentalMaterial3Api::class)
+enum class DashboardTab(val title: String) {
+    Today("Today"),
+    Activity("Activity"),
+    Sleep("Sleep"),
+    Health("Health"),
+}
+
+data class MetricDef(
+    val key: String,
+    val title: String,
+    val unit: String,
+    val iconKey: String,
+    val value: (DirectMetricDay) -> Int?,
+    val format: (Int) -> String = { "$it" },
+)
+
+val MetricDefs = listOf(
+    MetricDef("steps", "Steps", "steps", "steps", { it.steps }),
+    MetricDef("sleep", "Sleep", "min", "sleep", { it.sleepMinutes }, { "${it / 60}h ${it % 60}m" }),
+    MetricDef("heart_rate", "Heart rate", "bpm", "heart_rate", { it.avgHeartRateBpm }),
+    MetricDef("resting_heart_rate", "Resting HR", "bpm", "resting_heart_rate", { it.restingHeartRateBpm }),
+    MetricDef("spo2", "SpO2", "%", "spo2", { it.spo2Percent }),
+    MetricDef("stress", "Stress", "", "stress", { it.stress }),
+    MetricDef("active_calories", "Active calories", "kcal", "active_calories", { it.activeCalories }),
+    MetricDef("distance", "Distance", "m", "distance", { it.distanceMeters }, { "${it / 1000}.${(it % 1000) / 100} km" }),
+)
+
+fun metricDef(key: String): MetricDef = MetricDefs.firstOrNull { it.key == key } ?: MetricDefs.first()
+
 @Composable
 fun DashboardScreen(
     viewModel: SettingsViewModel,
-    onBack: () -> Unit,
+    tab: DashboardTab,
+    onSettingsClick: () -> Unit,
     onDirectSyncClick: () -> Unit,
+    onMetricClick: (String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
     LaunchedEffect(Unit) { viewModel.refreshDirectHistory() }
     val history = state.directActivityHistory
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = BrandColors.NavyDeep,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text("Today", color = Color.White, fontWeight = FontWeight.Bold)
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        AppIcon(AppIcons.ArrowBack, contentDescription = "Back", tint = Color.White)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandColors.NavyDeep),
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (history.recordCount == 0) {
-                EmptyState(onDirectSyncClick)
-            } else {
-                StepsRingCard(history)
-                SleepCard(history)
-                MetricGrid(history)
-                WeekChart(history)
-                Text(
-                    "${history.recordCount} records stored locally" +
-                        if (history.pendingHealthWriteCount > 0) {
-                            " · ${history.pendingHealthWriteCount} pending Health write"
-                        } else {
-                            " · all written to Health"
-                        },
-                    color = Muted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BrandColors.NavyDeep)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Header(tab.title, onSettingsClick)
+        if (history.recordCount == 0) {
+            EmptyState(onDirectSyncClick)
+        } else {
+            when (tab) {
+                DashboardTab.Today -> {
+                    CoachBaraGreeting(history)
+                    StepsRingCard(history) { onMetricClick("steps") }
+                    SleepCard(history) { onMetricClick("sleep") }
+                    MetricGrid(history, listOf("heart_rate", "resting_heart_rate", "spo2", "stress"), onMetricClick)
+                    WeekChart(history) { onMetricClick("steps") }
+                    Footer(history)
+                }
+                DashboardTab.Activity -> {
+                    MascotBanner(Res.drawable.coach_bara_run, "Keep moving", "Steps, distance and calories from your band.")
+                    MetricGrid(
+                        history,
+                        listOf("steps", "distance", "active_calories", "stress"),
+                        onMetricClick,
+                    )
+                    WeekChart(history) { onMetricClick("steps") }
+                }
+                DashboardTab.Sleep -> {
+                    MascotBanner(Res.drawable.coach_bara_sleep, "Rest well", "Sleep duration and stages, stored locally.")
+                    SleepCard(history) { onMetricClick("sleep") }
+                    MetricGrid(history, listOf("sleep", "resting_heart_rate", "spo2"), onMetricClick)
+                }
+                DashboardTab.Health -> {
+                    MascotBanner(Res.drawable.coach_bara_flex, "Health vitals", "Heart, oxygen and stress at a glance.")
+                    MetricGrid(
+                        history,
+                        listOf("heart_rate", "resting_heart_rate", "spo2", "stress"),
+                        onMetricClick,
+                    )
+                }
             }
-            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun Header(title: String, onSettingsClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onSettingsClick) {
+            AppIcon(AppIcons.Settings, contentDescription = "Settings", tint = Color.White)
         }
     }
+}
+
+@Composable
+private fun CoachBaraGreeting(history: DirectActivityHistory) {
+    val steps = history.todaySteps ?: 0
+    val message = when {
+        steps >= STEP_GOAL -> "Goal smashed. Coach Bara is proud."
+        steps >= STEP_GOAL / 2 -> "Halfway there. Keep going."
+        else -> "Coach Bara says: small steps count."
+    }
+    Surface(shape = RoundedCornerShape(24.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painterResource(Res.drawable.coach_bara_celebrate),
+                contentDescription = "Coach Bara",
+                modifier = Modifier.size(84.dp).clip(CircleShape),
+                contentScale = ContentScale.Crop,
+            )
+            Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Coach Bara", color = BrandColors.Orange, fontWeight = FontWeight.Bold)
+                Text(message, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Your data stays on this phone.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MascotBanner(image: DrawableResource, title: String, subtitle: String) {
+    Surface(shape = RoundedCornerShape(24.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painterResource(image),
+                contentDescription = "Coach Bara",
+                modifier = Modifier.size(72.dp).clip(CircleShape),
+                contentScale = ContentScale.Crop,
+            )
+            Column(Modifier.padding(start = 16.dp)) {
+                Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Footer(history: DirectActivityHistory) {
+    Text(
+        "${history.recordCount} records stored locally" +
+            if (history.pendingHealthWriteCount > 0) {
+                " · ${history.pendingHealthWriteCount} pending Health write"
+            } else {
+                " · all written to Health"
+            },
+        color = Muted,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable
@@ -116,15 +235,17 @@ private fun EmptyState(onDirectSyncClick: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "No local data yet",
-                color = Color.White,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+            Image(
+                painterResource(Res.drawable.coach_bara_flex),
+                contentDescription = "Coach Bara",
+                modifier = Modifier.size(160.dp).clip(RoundedCornerShape(24.dp)),
+                contentScale = ContentScale.Crop,
             )
+            Text("No local data yet", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                "Sync your band directly over Bluetooth and your sleep, heart rate, " +
-                    "steps and stress will show here, stored on this phone.",
+                "Coach Bara is ready. Sync your band directly over Bluetooth and sleep, " +
+                    "heart rate, steps and stress will show here, stored on this phone. " +
+                    "Cloud history is not imported into local charts yet.",
                 color = Muted,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -137,60 +258,48 @@ private fun EmptyState(onDirectSyncClick: () -> Unit) {
 }
 
 @Composable
-private fun StepsRingCard(history: DirectActivityHistory) {
+private fun StepsRingCard(history: DirectActivityHistory, onClick: () -> Unit) {
     val steps = history.todaySteps ?: 0
-    val fraction = (steps.toFloat() / STEP_GOAL).coerceIn(0f, 1f)
-    Surface(shape = RoundedCornerShape(24.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
+    val target = (steps.toFloat() / STEP_GOAL).coerceIn(0f, 1f)
+    val fraction by animateFloatAsState(target, tween(900), label = "stepsRing")
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = CardBg,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    ) {
         Column(
             Modifier.padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                "STEPS TODAY",
-                color = Muted,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-            )
+            Text("STEPS TODAY", color = Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Box(contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(200.dp)) {
                     val stroke = 18.dp.toPx()
                     val arcSize = Size(size.width - stroke, size.height - stroke)
-                    val topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2)
+                    val topLeft = Offset(stroke / 2, stroke / 2)
                     drawArc(
-                        Color.White.copy(alpha = 0.12f),
-                        -90f,
-                        360f,
-                        false,
-                        topLeft,
-                        arcSize,
-                        style = Stroke(stroke,
-                        cap = StrokeCap.Round),
+                        Color.White.copy(alpha = 0.12f), -90f, 360f, false, topLeft, arcSize,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
                     )
                     drawArc(
-                        BrandColors.Orange,
+                        Brush.sweepGradient(listOf(BrandColors.Orange, Color(0xFFFFB020), BrandColors.Orange)),
                         -90f,
                         360f * fraction,
                         false,
                         topLeft,
                         arcSize,
-                        style = Stroke(stroke,
-                        cap = StrokeCap.Round),
+                        style = Stroke(stroke, cap = StrokeCap.Round),
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "$steps",
-                        color = Color.White,
-                        style = MaterialTheme.typography.displayMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Text("$steps", color = Color.White, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
                     Text("of $STEP_GOAL goal", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 MiniStat("Calories", history.todayActiveCalories?.let { "$it kcal" } ?: "—")
-                MiniStat("Distance", history.todayDistanceMeters?.let { "${it / 1000.0} km" } ?: "—")
+                MiniStat("Distance", history.todayDistanceMeters?.let { "${it / 1000}.${(it % 1000) / 100} km" } ?: "—")
                 MiniStat("Stress", history.latestStress?.toString() ?: "—")
             }
         }
@@ -206,11 +315,18 @@ private fun MiniStat(label: String, value: String) {
 }
 
 @Composable
-private fun SleepCard(history: DirectActivityHistory) {
+private fun SleepCard(history: DirectActivityHistory, onClick: () -> Unit) {
     val minutes = history.latestSleepMinutes ?: return
-    Surface(shape = RoundedCornerShape(24.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = CardBg,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    ) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("SLEEP", color = Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(AppIcons.Bedtime, contentDescription = null, tint = BrandColors.Orange)
+                Text("  SLEEP", color = Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
             Text(
                 "${minutes / 60}h ${minutes % 60}m",
                 color = Color.White,
@@ -224,17 +340,11 @@ private fun SleepCard(history: DirectActivityHistory) {
                 "Awake" to (history.sleepAwakeMinutes ?: 0) to Color(0xFFFFAB40),
             )
             val total = stages.sumOf { it.first.second }.coerceAtLeast(1)
-            Row(
-                Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)),
-            ) {
+            Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))) {
                 stages.forEach { (labelMinutes, color) ->
-                    val mins = labelMinutes.second
-                    if (mins > 0) {
+                    if (labelMinutes.second > 0) {
                         Box(
-                            Modifier
-                                .weight(mins.toFloat() / total)
-                                .fillMaxSize()
-                                .background(color),
+                            Modifier.weight(labelMinutes.second.toFloat() / total).fillMaxSize().background(color),
                         )
                     }
                 }
@@ -242,12 +352,7 @@ private fun SleepCard(history: DirectActivityHistory) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 stages.forEach { (labelMinutes, color) ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            labelMinutes.first,
-                            color = color,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Text(labelMinutes.first, color = color, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                         Text("${labelMinutes.second}m", color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -256,34 +361,38 @@ private fun SleepCard(history: DirectActivityHistory) {
     }
 }
 
+private fun latestValue(history: DirectActivityHistory, key: String): String? = when (key) {
+    "steps" -> history.todaySteps?.toString()
+    "sleep" -> history.latestSleepMinutes?.let { "${it / 60}h ${it % 60}m" }
+    "heart_rate" -> history.latestHeartRateBpm?.let { "$it bpm" }
+    "resting_heart_rate" -> history.latestRestingHeartRateBpm?.let { "$it bpm" }
+    "spo2" -> history.latestSpo2Percent?.let { "$it%" }
+    "stress" -> history.latestStress?.toString()
+    "active_calories" -> history.todayActiveCalories?.let { "$it kcal" }
+    "distance" -> history.todayDistanceMeters?.let { "${it / 1000}.${(it % 1000) / 100} km" }
+    else -> null
+}
+
 @Composable
-private fun MetricGrid(history: DirectActivityHistory) {
-    val metrics = buildList {
-        history.latestHeartRateBpm?.let { add("Heart rate" to "$it bpm") }
-        history.latestRestingHeartRateBpm?.let { add("Resting HR" to "$it bpm") }
-        history.latestSpo2Percent?.let { add("SpO2" to "$it%") }
-        history.latestHrvMs?.let { add("HRV" to "$it ms") }
-        history.latestStress?.let { add("Stress" to "$it") }
-    }
+private fun MetricGrid(history: DirectActivityHistory, keys: List<String>, onMetricClick: (String) -> Unit) {
+    val metrics = keys.mapNotNull { key -> latestValue(history, key)?.let { metricDef(key) to it } }
     if (metrics.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         metrics.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { (label, value) ->
-                    Surface(shape = RoundedCornerShape(20.dp), color = CardBg, modifier = Modifier.weight(1f)) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                row.forEach { (def, value) ->
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = CardBg,
+                        modifier = Modifier.weight(1f).clickable { onMetricClick(def.key) },
+                    ) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AppIcon(AppIcons.forMetric(def.iconKey), contentDescription = null, tint = BrandColors.Orange)
                             Text(
-                                label.uppercase(),
-                                color = Muted,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
+                                def.title.uppercase(), color = Muted,
+                                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                             )
-                            Text(
-                                value,
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Text(value, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -294,34 +403,167 @@ private fun MetricGrid(history: DirectActivityHistory) {
 }
 
 @Composable
-private fun WeekChart(history: DirectActivityHistory) {
-    if (history.recentSteps.isEmpty()) return
-    val days = history.recentSteps.reversed()
-    val max = days.maxOf { it.steps }.coerceAtLeast(1)
-    Surface(shape = RoundedCornerShape(24.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
+private fun WeekChart(history: DirectActivityHistory, onClick: () -> Unit) {
+    val days = history.dailySeries.takeLast(7)
+    if (days.all { it.steps == null }) return
+    val max = days.maxOf { it.steps ?: 0 }.coerceAtLeast(1)
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = CardBg,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    ) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                "LAST 7 DAYS · STEPS",
-                color = Muted,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-            )
+            Text("LAST 7 DAYS · STEPS", color = Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Row(
                 Modifier.fillMaxWidth().height(120.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.Bottom,
             ) {
                 days.forEach { day ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    val steps = day.steps ?: 0
+                    val h by animateFloatAsState((90f * steps / max).coerceAtLeast(4f), tween(700), label = "bar")
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(
-                            Modifier
-                                .size(width = 26.dp, height = (90f * day.steps / max).coerceAtLeast(4f).dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(BrandColors.Orange),
+                            Modifier.size(width = 26.dp, height = h.dp).clip(RoundedCornerShape(6.dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFFFFB020), BrandColors.Orange))),
                         )
+                        Text(day.date.takeLast(2), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MetricDetailScreen(
+    viewModel: SettingsViewModel,
+    metricKey: String,
+    onBack: () -> Unit,
+    onDirectSyncClick: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsState()
+    LaunchedEffect(Unit) { viewModel.refreshDirectHistory() }
+    val history = state.directActivityHistory
+    val def = metricDef(metricKey)
+    var range by remember { mutableIntStateOf(1) }
+    var selected by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val days = when (range) {
+        0 -> history.dailySeries.takeLast(1)
+        1 -> history.dailySeries.takeLast(7)
+        else -> history.dailySeries.takeLast(30)
+    }
+    val values = days.mapNotNull { day -> def.value(day)?.let { day.date to it } }
+    val previous = when (range) {
+        0 -> history.dailySeries.dropLast(1).takeLast(1)
+        1 -> history.dailySeries.dropLast(7).takeLast(7)
+        else -> emptyList()
+    }.mapNotNull { def.value(it) }
+    Column(
+        modifier = Modifier.fillMaxSize().background(BrandColors.NavyDeep)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                AppIcon(AppIcons.ArrowBack, contentDescription = "Back", tint = Color.White)
+            }
+            Text(def.title, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        }
+        if (history.recordCount == 0 || values.isEmpty()) {
+            EmptyState(onDirectSyncClick)
+        } else {
+            Text(
+                latestValue(history, def.key) ?: def.format(values.last().second),
+                color = Color.White,
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+            )
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("Day", "Week", "Month").forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = range == index,
+                        onClick = {
+                            range = index
+                            selected = null
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index, 3),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = BrandColors.Orange,
+                            activeContentColor = Color.White,
+                            inactiveContainerColor = CardBg,
+                            inactiveContentColor = Muted,
+                        ),
+                    ) { Text(label) }
+                }
+            }
+            Text(
+                selected?.let { "${it.first} · ${def.format(it.second)} ${def.unit}" } ?: "Tap a bar for detail",
+                color = Teal,
+                fontWeight = FontWeight.Bold,
+            )
+            InteractiveChart(days, def, selected?.first) { date, value -> selected = date to value }
+            val avg = values.map { it.second }.average().toInt()
+            val best = values.maxByOrNull { it.second }
+            StatRow("Average", "${def.format(avg)} ${def.unit}")
+            if (previous.isNotEmpty()) {
+                val prevAvg = previous.average()
+                val pct = if (prevAvg > 0) ((avg - prevAvg) / prevAvg * 100).toInt() else 0
+                StatRow("Trend vs previous", "${if (pct >= 0) "▲" else "▼"} ${kotlin.math.abs(pct)}%")
+            }
+            best?.let { StatRow("Best day", "${def.format(it.second)} ${def.unit} · ${it.first}") }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun StatRow(label: String, value: String) {
+    Surface(shape = RoundedCornerShape(16.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp)) {
+            Text(label, color = Muted)
+            Spacer(Modifier.weight(1f))
+            Text(value, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun InteractiveChart(
+    days: List<DirectMetricDay>,
+    def: MetricDef,
+    selectedDate: String?,
+    onSelect: (String, Int) -> Unit,
+) {
+    val max = days.maxOfOrNull { def.value(it) ?: 0 }?.coerceAtLeast(1) ?: 1
+    Surface(shape = RoundedCornerShape(24.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(190.dp).padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            days.forEach { day ->
+                val value = def.value(day) ?: 0
+                val h by animateFloatAsState((130f * value / max).coerceAtLeast(4f), tween(600), label = "detailBar")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                        .semantics { contentDescription = "${day.date}, ${def.format(value)} ${def.unit}" }
+                        .clickable { onSelect(day.date, value) },
+                ) {
+                    Box(
+                        Modifier.size(width = if (days.size > 14) 8.dp else 24.dp, height = h.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (day.date == selectedDate) {
+                                    Brush.verticalGradient(listOf(Teal, Color(0xFF0D9488)))
+                                } else {
+                                    Brush.verticalGradient(listOf(Color(0xFFFFB020), BrandColors.Orange))
+                                },
+                            ),
+                    )
+                    if (days.size <= 7) {
                         Text(day.date.takeLast(2), color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }

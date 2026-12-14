@@ -69,6 +69,18 @@ data class DirectActivityDaySummary(
     val steps: Int,
 )
 
+data class DirectMetricDay(
+    val date: String,
+    val steps: Int? = null,
+    val activeCalories: Int? = null,
+    val distanceMeters: Int? = null,
+    val sleepMinutes: Int? = null,
+    val avgHeartRateBpm: Int? = null,
+    val restingHeartRateBpm: Int? = null,
+    val spo2Percent: Int? = null,
+    val stress: Int? = null,
+)
+
 data class DirectActivityHistory(
     val recordCount: Int = 0,
     val pendingHealthWriteCount: Int = 0,
@@ -89,6 +101,7 @@ data class DirectActivityHistory(
     val sleepEndEpochSeconds: Long? = null,
     val latestHrvMs: Int? = null,
     val lastObservedEpochSeconds: Long? = null,
+    val dailySeries: List<DirectMetricDay> = emptyList(),
 )
 
 @Serializable
@@ -314,10 +327,32 @@ class DirectActivityStore(
             ?.sumOf { ((it.endTime - it.startTime) / 60).toInt() }
             ?.takeIf { sleepSession.stages.isNotEmpty() }
         fun todaySum(metric: String): Int? = all
-            .filter { it.metric == metric && it.localDayStart() == todayStart }
+            .filter { it.metric == metric && dayStart(it.timestampSeconds, timezoneQuarterHours) == todayStart }
             .takeIf { it.isNotEmpty() }
             ?.sumOf { it.value ?: 0.0 }?.toInt()
         val todaySteps = stepsByDay[todayStart]
+        fun daySum(day: Long, metric: String): Int? = all
+            .filter { it.metric == metric && dayStart(it.timestampSeconds, timezoneQuarterHours) == day }
+            .takeIf { it.isNotEmpty() }?.sumOf { it.value ?: 0.0 }?.toInt()
+        fun dayAvg(day: Long, metric: String): Int? = all
+            .filter { it.metric == metric && dayStart(it.timestampSeconds, timezoneQuarterHours) == day }
+            .mapNotNull { it.value }.takeIf { it.isNotEmpty() }?.average()?.toInt()
+        val dailySeries = (29L downTo 0L).map { offset ->
+            val day = todayStart - offset * SECONDS_PER_DAY
+            DirectMetricDay(
+                date = kotlin.time.Instant.fromEpochSeconds(
+                    day + timezoneQuarterHours * SECONDS_PER_QUARTER_HOUR,
+                ).toString().take(10),
+                steps = stepsByDay[day],
+                activeCalories = daySum(day, METRIC_ACTIVE_CALORIES),
+                distanceMeters = daySum(day, METRIC_DISTANCE),
+                sleepMinutes = daySum(day, METRIC_SLEEP),
+                avgHeartRateBpm = dayAvg(day, METRIC_HEART_RATE),
+                restingHeartRateBpm = dayAvg(day, METRIC_RESTING_HEART_RATE),
+                spo2Percent = dayAvg(day, METRIC_SPO2),
+                stress = dayAvg(day, METRIC_STRESS),
+            )
+        }
         DirectActivityHistory(
             recordCount = queries.getAccountRecordCount(accountId).executeAsOne().toInt(),
             pendingHealthWriteCount = queries.getPendingRecordCount(accountId).executeAsOne().toInt(),
@@ -340,6 +375,7 @@ class DirectActivityStore(
             sleepEndEpochSeconds = sleepSession?.endTime,
             latestHrvMs = sleepSession?.avgHrvMs,
             lastObservedEpochSeconds = all.maxOfOrNull { it.observedAtSeconds },
+            dailySeries = dailySeries,
         )
     }
 

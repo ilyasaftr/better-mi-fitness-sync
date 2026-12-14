@@ -1,10 +1,16 @@
 package com.bettermifitness.sync.navigation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,10 +25,17 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.TokenStore
+import com.bettermifitness.sync.theme.BrandColors
 import com.bettermifitness.sync.ui.dashboard.DashboardScreen
+import com.bettermifitness.sync.ui.dashboard.DashboardTab
+import com.bettermifitness.sync.ui.dashboard.MetricDetailScreen
+import com.bettermifitness.sync.ui.icons.AppIcon
+import com.bettermifitness.sync.ui.icons.AppIcons
 import com.bettermifitness.sync.ui.home.HomeScreen
 import com.bettermifitness.sync.ui.login.LoginScreen
 import com.bettermifitness.sync.ui.settings.SettingsScreen
@@ -43,6 +56,18 @@ private data object SyncRoute
 
 @Serializable
 private data object DashboardRoute
+
+@Serializable
+private data object ActivityRoute
+
+@Serializable
+private data object SleepRoute
+
+@Serializable
+private data object HealthRoute
+
+@Serializable
+private data class MetricDetailRoute(val metricKey: String)
 
 /** Flipped once auth bootstrap resolves; Android splash waits on it. */
 object AuthBootstrapGate {
@@ -115,54 +140,124 @@ fun NavGraph() {
 
         AuthBootstrap.LoggedIn -> {
             val navController = rememberNavController()
-            NavHost(
-                navController = navController,
-                startDestination = HomeRoute,
-            ) {
-                composable<HomeRoute> { entry ->
-                    HomeScreen(
-                        viewModel = entry.sharedKoinViewModel(navController),
-                        // Guard on the current destination so rapid taps during
-                        // the transition cannot stack duplicate screens.
-                        onSyncClick = {
-                            if (navController.currentDestination?.hasRoute<HomeRoute>() == true) {
-                                navController.navigate(SyncRoute) { launchSingleTop = true }
-                            }
-                        },
-                        onSettingsClick = {
-                            if (navController.currentDestination?.hasRoute<HomeRoute>() == true) {
-                                navController.navigate(SettingsRoute) { launchSingleTop = true }
-                            }
-                        },
-                        onDashboardClick = {
-                            if (navController.currentDestination?.hasRoute<HomeRoute>() == true) {
-                                navController.navigate(DashboardRoute) { launchSingleTop = true }
-                            }
-                        },
-                        onLogout = { auth = AuthBootstrap.LoggedOut },
-                    )
+            val backStack by navController.currentBackStackEntryAsState()
+            val destination = backStack?.destination
+            val tabs = listOf(
+                Triple(DashboardRoute, "Today", AppIcons.DirectionsWalk),
+                Triple(ActivityRoute, "Activity", AppIcons.FitnessCenter),
+                Triple(SleepRoute, "Sleep", AppIcons.Bedtime),
+                Triple(HealthRoute, "Health", AppIcons.Favorite),
+                Triple(HomeRoute, "Sync", AppIcons.Sync),
+            )
+            val showTabs = tabs.any { destination?.hasRoute(it.first::class) == true }
+            fun navigateTab(route: Any) {
+                navController.navigate(route) {
+                    popUpTo(DashboardRoute) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
                 }
-                composable<DashboardRoute> { entry ->
-                    DashboardScreen(
-                        viewModel = entry.sharedKoinViewModel(navController),
-                        onBack = { navController.popBackStack() },
-                        onDirectSyncClick = {
-                            navController.navigate(SettingsRoute) { launchSingleTop = true }
-                        },
-                    )
-                }
-                composable<SettingsRoute> { entry ->
-                    SettingsScreen(
-                        viewModel = entry.sharedKoinViewModel(navController),
-                        onBack = { navController.popBackStack() },
-                        onLogout = { auth = AuthBootstrap.LoggedOut },
-                    )
-                }
-                composable<SyncRoute> { entry ->
-                    SyncScreen(
-                        viewModel = entry.sharedKoinViewModel(navController),
-                        onBack = { navController.popBackStack() },
-                    )
+            }
+            Scaffold(
+                containerColor = BrandColors.NavyDeep,
+                bottomBar = {
+                    if (showTabs) {
+                        NavigationBar(containerColor = BrandColors.Navy) {
+                            tabs.forEach { (route, label, icon) ->
+                                NavigationBarItem(
+                                    selected = destination?.hasRoute(route::class) == true,
+                                    onClick = { navigateTab(route) },
+                                    icon = { AppIcon(icon, contentDescription = label) },
+                                    label = { Text(label) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = BrandColors.Orange,
+                                        selectedTextColor = BrandColors.Orange,
+                                        unselectedIconColor = BrandColors.OnDarkMuted,
+                                        unselectedTextColor = BrandColors.OnDarkMuted,
+                                        indicatorColor = BrandColors.NavySoft,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
+            ) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding)) {
+                    NavHost(navController = navController, startDestination = DashboardRoute) {
+                        composable<DashboardRoute> { entry ->
+                            DashboardScreen(
+                                viewModel = entry.sharedKoinViewModel(navController),
+                                tab = DashboardTab.Today,
+                                onSettingsClick = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                                onDirectSyncClick = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                                onMetricClick = { navController.navigate(MetricDetailRoute(it)) },
+                            )
+                        }
+                        composable<ActivityRoute> { entry ->
+                            DashboardScreen(
+                                viewModel = entry.sharedKoinViewModel(navController),
+                                tab = DashboardTab.Activity,
+                                onSettingsClick = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                                onDirectSyncClick = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                                onMetricClick = { navController.navigate(MetricDetailRoute(it)) },
+                            )
+                        }
+                        composable<SleepRoute> { entry ->
+                            DashboardScreen(
+                                viewModel = entry.sharedKoinViewModel(navController),
+                                tab = DashboardTab.Sleep,
+                                onSettingsClick = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                                onDirectSyncClick = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                                onMetricClick = { navController.navigate(MetricDetailRoute(it)) },
+                            )
+                        }
+                        composable<HealthRoute> { entry ->
+                            DashboardScreen(
+                                viewModel = entry.sharedKoinViewModel(navController),
+                                tab = DashboardTab.Health,
+                                onSettingsClick = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                                onDirectSyncClick = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                                onMetricClick = { navController.navigate(MetricDetailRoute(it)) },
+                            )
+                        }
+                        composable<MetricDetailRoute> { entry ->
+                            MetricDetailScreen(
+                                viewModel = entry.sharedKoinViewModel(navController),
+                                metricKey = entry.toRoute<MetricDetailRoute>().metricKey,
+                                onBack = { navController.popBackStack() },
+                                onDirectSyncClick = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                            )
+                        }
+                        composable<HomeRoute> { entry ->
+                            HomeScreen(
+                                viewModel = entry.sharedKoinViewModel(navController),
+                                onSyncClick = {
+                                    if (navController.currentDestination?.hasRoute<HomeRoute>() == true) {
+                                        navController.navigate(SyncRoute) { launchSingleTop = true }
+                                    }
+                                },
+                                onSettingsClick = {
+                                    if (navController.currentDestination?.hasRoute<HomeRoute>() == true) {
+                                        navController.navigate(SettingsRoute) { launchSingleTop = true }
+                                    }
+                                },
+                                onDashboardClick = { navigateTab(DashboardRoute) },
+                                onLogout = { auth = AuthBootstrap.LoggedOut },
+                            )
+                        }
+                        composable<SettingsRoute> { entry ->
+                            SettingsScreen(
+                                viewModel = entry.sharedKoinViewModel(navController),
+                                onBack = { navController.popBackStack() },
+                                onLogout = { auth = AuthBootstrap.LoggedOut },
+                            )
+                        }
+                        composable<SyncRoute> { entry ->
+                            SyncScreen(
+                                viewModel = entry.sharedKoinViewModel(navController),
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                    }
                 }
             }
         }
