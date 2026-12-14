@@ -102,8 +102,12 @@ final class SettingsStore: ObservableObject {
         vm.setAutoSync(enabled: on)
     }
 
-    func startHistory(choice: String, customStartEpochSeconds: Int64) {
-        vm.startHistorySync(choice: choice, customStartEpochSeconds: customStartEpochSeconds)
+    func startHistory(choice: String, customStartEpochSeconds: Int64, customEndEpochSeconds: Int64) {
+        vm.startHistorySync(
+            choice: choice,
+            customStartEpochSeconds: customStartEpochSeconds,
+            customEndEpochSeconds: customEndEpochSeconds
+        )
     }
 
     func resumeHistory() { vm.resumeHistorySync() }

@@ -86,7 +86,11 @@ class HistorySyncEngine(
         }
     }
 
-    fun start(choice: HistoryRangeChoice, customStartEpochSeconds: Long? = null) {
+    fun start(
+        choice: HistoryRangeChoice,
+        customStartEpochSeconds: Long? = null,
+        customEndEpochSeconds: Long? = null,
+    ) {
         if (isRunning) return
         stopInterrupted = false
         job = scope.launch {
@@ -95,15 +99,21 @@ class HistorySyncEngine(
             val now = Clock.System.now().epochSeconds
             val start = HistoryPeriodPlanner.resolveStart(choice, now, customStartEpochSeconds)
             if (choice == HistoryRangeChoice.CUSTOM && start == null) { job = null; return@launch }
+            val end = HistoryPeriodPlanner.resolveEnd(
+                choice,
+                now,
+                start,
+                customEndEpochSeconds,
+            )
             val initial = HistorySyncState(
                 status = HistorySyncStatus.RUNNING,
                 choice = choice,
                 startEpochSeconds = start,
-                endEpochSeconds = now,
-                cursorEpochSeconds = now,
-                currentPeriodStartEpochSeconds = now,
+                endEpochSeconds = end,
+                cursorEpochSeconds = end,
+                currentPeriodStartEpochSeconds = end,
                 totalPeriods = start?.let {
-                    HistoryPeriodPlanner.totalPeriods(it, now)
+                    HistoryPeriodPlanner.totalPeriods(it, end)
                 } ?: 0,
                 enabledMetrics = enabled,
                 userId = session.activeUserIdOrNull,

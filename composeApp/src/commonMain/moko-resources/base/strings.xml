@@ -222,10 +222,11 @@
     <string name="history_entire">Entire history</string>
     <string name="history_entire_detail">From your earliest Mi Fitness data</string>
     <string name="history_last_90">Last 90 days</string>
-    <string name="history_last_90_detail">Faster if you only missed a few months</string>
+    <string name="history_last_90_detail">About 3 periods</string>
     <string name="history_last_year">Last 1 year</string>
-    <string name="history_custom">Custom</string>
-    <string name="history_custom_detail">Pick a start date</string>
+    <string name="history_last_year_detail">About 12 periods</string>
+    <string name="history_custom">Custom range</string>
+    <string name="history_custom_detail">Pick start and end dates</string>
     <string name="history_start">Start sync</string>
     <string name="history_resume">Resume history sync</string>
     <string name="history_retry_remaining">Retry remaining</string>
@@ -244,6 +245,11 @@
     <string name="history_no_older_detail">Mi Fitness has no data older than your regular sync range.</string>
     <string name="history_need_older">Need older data? Sync older history</string>
     <string name="history_since">Since %s</string>
+    <string name="history_range_label">%s to %s</string>
+    <string name="history_from">From</string>
+    <string name="history_to">To</string>
+    <string name="history_from_date">From date</string>
+    <string name="history_to_date">To date</string>
     <string name="history_leave_note">You can leave this screen. Progress stays in Settings and on Home.</string>
     <string name="history_pick_date">Start date</string>
     <string name="history_sheet_detail_android">One-time sync of all enabled metrics. Your regular sync range stays at %d days. You can leave the app, progress shows in a notification and you can resume if it stops.</string>

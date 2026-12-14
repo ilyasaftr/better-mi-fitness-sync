@@ -13,7 +13,10 @@ struct SyncView: View {
             case "DAYS_90": return L10n.historyLast90
             case "YEAR_1": return L10n.historyLastYear
             case "CUSTOM":
-                return L10n.historySince(HistoryDateLabel.date(history.startEpochSeconds))
+                return L10n.historyRangeLabel(
+                    HistoryDateLabel.date(history.startEpochSeconds),
+                    HistoryDateLabel.date(history.endEpochSeconds)
+                )
             default: return L10n.historyEntire
             }
         }
@@ -118,8 +121,12 @@ struct SyncView: View {
             )
         }
         .sheet(isPresented: $showHistorySheet) {
-            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart in
-                store.startHistory(choice: choice, customStartEpochSeconds: customStart)
+            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart, customEnd in
+                store.startHistory(
+                    choice: choice,
+                    customStartEpochSeconds: customStart,
+                    customEndEpochSeconds: customEnd
+                )
             }
         }
         .background(Brand.pageBackground.ignoresSafeArea())

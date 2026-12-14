@@ -134,8 +134,12 @@ struct SettingsView: View {
             }
         }
         .sheet(isPresented: $showHistorySheet) {
-            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart in
-                store.startHistory(choice: choice, customStartEpochSeconds: customStart)
+            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart, customEnd in
+                store.startHistory(
+                    choice: choice,
+                    customStartEpochSeconds: customStart,
+                    customEndEpochSeconds: customEnd
+                )
                 onOpenSync?()
             }
         }

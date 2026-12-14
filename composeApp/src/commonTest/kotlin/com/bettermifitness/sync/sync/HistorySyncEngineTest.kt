@@ -61,6 +61,38 @@ class HistoryPeriodPlannerTest {
     }
 
     @Test
+    fun resolveEnd_customRangeClamps() {
+        val now = 1_000_000_000L
+        val day = 24L * 60L * 60L
+        // Non-custom choices always end now.
+        assertEquals(
+            now,
+            HistoryPeriodPlanner.resolveEnd(HistoryRangeChoice.DAYS_90, now, now - 90L * day, 42L),
+        )
+        // Custom end in the past is kept, future end clamps to now.
+        assertEquals(
+            now - 30L * day,
+            HistoryPeriodPlanner.resolveEnd(
+                HistoryRangeChoice.CUSTOM, now, now - 90L * day, now - 30L * day,
+            ),
+        )
+        assertEquals(
+            now,
+            HistoryPeriodPlanner.resolveEnd(HistoryRangeChoice.CUSTOM, now, 42L, now + day),
+        )
+        // Inverted pair still yields a valid range after the start.
+        assertEquals(
+            101L,
+            HistoryPeriodPlanner.resolveEnd(HistoryRangeChoice.CUSTOM, now, 100L, 50L),
+        )
+        // Missing custom end falls back to now.
+        assertEquals(
+            now,
+            HistoryPeriodPlanner.resolveEnd(HistoryRangeChoice.CUSTOM, now, 42L, null),
+        )
+    }
+
+    @Test
     fun shouldStopEntire_emptyStreakOnlyAfterData() {
         assertTrue(HistoryPeriodPlanner.shouldStopEntire(true, 12, 20))
         assertEquals(false, HistoryPeriodPlanner.shouldStopEntire(true, 11, 20))
