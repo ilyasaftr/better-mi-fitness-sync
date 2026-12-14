@@ -38,6 +38,7 @@ struct RootView: View {
                     path = NavigationPath()
                     auth = .loggedOut
                 })
+            }
         }
         .tint(Brand.primary)
         .task {
