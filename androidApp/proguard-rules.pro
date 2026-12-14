@@ -4,7 +4,6 @@
 # Disable R8 optimization, the phase F-Droid flags as
 # non-deterministic, while keeping shrinking, renaming, and
 # resource shrinking on to limit size growth.
--dontoptimize
 
 # Keeping these classes also disables the ServiceLoader
 # optimization for them, per F-Droid guidance.
