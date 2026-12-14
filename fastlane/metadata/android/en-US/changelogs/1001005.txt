@@ -1,0 +1,1 @@
+Reproducible Android release build for F-Droid verification. No user-facing changes.

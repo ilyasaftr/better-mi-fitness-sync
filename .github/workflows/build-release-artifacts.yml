@@ -241,13 +241,18 @@ jobs:
             TASK=:androidApp:assembleRelease
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
             export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+            # Reproducible builds (F-Droid): the signed release APK must
+            # be built from scratch, without cached task outputs, so a
+            # clean F-Droid rebuild produces identical contents.
+            CACHE_FLAGS="--no-build-cache --no-configuration-cache"
           else
             TASK=:androidApp:assembleDebug
+            CACHE_FLAGS="--build-cache --configuration-cache"
           fi
           ./gradlew "$TASK" \
             -PversionName=${{ env.VERSION_NAME }} \
             -PversionCode=${{ env.VERSION_CODE }} \
-            --stacktrace --build-cache --configuration-cache
+            --stacktrace $CACHE_FLAGS
           # Sanity: PR artifacts must be debuggable, tag artifacts must not be.
           APK=$(find androidApp/build/outputs/apk -name "*.apk" | head -1)
           if [ "${{ steps.version.outputs.is_release }}" = "true" ]; then
