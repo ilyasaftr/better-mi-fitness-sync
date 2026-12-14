@@ -113,9 +113,19 @@ struct DashboardView: View {
         .background(pageBg.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .navigationDestination(item: $selectedMetric) { key in
-            MetricDetailView(metricKey: key, onDirectSync: onDirectSync)
-        }
+        .background(
+            NavigationLink(
+                destination: MetricDetailView(
+                    metricKey: selectedMetric ?? "steps",
+                    onDirectSync: onDirectSync
+                ),
+                isActive: Binding(
+                    get: { selectedMetric != nil },
+                    set: { if !$0 { selectedMetric = nil } }
+                )
+            ) { EmptyView() }
+            .hidden()
+        )
     }
 
     private var header: some View {
