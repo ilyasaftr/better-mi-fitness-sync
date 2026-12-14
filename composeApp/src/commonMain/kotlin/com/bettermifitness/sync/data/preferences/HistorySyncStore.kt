@@ -51,6 +51,12 @@ data class HistorySyncState(
     val emptyStreak: Int = 0,
     val message: String? = null,
     val completedAtEpochSeconds: Long = 0L,
+    /**
+     * True when a run stopped because the process or foreground service
+     * died, not because the user tapped Stop. Android's worker uses this
+     * to auto-resume after a restart without overriding a user stop.
+     */
+    val interrupted: Boolean = false,
 ) {
     val isRunning: Boolean get() = status == HistorySyncStatus.RUNNING
     val canResume: Boolean

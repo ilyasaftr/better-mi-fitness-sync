@@ -264,6 +264,14 @@ struct HistoryRangeSheet: View {
                         )
                     }
 
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            }
+            // Start and Cancel stay pinned below the scrolling options,
+            // including with the Custom date picker expanded.
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 4) {
                     Button {
                         onStart(choice, Int64(customDate.timeIntervalSince1970))
                         dismiss()
@@ -271,7 +279,6 @@ struct HistoryRangeSheet: View {
                         Text(L10n.historyStart)
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    .padding(.top, 6)
 
                     Button(L10n.commonCancel) { dismiss() }
                         .font(.body.weight(.semibold))
@@ -280,7 +287,9 @@ struct HistoryRangeSheet: View {
                         .padding(.vertical, 8)
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+                .background(Brand.pageBackground)
             }
             .background(Brand.pageBackground.ignoresSafeArea())
             .navigationTitle(L10n.historySyncOlder)

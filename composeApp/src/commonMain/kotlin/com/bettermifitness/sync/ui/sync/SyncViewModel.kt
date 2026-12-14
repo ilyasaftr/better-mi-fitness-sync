@@ -92,9 +92,15 @@ class SyncViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
+        // Seed from the hot snapshot so the subtitle never flashes the
+        // 7-day default before the first combine emission lands.
         initialValue = SyncUiState(
             healthServiceName = healthAvailability.healthServiceName(),
             isSyncing = syncCoordinator.isRunning.value,
+            rangeDays = syncPreferences.snapshot.value.syncRangeDays,
+            enabledMetrics = syncPreferences.snapshot.value.enabledMetrics,
+            prefsReady = syncPreferences.snapshot.value.ready,
+            history = historyEngine.state.value.toUiState(),
         ),
     )
 

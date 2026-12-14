@@ -4,6 +4,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.bettermifitness.sync.data.preferences.SyncPreferences
+import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.sync.SyncOutcome
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,8 @@ object AndroidForegroundAutoSync {
         try {
             val prefs = KoinPlatform.getKoin().get<SyncPreferences>()
             if (!prefs.autoSync.first()) return
+            val history = KoinPlatform.getKoin().get<HistorySyncEngine>()
+            if (history.shouldSkipForegroundAutoSync()) return
             val coordinator = KoinPlatform.getKoin().get<SyncCoordinator>()
             val outcome = coordinator.run(
                 rangeDaysOverride = 0,

@@ -106,7 +106,8 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
     }
     val history = state.history
     val daysLabel = when {
-        history.isRunning || history.canResume -> when (history.choice) {
+        history.isRunning || history.canResume || history.isCompleted ->
+            when (history.choice) {
             "DAYS_90" -> L10n.string(L10n.historyLast90)
             "YEAR_1" -> L10n.string(L10n.historyLastYear)
             "CUSTOM" -> L10n.stringFmt(

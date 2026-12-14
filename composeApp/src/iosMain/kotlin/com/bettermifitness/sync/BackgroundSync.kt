@@ -2,6 +2,7 @@ package com.bettermifitness.sync
 
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.SessionLock
+import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.sync.SyncOutcome
 import kotlinx.coroutines.CancellationException
@@ -82,6 +83,24 @@ object BackgroundSync {
     }
 
     fun runForegroundAutoSync(completion: (String) -> Unit) {
+        scope.launch {
+            // Do not re-run right after a history backfill completes;
+            // screen off/on would look like the backfill restarted.
+            val history = try {
+                doInitKoin()
+                KoinPlatform.getKoin().get<HistorySyncEngine>()
+            } catch (_: Exception) {
+                null
+            }
+            if (history?.shouldSkipForegroundAutoSync() == true) {
+                completion(STATUS_SKIPPED)
+                return@launch
+            }
+            enqueueForegroundAutoSync(completion)
+        }
+    }
+
+    private fun enqueueForegroundAutoSync(completion: (String) -> Unit) {
         enqueue(
             rangeDaysOverride = 0,
             requireAutoSync = true,

@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -259,6 +259,7 @@ fun HistoryRangeSheet(
         mutableLongStateOf(Clock.System.now().epochSeconds - 365L * 24L * 60L * 60L)
     }
     var showDatePicker by remember { mutableStateOf(false) }
+    val requestNotificationPermission = rememberHistoryNotificationPermissionRequester()
 
     if (showDatePicker) {
         val pickerState = rememberDatePickerState(
@@ -268,10 +269,11 @@ fun HistoryRangeSheet(
                     utcTimeMillis <= Clock.System.now().toEpochMilliseconds()
             },
         )
-        AlertDialog(
+        // DatePickerDialog keeps its confirm/cancel row pinned below the
+        // calendar; an AlertDialog around a raw DatePicker pushed the
+        // buttons off screen on shorter phones.
+        DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
-            title = { Text(L10n.string(L10n.historyPickDate)) },
-            text = { DatePicker(state = pickerState, showModeToggle = false) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -282,7 +284,7 @@ fun HistoryRangeSheet(
                         showDatePicker = false
                     },
                 ) {
-                    Text(L10n.string(L10n.historyStart))
+                    Text(L10n.string(L10n.syncStatusDone))
                 }
             },
             dismissButton = {
@@ -290,7 +292,9 @@ fun HistoryRangeSheet(
                     Text(L10n.string(L10n.commonCancel))
                 }
             },
-        )
+        ) {
+            DatePicker(state = pickerState, showModeToggle = false)
+        }
     }
 
     ModalBottomSheet(
@@ -298,79 +302,99 @@ fun HistoryRangeSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = BrandSpacing.ScreenHorizontal)
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                L10n.string(L10n.historySyncOlder),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                L10n.stringFmt(L10n.historySheetDetail, rangeDays),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(2.dp))
-            HistoryOptionRow(
-                title = L10n.string(L10n.historyEntire),
-                detail = L10n.string(L10n.historyEntireDetail),
-                selected = choice == "ENTIRE",
-                onClick = { choice = "ENTIRE" },
-            )
-            HistoryOptionRow(
-                title = L10n.string(L10n.historyLast90),
-                detail = L10n.string(L10n.historyLast90Detail),
-                selected = choice == "DAYS_90",
-                onClick = { choice = "DAYS_90" },
-            )
-            HistoryOptionRow(
-                title = L10n.string(L10n.historyLastYear),
-                detail = null,
-                selected = choice == "YEAR_1",
-                onClick = { choice = "YEAR_1" },
-            )
-            HistoryOptionRow(
-                title = L10n.string(L10n.historyCustom),
-                detail = L10n.string(L10n.historyCustomDetail),
-                selected = choice == "CUSTOM",
-                onClick = { choice = "CUSTOM" },
-                trailing = {
-                    Surface(
-                        shape = BrandShapes.Chip,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable {
-                            choice = "CUSTOM"
-                            showDatePicker = true
-                        },
-                    ) {
-                        Text(
-                            historyDateLabel(customStart),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        )
-                    }
-                },
-            )
-            Spacer(Modifier.height(4.dp))
-            PrimaryButton(
-                text = L10n.string(L10n.historyStart),
-                onClick = { onStart(choice, customStart) },
-                icon = null,
-            )
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
+        // Options scroll; Start and Cancel stay pinned in the footer so
+        // they are always visible, including with Custom expanded.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // Cap the scrolling area so the pinned footer below
+                    // stays on screen even on short phones.
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = BrandSpacing.ScreenHorizontal),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(L10n.string(L10n.commonCancel))
+                Text(
+                    L10n.string(L10n.historySyncOlder),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    L10n.stringFmt(L10n.historySheetDetailAndroid, rangeDays),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(2.dp))
+                HistoryOptionRow(
+                    title = L10n.string(L10n.historyEntire),
+                    detail = L10n.string(L10n.historyEntireDetail),
+                    selected = choice == "ENTIRE",
+                    onClick = { choice = "ENTIRE" },
+                )
+                HistoryOptionRow(
+                    title = L10n.string(L10n.historyLast90),
+                    detail = L10n.string(L10n.historyLast90Detail),
+                    selected = choice == "DAYS_90",
+                    onClick = { choice = "DAYS_90" },
+                )
+                HistoryOptionRow(
+                    title = L10n.string(L10n.historyLastYear),
+                    detail = null,
+                    selected = choice == "YEAR_1",
+                    onClick = { choice = "YEAR_1" },
+                )
+                HistoryOptionRow(
+                    title = L10n.string(L10n.historyCustom),
+                    detail = L10n.string(L10n.historyCustomDetail),
+                    selected = choice == "CUSTOM",
+                    onClick = { choice = "CUSTOM" },
+                    trailing = {
+                        Surface(
+                            shape = BrandShapes.Chip,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.clickable {
+                                choice = "CUSTOM"
+                                showDatePicker = true
+                            },
+                        ) {
+                            Text(
+                                historyDateLabel(customStart),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(
+                                    horizontal = 12.dp,
+                                    vertical = 7.dp,
+                                ),
+                            )
+                        }
+                    },
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = BrandSpacing.ScreenHorizontal)
+                    .padding(top = 10.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                PrimaryButton(
+                    text = L10n.string(L10n.historyStart),
+                    onClick = {
+                        requestNotificationPermission()
+                        onStart(choice, customStart)
+                    },
+                    icon = null,
+                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(L10n.string(L10n.commonCancel))
+                }
             }
         }
     }

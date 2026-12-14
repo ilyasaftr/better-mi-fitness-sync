@@ -49,12 +49,30 @@ class HistorySyncEngine(
         scope.launch {
             val persisted = store.historyState.first()
             if (persisted.status == HistorySyncStatus.RUNNING && job == null) {
-                store.saveHistoryState(persisted.copy(status = HistorySyncStatus.STOPPED))
+                store.saveHistoryState(
+                    persisted.copy(status = HistorySyncStatus.STOPPED, interrupted = true),
+                )
             }
         }
     }
 
     val isRunning: Boolean get() = job?.isActive == true
+
+    /**
+     * Foreground auto-sync must not immediately re-run after a backfill:
+     * turning the screen off and back on after completion otherwise
+     * looks like the history sync started over. Also true while running.
+     */
+    suspend fun shouldSkipForegroundAutoSync(): Boolean {
+        if (isRunning) return true
+        val persisted = store.historyState.first()
+        if (persisted.status == HistorySyncStatus.RUNNING) return true
+        if (persisted.status != HistorySyncStatus.COMPLETED) return false
+        val ageSeconds = Clock.System.now().epochSeconds -
+            persisted.completedAtEpochSeconds
+        return persisted.completedAtEpochSeconds > 0L &&
+            ageSeconds in 0 until FOREGROUND_AUTO_SYNC_QUIET_SECONDS
+    }
 
     /** Drops backfill state that belongs to a different account. */
     fun validateAccount() {
@@ -70,6 +88,7 @@ class HistorySyncEngine(
 
     fun start(choice: HistoryRangeChoice, customStartEpochSeconds: Long? = null) {
         if (isRunning) return
+        stopInterrupted = false
         job = scope.launch {
             val enabled = syncPreferences.enabledMetrics.first()
             if (enabled.isEmpty()) { job = null; return@launch }
@@ -96,6 +115,7 @@ class HistorySyncEngine(
 
     fun resume() {
         if (isRunning) return
+        stopInterrupted = false
         job = scope.launch {
             val persisted = store.historyState.first()
             if (!persisted.canResume) { job = null; return@launch }
@@ -105,14 +125,44 @@ class HistorySyncEngine(
                 job = null
                 return@launch
             }
-            runLoop(persisted.copy(status = HistorySyncStatus.RUNNING, message = null))
+            runLoop(
+                persisted.copy(
+                    status = HistorySyncStatus.RUNNING,
+                    message = null,
+                    interrupted = false,
+                ),
+            )
         }
     }
 
-    /** Stops after the current period attempt is cancelled; progress is kept. */
-    fun stop() {
-        job?.cancel()
+    /**
+     * Stops after the current period attempt is cancelled; progress is kept.
+     * [interrupted] marks a system stop (foreground-service timeout, worker
+     * cancellation) so Android may auto-resume; a user stop never does.
+     */
+    fun stop(interrupted: Boolean = false) {
+        stopInterrupted = interrupted
+        val active = job
+        if (active != null) {
+            active.cancel()
+            return
+        }
+        // No live job (process restarted): still record the stop so a
+        // persisted RUNNING/interrupted state cannot auto-resume later.
+        scope.launch {
+            val persisted = store.historyState.first()
+            if (persisted.status == HistorySyncStatus.RUNNING || persisted.interrupted) {
+                store.saveHistoryState(
+                    persisted.copy(
+                        status = HistorySyncStatus.STOPPED,
+                        interrupted = interrupted,
+                    ),
+                )
+            }
+        }
     }
+
+    private var stopInterrupted: Boolean = false
 
     private suspend fun runLoop(initial: HistorySyncState) {
         var current = initial
@@ -268,12 +318,20 @@ class HistorySyncEngine(
             }
         } catch (e: CancellationException) {
             store.saveHistoryState(
-                current.copy(status = HistorySyncStatus.STOPPED, message = null),
+                current.copy(
+                    status = HistorySyncStatus.STOPPED,
+                    message = null,
+                    interrupted = stopInterrupted,
+                ),
             )
             throw e
         } finally {
             coordinator.setHistoryActive(false)
             if (job === loopJob) job = null
         }
+    }
+
+    companion object {
+        const val FOREGROUND_AUTO_SYNC_QUIET_SECONDS: Long = 60L * 60L
     }
 }

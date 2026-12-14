@@ -274,4 +274,8 @@ object L10n {
     val historySince get() = MR.strings.history_since
     val historyLeaveNote get() = MR.strings.history_leave_note
     val historyPickDate get() = MR.strings.history_pick_date
+    val historySheetDetailAndroid get() = MR.strings.history_sheet_detail_android
+    val historyNotificationChannel get() = MR.strings.history_notification_channel
+    val historyNotificationDone get() = MR.strings.history_notification_done
+    val historyNotificationFailed get() = MR.strings.history_notification_failed
 }
