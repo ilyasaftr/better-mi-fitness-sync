@@ -68,6 +68,13 @@ class SyncPreferences(
         it[DYNAMIC_COLOR_KEY]?.toBooleanStrictOrNull() ?: false
     }
 
+    /** Customizable Today widgets, encoded keys in display order. Phone setting, survives logout. */
+    val todayWidgetsRaw: Flow<String?> = dataStore.data.map { it[TODAY_WIDGETS_KEY] }
+
+    suspend fun setTodayWidgetsRaw(raw: String) {
+        dataStore.edit { it[TODAY_WIDGETS_KEY] = raw }
+    }
+
     val directAutoSyncSettings: StateFlow<DirectAutoSyncSettings> = dataStore.data.map { prefs ->
         DirectAutoSyncSettings(
             enabled = prefs[DIRECT_AUTO_SYNC_KEY]?.toBooleanStrictOrNull() ?: false,
@@ -380,6 +387,7 @@ class SyncPreferences(
         private val ENABLED_METRICS_KEY = stringSetPreferencesKey("enabled_metrics")
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
         private val DYNAMIC_COLOR_KEY = stringPreferencesKey("dynamic_color")
+        private val TODAY_WIDGETS_KEY = stringPreferencesKey("today_widgets")
         private val DIRECT_AUTO_SYNC_KEY = stringPreferencesKey("direct_auto_sync")
         private val DIRECT_ACK_POLICY_KEY = stringPreferencesKey("direct_ack_policy")
         private val DIRECT_DEVICE_ID_KEY = stringPreferencesKey("direct_device_id")

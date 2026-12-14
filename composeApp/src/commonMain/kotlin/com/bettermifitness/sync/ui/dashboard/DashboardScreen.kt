@@ -3,7 +3,6 @@ package com.bettermifitness.sync.ui.dashboard
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +50,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.directble.DirectActivityHistory
@@ -56,13 +58,6 @@ import com.bettermifitness.sync.theme.BrandColors
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
 import com.bettermifitness.sync.ui.settings.SettingsViewModel
-import mi_fitness_app.composeapp.generated.resources.Res
-import mi_fitness_app.composeapp.generated.resources.coach_bara_celebrate
-import mi_fitness_app.composeapp.generated.resources.coach_bara_flex
-import mi_fitness_app.composeapp.generated.resources.coach_bara_run
-import mi_fitness_app.composeapp.generated.resources.coach_bara_sleep
-import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.painterResource
 
 private val CardBg = BrandColors.NavyMid
 private val Muted = BrandColors.OnDarkMuted
@@ -109,6 +104,8 @@ fun DashboardScreen(
     val state by viewModel.uiState.collectAsState()
     LaunchedEffect(Unit) { viewModel.refreshDirectHistory() }
     val history = state.directActivityHistory
+    var showEditWidgets by remember { mutableStateOf(false) }
+    val widgetConfig = TodayWidgetConfig(TodayWidget.decode(state.todayWidgetsRaw))
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -117,21 +114,21 @@ fun DashboardScreen(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Header(tab.title, onSettingsClick)
+        Header(tab.title, onSettingsClick, onEditWidgets = if (tab == DashboardTab.Today) {
+            { showEditWidgets = true }
+        } else {
+            null
+        })
         if (history.recordCount == 0) {
             EmptyState(onDirectSyncClick)
         } else {
             when (tab) {
                 DashboardTab.Today -> {
-                    CoachBaraGreeting(history)
-                    StepsRingCard(history) { onMetricClick("steps") }
-                    SleepCard(history) { onMetricClick("sleep") }
-                    MetricGrid(history, listOf("heart_rate", "resting_heart_rate", "spo2", "stress"), onMetricClick)
-                    WeekChart(history) { onMetricClick("steps") }
+                    TodayWidgets(history, widgetConfig, onMetricClick)
                     Footer(history)
                 }
                 DashboardTab.Activity -> {
-                    MascotBanner(Res.drawable.coach_bara_run, "Keep moving", "Steps, distance and calories from your band.")
+                    MascotBanner(BaraEmotion.Encourage, "Keep moving", "Steps, distance and calories from your band.")
                     MetricGrid(
                         history,
                         listOf("steps", "distance", "active_calories", "stress"),
@@ -140,12 +137,12 @@ fun DashboardScreen(
                     WeekChart(history) { onMetricClick("steps") }
                 }
                 DashboardTab.Sleep -> {
-                    MascotBanner(Res.drawable.coach_bara_sleep, "Rest well", "Sleep duration and stages, stored locally.")
+                    MascotBanner(BaraEmotion.Sleepy, "Rest well", "Sleep duration and stages, stored locally.")
                     SleepCard(history) { onMetricClick("sleep") }
                     MetricGrid(history, listOf("sleep", "resting_heart_rate", "spo2"), onMetricClick)
                 }
                 DashboardTab.Health -> {
-                    MascotBanner(Res.drawable.coach_bara_flex, "Health vitals", "Heart, oxygen and stress at a glance.")
+                    MascotBanner(BaraEmotion.Happy, "Health vitals", "Heart, oxygen and stress at a glance.")
                     MetricGrid(
                         history,
                         listOf("heart_rate", "resting_heart_rate", "spo2", "stress"),
@@ -156,13 +153,109 @@ fun DashboardScreen(
         }
         Spacer(Modifier.height(8.dp))
     }
+    if (showEditWidgets) {
+        EditWidgetsSheet(
+            config = widgetConfig,
+            onChange = { viewModel.setTodayWidgetsRaw(TodayWidget.encode(it.visibleInOrder)) },
+            onDismiss = { showEditWidgets = false },
+        )
+    }
 }
 
 @Composable
-private fun Header(title: String, onSettingsClick: () -> Unit) {
+private fun TodayWidgets(
+    history: DirectActivityHistory,
+    config: TodayWidgetConfig,
+    onMetricClick: (String) -> Unit,
+) {
+    config.visibleInOrder.forEach { widget ->
+        when (widget) {
+            TodayWidget.BaraInsight -> CoachBaraGreeting(history)
+            TodayWidget.StepsRing -> StepsRingCard(history) { onMetricClick("steps") }
+            TodayWidget.Sleep -> SleepCard(history) { onMetricClick("sleep") }
+            TodayWidget.HeartRate -> MetricGrid(history, listOf("heart_rate"), onMetricClick)
+            TodayWidget.RestingHeartRate -> MetricGrid(history, listOf("resting_heart_rate"), onMetricClick)
+            TodayWidget.Spo2 -> MetricGrid(history, listOf("spo2"), onMetricClick)
+            TodayWidget.Stress -> MetricGrid(history, listOf("stress"), onMetricClick)
+            TodayWidget.Calories -> MetricGrid(history, listOf("active_calories"), onMetricClick)
+            TodayWidget.Distance -> MetricGrid(history, listOf("distance"), onMetricClick)
+            TodayWidget.WeekChart -> WeekChart(history) { onMetricClick("steps") }
+        }
+    }
+    if (config.visibleInOrder.isEmpty()) {
+        Text(
+            "All Today widgets are hidden. Tap Edit to add some back.",
+            color = Muted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditWidgetsSheet(
+    config: TodayWidgetConfig,
+    onChange: (TodayWidgetConfig) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = BrandColors.NavyMid) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Customize Today",
+                color = Color.White,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text("Toggle widgets and reorder with the arrows.", color = Muted)
+            TodayWidget.entries.forEach { widget ->
+                val visible = config.isVisible(widget)
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(widget.title, color = Color.White, modifier = Modifier.weight(1f))
+                    TextButton(
+                        onClick = { onChange(config.moved(widget, -1)) },
+                        enabled = visible,
+                    ) { Text("↑", color = if (visible) BrandColors.Orange else Muted) }
+                    TextButton(
+                        onClick = { onChange(config.moved(widget, 1)) },
+                        enabled = visible,
+                    ) { Text("↓", color = if (visible) BrandColors.Orange else Muted) }
+                    Switch(
+                        checked = visible,
+                        onCheckedChange = { onChange(config.toggled(widget, it)) },
+                    )
+                }
+            }
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = BrandColors.Orange),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Done", color = Color.White) }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun Header(
+    title: String,
+    onSettingsClick: () -> Unit,
+    onEditWidgets: (() -> Unit)? = null,
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
+        if (onEditWidgets != null) {
+            TextButton(onClick = onEditWidgets) {
+                Text("Edit", color = BrandColors.Orange, fontWeight = FontWeight.Bold)
+            }
+        }
         IconButton(onClick = onSettingsClick) {
             AppIcon(AppIcons.Settings, contentDescription = "Settings", tint = Color.White)
         }
@@ -171,39 +264,36 @@ private fun Header(title: String, onSettingsClick: () -> Unit) {
 
 @Composable
 private fun CoachBaraGreeting(history: DirectActivityHistory) {
-    val steps = history.todaySteps ?: 0
-    val message = when {
-        steps >= STEP_GOAL -> "Goal smashed. Coach Bara is proud."
-        steps >= STEP_GOAL / 2 -> "Halfway there. Keep going."
-        else -> "Coach Bara says: small steps count."
-    }
+    val insight = coachBaraInsight(history)
     Surface(shape = RoundedCornerShape(24.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painterResource(Res.drawable.coach_bara_celebrate),
-                contentDescription = "Coach Bara",
-                modifier = Modifier.size(84.dp),
-                contentScale = ContentScale.Fit,
-            )
-            Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Coach Bara", color = BrandColors.Orange, fontWeight = FontWeight.Bold)
-                Text(message, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Your data stays on this phone.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CoachBaraAnimation(insight.emotion, Modifier.size(84.dp))
+                Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Coach Bara", color = BrandColors.Orange, fontWeight = FontWeight.Bold)
+                    Text(
+                        insight.headline,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    insight.funFact?.let {
+                        Text(it, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            insight.analytics.forEach { line ->
+                Text("• $line", color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
 }
 
 @Composable
-private fun MascotBanner(image: DrawableResource, title: String, subtitle: String) {
+private fun MascotBanner(emotion: BaraEmotion, title: String, subtitle: String) {
     Surface(shape = RoundedCornerShape(24.dp), color = CardBg, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painterResource(image),
-                contentDescription = "Coach Bara",
-                modifier = Modifier.size(72.dp),
-                contentScale = ContentScale.Fit,
-            )
+            CoachBaraAnimation(emotion, Modifier.size(72.dp))
             Column(Modifier.padding(start = 16.dp)) {
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
@@ -234,12 +324,7 @@ private fun EmptyState(onDirectSyncClick: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Image(
-                painterResource(Res.drawable.coach_bara_flex),
-                contentDescription = "Coach Bara",
-                modifier = Modifier.size(180.dp),
-                contentScale = ContentScale.Fit,
-            )
+            CoachBaraAnimation(BaraEmotion.Empty, Modifier.size(180.dp))
             Text("No local data yet", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
                 "Coach Bara is ready. Sync your band directly over Bluetooth and sleep, " +

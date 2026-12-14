@@ -41,6 +41,7 @@ struct RootView: View {
             }
         }
         .tint(Brand.primary)
+        .preferredColorScheme(.dark)
         .task {
             await restoreSession()
         }

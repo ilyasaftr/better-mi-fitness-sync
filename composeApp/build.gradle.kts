@@ -109,6 +109,7 @@ kotlin {
             implementation(libs.androidx.work.runtime)
             implementation(libs.androidx.lifecycle.process)
             implementation(libs.sqldelight.android.driver)
+            implementation(libs.lottie.compose)
         }
 
         iosMain.dependencies {

@@ -91,6 +91,7 @@ data class SettingsUiState(
     val directError: String? = null,
     val directActivitySummary: String? = null,
     val directActivityHistory: DirectActivityHistory = DirectActivityHistory(),
+    val todayWidgetsRaw: String? = null,
     val directHealthFallback: String? = null,
     val directDebugLog: List<String> = emptyList(),
     val directHealthSyncStatus: String? = null,
@@ -271,8 +272,10 @@ class SettingsViewModel internal constructor(
     val uiState: StateFlow<SettingsUiState> = combine(
         baseUiState,
         syncPreferences.directAutoSyncSettings,
-    ) { state, direct ->
+        syncPreferences.todayWidgetsRaw,
+    ) { state, direct, todayWidgetsRaw ->
         state.copy(
+            todayWidgetsRaw = todayWidgetsRaw,
             directDebugLog = (direct.diagnosticLog + state.directDebugLog)
                 .distinct()
                 .takeLast(MAX_DIRECT_LOG_ENTRIES),
@@ -911,6 +914,10 @@ class SettingsViewModel internal constructor(
         } finally {
             authKey.fill(0)
         }
+    }
+
+    fun setTodayWidgetsRaw(raw: String) {
+        viewModelScope.launch { syncPreferences.setTodayWidgetsRaw(raw) }
     }
 
     fun refreshDirectHistory() {

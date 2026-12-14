@@ -97,6 +97,7 @@ struct DashboardView: View {
     var onDirectSync: () -> Void = {}
     var onSettings: () -> Void = {}
     @State private var selectedMetric: String?
+    @State private var showEditWidgets = false
 
     var body: some View {
         ScrollView {
@@ -113,6 +114,13 @@ struct DashboardView: View {
         .background(pageBg.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .sheet(isPresented: $showEditWidgets) {
+            EditTodayWidgetsView(
+                initialRaw: store.state.todayWidgetsRaw,
+                onChange: { store.setTodayWidgetsRaw($0) }
+            )
+            .preferredColorScheme(.dark)
+        }
         .background(
             NavigationLink(
                 destination: MetricDetailView(
@@ -132,6 +140,12 @@ struct DashboardView: View {
         HStack {
             Text(tab.title).font(.largeTitle.bold()).foregroundStyle(.white)
             Spacer()
+            if tab == .today {
+                Button("Edit") { showEditWidgets = true }
+                    .font(.headline).foregroundStyle(Brand.primary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel("Customize Today widgets")
+            }
             Button(action: onSettings) {
                 Image(systemName: "gearshape.fill").foregroundStyle(.white).frame(width: 44, height: 44)
             }
@@ -143,23 +157,19 @@ struct DashboardView: View {
     private func content(_ h: DirectActivityHistory) -> some View {
         switch tab {
         case .today:
-            coachBaraGreeting(h)
-            stepsRing(h)
-            sleepCard(h)
-            metricGrid(h, keys: ["heart_rate", "resting_heart_rate", "spo2", "stress"])
-            weekChart(h)
+            todayWidgets(h)
             Text(footer(h)).font(.caption).foregroundStyle(muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .activity:
-            mascotBanner("coach_bara_run", "Keep moving", "Steps, distance and calories from your band.")
+            mascotBanner("encourage", "Keep moving", "Steps, distance and calories from your band.")
             metricGrid(h, keys: ["steps", "distance", "active_calories", "stress"])
             weekChart(h)
         case .sleep:
-            mascotBanner("coach_bara_sleep", "Rest well", "Sleep duration and stages, stored locally.")
+            mascotBanner("sleepy", "Rest well", "Sleep duration and stages, stored locally.")
             sleepCard(h)
             metricGrid(h, keys: ["sleep", "resting_heart_rate", "spo2"])
         case .health:
-            mascotBanner("coach_bara_flex", "Health vitals", "Heart, oxygen and stress at a glance.")
+            mascotBanner("happy", "Health vitals", "Heart, oxygen and stress at a glance.")
             metricGrid(h, keys: ["heart_rate", "resting_heart_rate", "spo2", "stress"])
         }
     }
@@ -172,29 +182,49 @@ struct DashboardView: View {
         return text
     }
 
-    private func coachBaraGreeting(_ h: DirectActivityHistory) -> some View {
-        let steps = Int(h.todaySteps?.int32Value ?? 0)
-        let message = steps >= 10_000
-            ? "Goal smashed. Coach Bara is proud."
-            : steps >= 5_000 ? "Halfway there. Keep going." : "Coach Bara says: small steps count."
-        return HStack(spacing: 16) {
-            Image("coach_bara_celebrate").resizable().scaledToFit()
-                .frame(width: 84, height: 84).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Coach Bara").font(.headline).foregroundStyle(Brand.primary)
-                Text(message).font(.title3.bold()).foregroundStyle(.white)
-                Text("Your data stays on this phone.").font(.caption).foregroundStyle(muted)
+    @ViewBuilder
+    private func todayWidgets(_ h: DirectActivityHistory) -> some View {
+        let widgets = decodeTodayWidgets(store.state.todayWidgetsRaw)
+        if widgets.isEmpty {
+            Text("All Today widgets are hidden. Tap Edit to add some back.")
+                .foregroundStyle(muted)
+        }
+        ForEach(widgets, id: \.key) { widget in
+            switch widget.key {
+            case "bara_insight": coachBaraGreeting(h)
+            case "steps_ring": stepsRing(h)
+            case "sleep": sleepCard(h)
+            case "week_chart": weekChart(h)
+            default: metricGrid(h, keys: [widget.key])
             }
-            Spacer()
+        }
+    }
+
+    private func coachBaraGreeting(_ h: DirectActivityHistory) -> some View {
+        let insight = CoachBaraInsightsKt.coachBaraInsight(history: h)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 16) {
+                CoachBaraLottieView(emotion: insight.emotion.key, size: 84)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Coach Bara").font(.headline).foregroundStyle(Brand.primary)
+                    Text(insight.headline).font(.title3.bold()).foregroundStyle(.white)
+                    if let funFact = insight.funFact {
+                        Text(funFact).font(.caption).foregroundStyle(muted)
+                    }
+                }
+                Spacer()
+            }
+            ForEach(insight.analytics, id: \.self) { line in
+                Text("• \(line)").font(.caption).foregroundStyle(muted)
+            }
         }
         .padding(16)
         .background(cardBg, in: RoundedRectangle(cornerRadius: 24))
     }
 
-    private func mascotBanner(_ image: String, _ title: String, _ subtitle: String) -> some View {
+    private func mascotBanner(_ emotion: String, _ title: String, _ subtitle: String) -> some View {
         HStack(spacing: 16) {
-            Image(image).resizable().scaledToFit()
-                .frame(width: 72, height: 72).accessibilityHidden(true)
+            CoachBaraLottieView(emotion: emotion, size: 72)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title2.bold()).foregroundStyle(.white)
                 Text(subtitle).font(.caption).foregroundStyle(muted)
@@ -207,8 +237,7 @@ struct DashboardView: View {
 
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Image("coach_bara_flex").resizable().scaledToFit()
-                .frame(width: 200, height: 200).accessibilityHidden(true)
+            CoachBaraLottieView(emotion: "empty", size: 200)
             Text("No local data yet").font(.title2.bold()).foregroundStyle(.white)
             Text("Coach Bara is ready. Sync your band directly over Bluetooth and sleep, heart rate, steps and stress will show here, stored on this phone. Cloud history is not imported into local charts yet.")
                 .foregroundStyle(muted).multilineTextAlignment(.center)
@@ -464,8 +493,7 @@ struct MetricDetailView: View {
 
     private var detailEmptyState: some View {
         VStack(spacing: 12) {
-            Image("coach_bara_flex").resizable().scaledToFit()
-                .frame(width: 200, height: 200).accessibilityHidden(true)
+            CoachBaraLottieView(emotion: "empty", size: 200)
             Text("No local data yet").font(.title2.bold()).foregroundStyle(.white)
             Text("Sync your band directly over Bluetooth. Cloud history is not imported into local charts yet.")
                 .foregroundStyle(muted).multilineTextAlignment(.center)
@@ -515,5 +543,103 @@ struct MetricDetailView: View {
         }
         .padding(16)
         .background(cardBg, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+
+struct TodayWidgetItem: Identifiable {
+    let key: String
+    let title: String
+    var id: String { key }
+}
+
+let allTodayWidgets: [TodayWidgetItem] = [
+    TodayWidgetItem(key: "bara_insight", title: "Coach Bara insight"),
+    TodayWidgetItem(key: "steps_ring", title: "Steps ring"),
+    TodayWidgetItem(key: "sleep", title: "Sleep"),
+    TodayWidgetItem(key: "heart_rate", title: "Heart rate"),
+    TodayWidgetItem(key: "resting_heart_rate", title: "Resting HR"),
+    TodayWidgetItem(key: "spo2", title: "SpO2"),
+    TodayWidgetItem(key: "stress", title: "Stress"),
+    TodayWidgetItem(key: "active_calories", title: "Active calories"),
+    TodayWidgetItem(key: "distance", title: "Distance"),
+    TodayWidgetItem(key: "week_chart", title: "7-day chart"),
+]
+
+func decodeTodayWidgets(_ raw: String?) -> [TodayWidgetItem] {
+    guard let raw, !raw.isEmpty else { return allTodayWidgets }
+    let parsed = raw.split(separator: ",").compactMap { key in
+        allTodayWidgets.first { $0.key == key.trimmingCharacters(in: .whitespaces) }
+    }
+    return parsed.isEmpty ? allTodayWidgets : parsed
+}
+
+/// HIG edit sheet: toggles plus drag reorder in edit mode.
+struct EditTodayWidgetsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var visibleKeys: [String]
+    var onChange: (String) -> Void
+
+    init(initialRaw: String?, onChange: @escaping (String) -> Void) {
+        _visibleKeys = State(initialValue: decodeTodayWidgets(initialRaw).map(\.key))
+        self.onChange = onChange
+    }
+
+    private var orderedVisible: [TodayWidgetItem] {
+        visibleKeys.compactMap { key in allTodayWidgets.first { $0.key == key } }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Shown on Today, drag to reorder") {
+                    ForEach(orderedVisible) { widget in
+                        Toggle(widget.title, isOn: binding(for: widget.key))
+                            .frame(minHeight: 44)
+                    }
+                    .onMove { source, destination in
+                        visibleKeys.move(fromOffsets: source, toOffset: destination)
+                        save()
+                    }
+                }
+                Section("Hidden") {
+                    ForEach(allTodayWidgets.filter { !visibleKeys.contains($0.key) }) { widget in
+                        Toggle(widget.title, isOn: binding(for: widget.key))
+                            .frame(minHeight: 44)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(pageBg.ignoresSafeArea())
+            .navigationTitle("Customize Today")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarLeading) {
+                    EditButton()
+                }
+            }
+            .tint(Brand.primary)
+        }
+    }
+
+    private func binding(for key: String) -> Binding<Bool> {
+        Binding(
+            get: { visibleKeys.contains(key) },
+            set: { on in
+                if on {
+                    if !visibleKeys.contains(key) { visibleKeys.append(key) }
+                } else {
+                    visibleKeys.removeAll { $0 == key }
+                }
+                save()
+            }
+        )
+    }
+
+    private func save() {
+        onChange(visibleKeys.joined(separator: ","))
     }
 }

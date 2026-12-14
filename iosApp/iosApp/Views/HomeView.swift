@@ -31,8 +31,7 @@ struct HomeView: View {
                                     .multilineTextAlignment(.leading)
                             }
                             Spacer()
-                            Image("coach_bara_celebrate").resizable().scaledToFit()
-                                .frame(width: 64, height: 64).accessibilityHidden(true)
+                            CoachBaraLottieView(emotion: "celebrate", size: 64)
                             Image(systemName: "chevron.forward")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Brand.dashboardMuted)
@@ -96,8 +95,7 @@ struct HomeView: View {
                     .font(.subheadline).foregroundStyle(Brand.dashboardMuted)
             }
             Spacer()
-            Image("coach_bara_flex").resizable().scaledToFit()
-                .frame(width: 72, height: 72).accessibilityHidden(true)
+            CoachBaraLottieView(emotion: "happy", size: 72)
         }
         .accessibilityElement(children: .combine)
     }

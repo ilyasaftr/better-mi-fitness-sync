@@ -1,6 +1,5 @@
 package com.bettermifitness.sync.ui.home
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,16 +57,14 @@ import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.sync.SyncOutcome
 import kotlinx.coroutines.launch
 import com.bettermifitness.sync.theme.BrandColors
+import com.bettermifitness.sync.ui.dashboard.BaraEmotion
+import com.bettermifitness.sync.ui.dashboard.CoachBaraAnimation
 import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.components.PrimaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
-import mi_fitness_app.composeapp.generated.resources.Res
-import mi_fitness_app.composeapp.generated.resources.coach_bara_celebrate
-import mi_fitness_app.composeapp.generated.resources.coach_bara_flex
-import org.jetbrains.compose.resources.painterResource
 
 /**
  * Home hub (parity with iOS SwiftUI HomeView):
@@ -256,12 +253,7 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    Image(
-                        painterResource(Res.drawable.coach_bara_celebrate),
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    )
+                    CoachBaraAnimation(BaraEmotion.Celebrate, Modifier.size(64.dp))
                     AppIcon(
                         AppIcons.ChevronRight,
                         contentDescription = null,
@@ -296,12 +288,7 @@ private fun SyncHeader() {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Image(
-            painterResource(Res.drawable.coach_bara_flex),
-            contentDescription = null,
-            modifier = Modifier.size(72.dp),
-            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-        )
+        CoachBaraAnimation(BaraEmotion.Happy, Modifier.size(72.dp))
     }
 }
 
