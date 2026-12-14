@@ -10,6 +10,7 @@ import mi_fitness_app.composeapp.generated.resources.ic_arrow_back_24
 import mi_fitness_app.composeapp.generated.resources.ic_bedtime_24
 import mi_fitness_app.composeapp.generated.resources.ic_bloodtype_24
 import mi_fitness_app.composeapp.generated.resources.ic_check_circle_24
+import mi_fitness_app.composeapp.generated.resources.ic_close_24
 import mi_fitness_app.composeapp.generated.resources.ic_chevron_right_24
 import mi_fitness_app.composeapp.generated.resources.ic_content_copy_24
 import mi_fitness_app.composeapp.generated.resources.ic_content_paste_24
@@ -50,6 +51,7 @@ object AppIcons {
     val Mail: DrawableResource get() = Res.drawable.ic_mail_24
     val Sync: DrawableResource get() = Res.drawable.ic_sync_24
     val ArrowBack: DrawableResource get() = Res.drawable.ic_arrow_back_24
+    val Close: DrawableResource get() = Res.drawable.ic_close_24
     val Logout: DrawableResource get() = Res.drawable.ic_logout_24
     val ContentPaste: DrawableResource get() = Res.drawable.ic_content_paste_24
     val ContentCopy: DrawableResource get() = Res.drawable.ic_content_copy_24

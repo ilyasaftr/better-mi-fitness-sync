@@ -30,6 +30,24 @@ object HistoryPeriodPlanner {
             ?.coerceAtMost(nowEpochSeconds)
     }
 
+    /**
+     * End epoch for a choice. Only CUSTOM can end in the past; it is
+     * clamped to now and kept after [startEpochSeconds] so an inverted
+     * From/To pair still syncs a valid range instead of nothing.
+     */
+    fun resolveEnd(
+        choice: HistoryRangeChoice,
+        nowEpochSeconds: Long,
+        startEpochSeconds: Long?,
+        customEndEpochSeconds: Long?,
+    ): Long {
+        if (choice != HistoryRangeChoice.CUSTOM) return nowEpochSeconds
+        val end = (customEndEpochSeconds ?: nowEpochSeconds)
+            .coerceAtMost(nowEpochSeconds)
+        val start = startEpochSeconds ?: return end
+        return maxOf(end, start + 1L)
+    }
+
     fun totalPeriods(startEpochSeconds: Long, endEpochSeconds: Long): Int {
         if (endEpochSeconds <= startEpochSeconds) return 0
         val span = endEpochSeconds - startEpochSeconds

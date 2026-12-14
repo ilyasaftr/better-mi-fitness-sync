@@ -170,8 +170,12 @@ struct SettingsView: View {
             Text(L10n.settingsEraseLocalDataConfirm(store.state.healthServiceName))
         }
         .sheet(isPresented: $showHistorySheet) {
-            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart in
-                store.startHistory(choice: choice, customStartEpochSeconds: customStart)
+            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart, customEnd in
+                store.startHistory(
+                    choice: choice,
+                    customStartEpochSeconds: customStart,
+                    customEndEpochSeconds: customEnd
+                )
                 onOpenSync?()
             }
         }

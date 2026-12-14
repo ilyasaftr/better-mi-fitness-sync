@@ -86,9 +86,9 @@ fun SettingsScreen(
         HistoryRangeSheet(
             rangeDays = state.rangeDays,
             onDismiss = { showHistorySheet = false },
-            onStart = { choice, customStart ->
+            onStart = { choice, customStart, customEnd ->
                 showHistorySheet = false
-                viewModel.startHistorySync(choice, customStart)
+                viewModel.startHistorySync(choice, customStart, customEnd)
                 onOpenSync()
             },
         )

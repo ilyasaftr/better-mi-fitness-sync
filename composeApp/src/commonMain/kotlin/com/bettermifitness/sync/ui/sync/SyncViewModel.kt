@@ -186,10 +186,15 @@ class SyncViewModel(
         }
     }
 
-    fun startHistorySync(choice: String, customStartEpochSeconds: Long) {
+    fun startHistorySync(
+        choice: String,
+        customStartEpochSeconds: Long,
+        customEndEpochSeconds: Long,
+    ) {
         historyEngine.start(
             HistoryRangeChoice.fromName(choice),
             customStartEpochSeconds.takeIf { it > 0L },
+            customEndEpochSeconds.takeIf { it > 0L },
         )
     }
 

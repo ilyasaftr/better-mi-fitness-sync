@@ -13,6 +13,7 @@ struct HistorySnapshot {
     var currentPeriodStartEpochSeconds: Int64 = 0
     var cursorEpochSeconds: Int64 = 0
     var startEpochSeconds: Int64 = 0
+    var endEpochSeconds: Int64 = 0
     var completedAtEpochSeconds: Int64 = 0
     var foundData: Bool = false
     var failedCount: Int = 0
@@ -33,6 +34,7 @@ struct HistorySnapshot {
         currentPeriodStartEpochSeconds = s.currentPeriodStartEpochSeconds
         cursorEpochSeconds = s.cursorEpochSeconds
         startEpochSeconds = s.startEpochSeconds
+        endEpochSeconds = s.endEpochSeconds
         completedAtEpochSeconds = s.completedAtEpochSeconds
         foundData = s.foundData
         failedCount = Int(s.failedCount)
@@ -209,18 +211,26 @@ struct HistoryProgressCard: View {
     }
 }
 
+/// One-time backfill sheet (mockup v5), mirroring Android: fits its
+/// content, Custom range expands inline with From/To fields, and the
+/// date picker is a page pushed inside the sheet. No Cancel button;
+/// the close icon and swipe-down dismiss, Start stays pinned.
 struct HistoryRangeSheet: View {
     let rangeDays: Int
-    var onStart: (String, Int64) -> Void
+    var onStart: (String, Int64, Int64) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var choice = "ENTIRE"
-    @State private var customDate = Calendar.current.date(
+    @State private var fromDate = Calendar.current.date(
         byAdding: .year, value: -1, to: Date()
     ) ?? Date()
+    @State private var toDate = Date()
+    @State private var path: [String] = []
+
+    private var customSelected: Bool { choice == "CUSTOM" }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L10n.historySheetDetail(rangeDays))
@@ -229,63 +239,57 @@ struct HistoryRangeSheet: View {
 
                     HistoryOptionRow(
                         title: L10n.historyEntire,
-                        detail: L10n.historyEntireDetail,
+                        detail: customSelected ? nil : L10n.historyEntireDetail,
                         selected: choice == "ENTIRE"
                     ) { choice = "ENTIRE" }
                     HistoryOptionRow(
                         title: L10n.historyLast90,
-                        detail: L10n.historyLast90Detail,
+                        detail: customSelected ? nil : L10n.historyLast90Detail,
                         selected: choice == "DAYS_90"
                     ) { choice = "DAYS_90" }
                     HistoryOptionRow(
                         title: L10n.historyLastYear,
-                        detail: nil,
+                        detail: customSelected ? nil : L10n.historyLastYearDetail,
                         selected: choice == "YEAR_1"
                     ) { choice = "YEAR_1" }
                     HistoryOptionRow(
                         title: L10n.historyCustom,
-                        detail: L10n.historyCustomDetail,
-                        selected: choice == "CUSTOM"
-                    ) { choice = "CUSTOM" }
-
-                    if choice == "CUSTOM" {
-                        DatePicker(
-                            L10n.historyPickDate,
-                            selection: $customDate,
-                            in: ...Date(),
-                            displayedComponents: .date
-                        )
-                        .datePickerStyle(.compact)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Brand.cardBackground)
-                        .clipShape(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        )
+                        detail: customSelected ? nil : L10n.historyCustomDetail,
+                        selected: customSelected
+                    ) { choice = "CUSTOM" } expanded: {
+                        if customSelected {
+                            HistoryDateField(
+                                label: L10n.historyFrom,
+                                date: fromDate
+                            ) { path.append("FROM") }
+                            HistoryDateField(
+                                label: L10n.historyTo,
+                                date: toDate
+                            ) { path.append("TO") }
+                        }
                     }
-
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
-            // Start and Cancel stay pinned below the scrolling options,
-            // including with the Custom date picker expanded.
             .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 4) {
-                    Button {
-                        onStart(choice, Int64(customDate.timeIntervalSince1970))
-                        dismiss()
-                    } label: {
-                        Text(L10n.historyStart)
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-
-                    Button(L10n.commonCancel) { dismiss() }
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Brand.label)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                Button {
+                    // Keep From before To without an error state. The
+                    // To day is included in full.
+                    let from = min(fromDate, toDate)
+                    let to = max(fromDate, toDate)
+                    let toEnd = Calendar.current.startOfDay(for: to)
+                        .addingTimeInterval(24 * 60 * 60 - 1)
+                    onStart(
+                        choice,
+                        Int64(from.timeIntervalSince1970),
+                        Int64(toEnd.timeIntervalSince1970)
+                    )
+                    dismiss()
+                } label: {
+                    Text(L10n.historyStart)
                 }
+                .buttonStyle(PrimaryButtonStyle())
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
@@ -294,52 +298,156 @@ struct HistoryRangeSheet: View {
             .background(Brand.pageBackground.ignoresSafeArea())
             .navigationTitle(L10n.historySyncOlder)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel(L10n.commonCancel)
+                }
+            }
+            .navigationDestination(for: String.self) { page in
+                HistoryDatePage(
+                    title: page == "FROM" ? L10n.historyFromDate : L10n.historyToDate,
+                    date: page == "FROM" ? $fromDate : $toDate
+                ) {
+                    path.removeLast()
+                }
+            }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(0.72), .large])
         .presentationDragIndicator(.visible)
     }
 }
 
-struct HistoryOptionRow: View {
+private struct HistoryDateField: View {
+    let label: String
+    let date: Date
+    var action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(Brand.secondaryLabel)
+                .frame(width: 56, alignment: .leading)
+            Button(action: action) {
+                HStack {
+                    Text(HistoryDateLabel.date(Int64(date.timeIntervalSince1970)))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Brand.label)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Brand.tertiaryLabel)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(Brand.pageBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct HistoryDatePage: View {
+    let title: String
+    @Binding var date: Date
+    var onDone: () -> Void
+
+    var body: some View {
+        ScrollView {
+            DatePicker(
+                title,
+                selection: $date,
+                in: ...Date(),
+                displayedComponents: .date
+            )
+            .datePickerStyle(.graphical)
+            .labelsHidden()
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button(action: onDone) {
+                Text(L10n.syncStatusDone)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .background(Brand.pageBackground)
+        }
+        .background(Brand.pageBackground.ignoresSafeArea())
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct HistoryOptionRow<Expanded: View>: View {
     let title: String
     let detail: String?
     let selected: Bool
     var action: () -> Void
+    @ViewBuilder var expanded: () -> Expanded
+
+    init(
+        title: String,
+        detail: String?,
+        selected: Bool,
+        action: @escaping () -> Void,
+        @ViewBuilder expanded: @escaping () -> Expanded = { EmptyView() }
+    ) {
+        self.title = title
+        self.detail = detail
+        self.selected = selected
+        self.action = action
+        self.expanded = expanded
+    }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 21))
-                    .foregroundStyle(selected ? Brand.primary : Brand.tertiaryLabel)
+        VStack(alignment: .leading, spacing: 10) {
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                        .font(.system(size: 21))
+                        .foregroundStyle(selected ? Brand.primary : Brand.tertiaryLabel)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Brand.label)
-                    if let detail {
-                        Text(detail)
-                            .font(.subheadline)
-                            .foregroundStyle(Brand.secondaryLabel)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(Brand.label)
+                        if let detail {
+                            Text(detail)
+                                .font(.subheadline)
+                                .foregroundStyle(Brand.secondaryLabel)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(minHeight: 58)
-            .background(selected ? Brand.primary.opacity(0.12) : Brand.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(
-                        selected ? Brand.primary : Brand.separator,
-                        lineWidth: selected ? 1.5 : 1
-                    )
-            )
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? [.isSelected] : [])
+
+            expanded()
+                .padding(.leading, 31)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(minHeight: 54)
+        .background(selected ? Brand.primary.opacity(0.12) : Brand.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(
+                    selected ? Brand.primary : Brand.separator,
+                    lineWidth: selected ? 1.5 : 1
+                )
+        )
     }
 }

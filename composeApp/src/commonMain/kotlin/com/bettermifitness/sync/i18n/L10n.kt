@@ -258,6 +258,7 @@ object L10n {
     val historyLast90 get() = MR.strings.history_last_90
     val historyLast90Detail get() = MR.strings.history_last_90_detail
     val historyLastYear get() = MR.strings.history_last_year
+    val historyLastYearDetail get() = MR.strings.history_last_year_detail
     val historyCustom get() = MR.strings.history_custom
     val historyCustomDetail get() = MR.strings.history_custom_detail
     val historyStart get() = MR.strings.history_start
@@ -278,6 +279,11 @@ object L10n {
     val historyNoOlderDetail get() = MR.strings.history_no_older_detail
     val historyNeedOlder get() = MR.strings.history_need_older
     val historySince get() = MR.strings.history_since
+    val historyRangeLabel get() = MR.strings.history_range_label
+    val historyFrom get() = MR.strings.history_from
+    val historyTo get() = MR.strings.history_to
+    val historyFromDate get() = MR.strings.history_from_date
+    val historyToDate get() = MR.strings.history_to_date
     val historyLeaveNote get() = MR.strings.history_leave_note
     val historyPickDate get() = MR.strings.history_pick_date
     val historySheetDetailAndroid get() = MR.strings.history_sheet_detail_android

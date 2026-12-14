@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,7 +25,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -247,154 +246,260 @@ fun HistoryProgressCard(
     }
 }
 
+/**
+ * One-time backfill sheet (mockup v5): fits its content instead of
+ * expanding full screen, Custom range expands inline with From/To
+ * fields, and the date picker is a page inside the sheet rather than
+ * a dialog stacked on it. No Cancel button; the close icon and
+ * swipe-down dismiss, Start stays pinned in the footer.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryRangeSheet(
     rangeDays: Int,
     onDismiss: () -> Unit,
-    onStart: (choice: String, customStartEpochSeconds: Long) -> Unit,
+    onStart: (choice: String, customStartEpochSeconds: Long, customEndEpochSeconds: Long) -> Unit,
 ) {
     var choice by remember { mutableStateOf("ENTIRE") }
     var customStart by remember {
         mutableLongStateOf(Clock.System.now().epochSeconds - 365L * 24L * 60L * 60L)
     }
-    var showDatePicker by remember { mutableStateOf(false) }
-    val requestNotificationPermission = rememberHistoryNotificationPermissionRequester()
-
-    if (showDatePicker) {
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = customStart * 1000L,
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
-                    utcTimeMillis <= Clock.System.now().toEpochMilliseconds()
-            },
-        )
-        // DatePickerDialog keeps its confirm/cancel row pinned below the
-        // calendar; an AlertDialog around a raw DatePicker pushed the
-        // buttons off screen on shorter phones.
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pickerState.selectedDateMillis?.let { millis ->
-                            customStart = millis / 1000L
-                            choice = "CUSTOM"
-                        }
-                        showDatePicker = false
-                    },
-                ) {
-                    Text(L10n.string(L10n.syncStatusDone))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text(L10n.string(L10n.commonCancel))
-                }
-            },
-        ) {
-            DatePicker(state = pickerState, showModeToggle = false)
-        }
+    var customEnd by remember {
+        mutableLongStateOf(Clock.System.now().epochSeconds)
     }
+    // null = options page; "FROM"/"TO" = date page inside the sheet.
+    var datePage by remember { mutableStateOf<String?>(null) }
+    val requestNotificationPermission = rememberHistoryNotificationPermissionRequester()
+    val customSelected = choice == "CUSTOM"
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
-        // Options scroll; Start and Cancel stay pinned in the footer so
-        // they are always visible, including with Custom expanded.
         Column(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // Cap the scrolling area so the pinned footer below
-                    // stays on screen even on short phones.
-                    .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = BrandSpacing.ScreenHorizontal),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    L10n.string(L10n.historySyncOlder),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    L10n.stringFmt(L10n.historySheetDetailAndroid, rangeDays),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(2.dp))
-                HistoryOptionRow(
-                    title = L10n.string(L10n.historyEntire),
-                    detail = L10n.string(L10n.historyEntireDetail),
-                    selected = choice == "ENTIRE",
-                    onClick = { choice = "ENTIRE" },
-                )
-                HistoryOptionRow(
-                    title = L10n.string(L10n.historyLast90),
-                    detail = L10n.string(L10n.historyLast90Detail),
-                    selected = choice == "DAYS_90",
-                    onClick = { choice = "DAYS_90" },
-                )
-                HistoryOptionRow(
-                    title = L10n.string(L10n.historyLastYear),
-                    detail = null,
-                    selected = choice == "YEAR_1",
-                    onClick = { choice = "YEAR_1" },
-                )
-                HistoryOptionRow(
-                    title = L10n.string(L10n.historyCustom),
-                    detail = L10n.string(L10n.historyCustomDetail),
-                    selected = choice == "CUSTOM",
-                    onClick = { choice = "CUSTOM" },
-                    trailing = {
-                        Surface(
-                            shape = BrandShapes.Chip,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clickable {
-                                choice = "CUSTOM"
-                                showDatePicker = true
-                            },
-                        ) {
-                            Text(
-                                historyDateLabel(customStart),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(
-                                    horizontal = 12.dp,
-                                    vertical = 7.dp,
-                                ),
+            if (datePage == null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = BrandSpacing.ScreenHorizontal),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            L10n.string(L10n.historySyncOlder),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = onDismiss) {
+                            AppIcon(
+                                AppIcons.Close,
+                                L10n.string(L10n.commonCancel),
+                                Modifier.size(22.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                    Text(
+                        L10n.stringFmt(L10n.historySheetDetailAndroid, rangeDays),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    HistoryOptionRow(
+                        title = L10n.string(L10n.historyEntire),
+                        detail = if (customSelected) {
+                            null
+                        } else {
+                            L10n.string(L10n.historyEntireDetail)
+                        },
+                        selected = choice == "ENTIRE",
+                        onClick = { choice = "ENTIRE" },
+                    )
+                    HistoryOptionRow(
+                        title = L10n.string(L10n.historyLast90),
+                        detail = if (customSelected) {
+                            null
+                        } else {
+                            L10n.string(L10n.historyLast90Detail)
+                        },
+                        selected = choice == "DAYS_90",
+                        onClick = { choice = "DAYS_90" },
+                    )
+                    HistoryOptionRow(
+                        title = L10n.string(L10n.historyLastYear),
+                        detail = if (customSelected) {
+                            null
+                        } else {
+                            L10n.string(L10n.historyLastYearDetail)
+                        },
+                        selected = choice == "YEAR_1",
+                        onClick = { choice = "YEAR_1" },
+                    )
+                    HistoryOptionRow(
+                        title = L10n.string(L10n.historyCustom),
+                        detail = if (customSelected) {
+                            null
+                        } else {
+                            L10n.string(L10n.historyCustomDetail)
+                        },
+                        selected = customSelected,
+                        onClick = { choice = "CUSTOM" },
+                        expandedContent = if (customSelected) {
+                            {
+                                HistoryDateField(
+                                    label = L10n.string(L10n.historyFrom),
+                                    epochSeconds = customStart,
+                                    onClick = { datePage = "FROM" },
+                                )
+                                HistoryDateField(
+                                    label = L10n.string(L10n.historyTo),
+                                    epochSeconds = customEnd,
+                                    onClick = { datePage = "TO" },
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = BrandSpacing.ScreenHorizontal)
+                        .padding(top = 10.dp, bottom = 20.dp),
+                ) {
+                    PrimaryButton(
+                        text = L10n.string(L10n.historyStart),
+                        onClick = {
+                            requestNotificationPermission()
+                            // Keep From before To without an error state.
+                            val from = minOf(customStart, customEnd)
+                            val to = maxOf(customStart, customEnd)
+                            onStart(choice, from, to)
+                        },
+                        icon = null,
+                    )
+                }
+            } else {
+                val editingFrom = datePage == "FROM"
+                val pickerState = rememberDatePickerState(
+                    initialSelectedDateMillis = (if (editingFrom) customStart else customEnd) * 1000L,
+                    selectableDates = object : SelectableDates {
+                        override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                            utcTimeMillis <= Clock.System.now().toEpochMilliseconds()
                     },
                 )
-                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = BrandSpacing.ScreenHorizontal),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { datePage = null }) {
+                        AppIcon(
+                            AppIcons.ArrowBack,
+                            L10n.string(L10n.commonCancel),
+                            Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        L10n.string(
+                            if (editingFrom) L10n.historyFromDate else L10n.historyToDate,
+                        ),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                DatePicker(
+                    state = pickerState,
+                    showModeToggle = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 480.dp),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = BrandSpacing.ScreenHorizontal)
+                        .padding(top = 10.dp, bottom = 20.dp),
+                ) {
+                    PrimaryButton(
+                        text = L10n.string(L10n.syncStatusDone),
+                        onClick = {
+                            pickerState.selectedDateMillis?.let { millis ->
+                                if (editingFrom) {
+                                    customStart = millis / 1000L
+                                } else {
+                                    // End of the picked day, so that day is included.
+                                    customEnd = millis / 1000L + 24L * 60L * 60L - 1L
+                                }
+                            }
+                            datePage = null
+                        },
+                        icon = null,
+                    )
+                }
             }
-            Column(
+        }
+    }
+}
+
+@Composable
+private fun HistoryDateField(
+    label: String,
+    epochSeconds: Long,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.25f),
+        )
+        Surface(
+            shape = BrandShapes.Chip,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier
+                .weight(0.75f)
+                .clickable(onClick = onClick),
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = BrandSpacing.ScreenHorizontal)
-                    .padding(top = 10.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                PrimaryButton(
-                    text = L10n.string(L10n.historyStart),
-                    onClick = {
-                        requestNotificationPermission()
-                        onStart(choice, customStart)
-                    },
-                    icon = null,
+                Text(
+                    historyDateLabel(epochSeconds),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(L10n.string(L10n.commonCancel))
-                }
+                AppIcon(
+                    AppIcons.ChevronRight,
+                    null,
+                    Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -407,7 +512,7 @@ fun HistoryOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null,
+    expandedContent: (@Composable () -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier
@@ -428,31 +533,42 @@ fun HistoryOptionRow(
             },
         ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 58.dp)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = selected, onClick = onClick)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (detail != null) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = selected, onClick = onClick)
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        detail,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                    if (detail != null) {
+                        Text(
+                            detail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
-            trailing?.invoke()
+            if (expandedContent != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 58.dp, end = 16.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    expandedContent()
+                }
+            }
         }
     }
 }

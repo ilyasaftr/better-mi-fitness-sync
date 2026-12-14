@@ -168,6 +168,7 @@ enum L10n {
     static var historyLast90: String { s(strings.history_last_90) }
     static var historyLast90Detail: String { s(strings.history_last_90_detail) }
     static var historyLastYear: String { s(strings.history_last_year) }
+    static var historyLastYearDetail: String { s(strings.history_last_year_detail) }
     static var historyCustom: String { s(strings.history_custom) }
     static var historyCustomDetail: String { s(strings.history_custom_detail) }
     static var historyStart: String { s(strings.history_start) }
@@ -188,6 +189,11 @@ enum L10n {
     static var historyNoOlderDetail: String { s(strings.history_no_older_detail) }
     static var historyNeedOlder: String { s(strings.history_need_older) }
     static func historySince(_ date: String) -> String { f(strings.history_since, [date]) }
+    static func historyRangeLabel(_ from: String, _ to: String) -> String { f(strings.history_range_label, [from, to]) }
+    static var historyFrom: String { s(strings.history_from) }
+    static var historyTo: String { s(strings.history_to) }
+    static var historyFromDate: String { s(strings.history_from_date) }
+    static var historyToDate: String { s(strings.history_to_date) }
     static var historyLeaveNote: String { s(strings.history_leave_note) }
     static var historyPickDate: String { s(strings.history_pick_date) }
 }

@@ -98,9 +98,9 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
         HistoryRangeSheet(
             rangeDays = state.rangeDays,
             onDismiss = { showHistorySheet = false },
-            onStart = { choice, customStart ->
+            onStart = { choice, customStart, customEnd ->
                 showHistorySheet = false
-                viewModel.startHistorySync(choice, customStart)
+                viewModel.startHistorySync(choice, customStart, customEnd)
             },
         )
     }
@@ -111,9 +111,12 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
             "DAYS_90" -> L10n.string(L10n.historyLast90)
             "YEAR_1" -> L10n.string(L10n.historyLastYear)
             "CUSTOM" -> L10n.stringFmt(
-                L10n.historySince,
+                L10n.historyRangeLabel,
                 com.bettermifitness.sync.ui.components.historyDateLabel(
                     history.startEpochSeconds,
+                ),
+                com.bettermifitness.sync.ui.components.historyDateLabel(
+                    history.endEpochSeconds,
                 ),
             )
             else -> L10n.string(L10n.historyEntire)
