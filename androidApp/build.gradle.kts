@@ -10,11 +10,14 @@ fun appVersionProp(name: String, envKey: String, default: String): String =
         ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
         ?: default
 
-val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "1.1.4")
-val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "1001004").toInt()
+val appVersionName: String = appVersionProp("versionName", "VERSION_NAME", "1.1.5")
+val appVersionCode: Int = appVersionProp("versionCode", "VERSION_CODE", "1001005").toInt()
 
 android {
     namespace = "com.bettermifitness.sync"
+    // Pin build-tools so upstream and F-Droid builds use the same
+    // aapt2/apksigner and produce identical APK contents.
+    buildToolsVersion = "37.0.0"
     // API 37 platforms are published with minor versions (android-37.2);
     // minorApiLevel points AGP at platforms/android-37.2.
     compileSdk {
@@ -65,10 +68,21 @@ android {
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             if (!releaseKeystorePath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+    }
+
+    // Reproducible builds (F-Droid): the encrypted dependency list in
+    // the APK signing block differs between builders, so do not embed it.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     // Keep all moko locales in the APK/AAB (system language can switch without redownload).
@@ -76,6 +90,15 @@ android {
         language {
             enableSplit = false
         }
+    }
+}
+
+// Reproducible builds (F-Droid): baseline.prof generation is not
+// deterministic across machines with different CPU core counts, so
+// skip the ART profile tasks and ship without a baseline profile.
+tasks.whenTaskAdded {
+    if (name.contains("ArtProfile")) {
+        enabled = false
     }
 }
 
