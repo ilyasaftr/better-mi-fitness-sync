@@ -273,6 +273,60 @@ class HealthDestinationWriterTest {
         }
     }
 
+    @Test
+    fun historyPeriodRerun_insertsNothingAndWritesNothingNew() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val ingestor = CloudIngestor(store)
+            // One history period's worth of records, ingested and
+            // checkpointed to Health as the period completes.
+            val period = listOf(
+                CloudRecordMapper.METRIC_STEPS to CloudRecordMapper.steps(
+                    listOf(
+                        StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899),
+                        StepsRecord(date = (t + 900).toString(), steps = 800, endTime = t + 1799),
+                    ),
+                    now,
+                    null,
+                ),
+                CloudRecordMapper.METRIC_WEIGHT to CloudRecordMapper.weight(
+                    listOf(
+                        WeightMeasurement(timestamp = t, weightKg = 70.0),
+                        WeightMeasurement(timestamp = t + 86_400, weightKg = 70.4),
+                    ),
+                    now,
+                    null,
+                ),
+            )
+            var inserted = 0
+            for ((metric, records) in period) {
+                inserted += ingestor.ingest("account-a", metric, records.size, records).inserted
+                writer.writePending("account-a", CloudRecordMapper.familyMetrics(metric))
+            }
+            assertEquals(4, inserted)
+            assertEquals(0L, store.pendingCount("account-a"))
+            val stepsWrites = fake.stepsWrites.size
+            val weightWrites = fake.weightWrites.size
+
+            // Interruption + resume re-runs the same period: identity
+            // dedupe inserts 0 new and Health is not rewritten.
+            for ((metric, records) in period) {
+                val rerun = ingestor.ingest("account-a", metric, records.size, records)
+                assertEquals(0, rerun.inserted, metric)
+                assertEquals(records.size, rerun.duplicatesSkipped, metric)
+                val written = writer.writePending(
+                    "account-a",
+                    CloudRecordMapper.familyMetrics(metric),
+                )
+                assertEquals(0, written.written, metric)
+            }
+            assertEquals(stepsWrites, fake.stepsWrites.size)
+            assertEquals(weightWrites, fake.weightWrites.size)
+            assertEquals(4L, store.recordCount("account-a"))
+        }
+    }
+
     private fun writer(
         store: LocalHealthRecordStore,
         fake: FakeHealthWriter,

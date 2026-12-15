@@ -118,7 +118,7 @@ class SyncCoordinator(
                 resetProgress = resetProgress,
                 userInitiated = userInitiated,
                 expectedUserId = expectedUserId,
-            ).first
+            ).outcome
             // Do not clobber last sync prefs when we never started work.
             if (outcome !is SyncOutcome.AlreadyRunning) {
                 recordOutcome(outcome, recordAsBackground)
@@ -148,7 +148,7 @@ class SyncCoordinator(
         }
         isRunning.value = true
         try {
-            val (outcome, records) = runInternal(
+            val internal = runInternal(
                 rangeDaysOverride = 0,
                 requireAutoSync = false,
                 requestHealthPermissions = requestHealthPermissions,
@@ -161,7 +161,12 @@ class SyncCoordinator(
                 enabledOverride = enabled,
                 windowBound = true,
             )
-            return HistoryPeriodResult(outcome, records)
+            return HistoryPeriodResult(
+                outcome = internal.outcome,
+                totalRecords = internal.totalRecords,
+                rateLimited = internal.rateLimited,
+                retryAfterSeconds = internal.retryAfterSeconds,
+            )
         } finally {
             isRunning.value = false
             runMutex.unlock()
@@ -172,7 +177,14 @@ class SyncCoordinator(
     suspend fun hasHistoryDataBefore(
         endEpochSeconds: Long,
         enabled: Set<String>,
-    ): Boolean = repository.hasHistoryDataBefore(endEpochSeconds, enabled)
+    ): Boolean {
+        // Same one-source gate as runInternal: the probe is a cloud
+        // request, so it must not run in direct-Bluetooth mode.
+        check(syncPreferences.syncMethod.first() == SyncMethod.MI_CLOUD) {
+            "History sync requires the Mi Cloud sync method"
+        }
+        return repository.hasHistoryDataBefore(endEpochSeconds, enabled)
+    }
 
     private suspend fun runInternal(
         rangeDaysOverride: Int,
@@ -186,13 +198,15 @@ class SyncCoordinator(
         windowToEpochSeconds: Long? = null,
         enabledOverride: Set<String>? = null,
         windowBound: Boolean = false,
-    ): Pair<SyncOutcome, Int> {
+    ): InternalRun {
         // Method gate first: history periods go through the same
         // preflight as regular runs, so a DIRECT_BLE configuration
         // makes zero cloud requests from history too.
-        preflightOutcome(userInitiated, requireAutoSync)?.let { return it to 0 }
+        preflightOutcome(userInitiated, requireAutoSync)?.let {
+            return InternalRun(it, totalRecords = 0)
+        }
         if (expectedUserId != null && session.activeUserIdOrNull != expectedUserId) {
-            return SyncOutcome.Skipped to 0
+            return InternalRun(SyncOutcome.Skipped, totalRecords = 0)
         }
 
         // Roll the passport session forward if it has gone stale, before the auto-sync
@@ -203,11 +217,11 @@ class SyncCoordinator(
         session.refreshSessionIfStale()
 
         if (requireAutoSync && !syncPreferences.autoSync.first()) {
-            return SyncOutcome.Skipped to 0
+            return InternalRun(SyncOutcome.Skipped, totalRecords = 0)
         }
 
         if (!healthAvailability.isAvailable()) {
-            return SyncOutcome.HealthUnavailable to 0
+            return InternalRun(SyncOutcome.HealthUnavailable, totalRecords = 0)
         }
 
         if (requestHealthPermissions) {
@@ -219,13 +233,13 @@ class SyncCoordinator(
                 return SyncOutcome.Failed(
                     message = e.message ?: "Health permissions denied",
                     retryable = false,
-                ) to 0
+                ).let { InternalRun(it, totalRecords = 0) }
             }
         }
 
         val enabled = enabledOverride ?: syncPreferences.enabledMetrics.first()
         if (enabled.isEmpty()) {
-            return SyncOutcome.Skipped to 0
+            return InternalRun(SyncOutcome.Skipped, totalRecords = 0)
         }
 
         val days = if (rangeDaysOverride > 0) {
@@ -264,14 +278,22 @@ class SyncCoordinator(
             } else {
                 mapRunResult(result, now.toString(), recordAsBackground, userInitiated, requireAutoSync)
             }
-            outcome to result.totalRecords
+            InternalRun(
+                outcome = outcome,
+                totalRecords = result.totalRecords,
+                rateLimited = result.hadRateLimitFailure,
+                retryAfterSeconds = result.rateLimitRetryAfterSeconds,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            SyncOutcome.Failed(
-                message = e.message,
-                retryable = true,
-            ) to 0
+            InternalRun(
+                SyncOutcome.Failed(
+                    message = e.message,
+                    retryable = true,
+                ),
+                totalRecords = 0,
+            )
         }
     }
 
@@ -418,4 +440,15 @@ data class CompletedSync(
 data class HistoryPeriodResult(
     val outcome: SyncOutcome,
     val totalRecords: Int,
+    /** A metric hit HTTP 429; the history engine waits and retries. */
+    val rateLimited: Boolean = false,
+    val retryAfterSeconds: Long? = null,
+)
+
+/** runInternal result: outcome, records, and the typed 429 signal. */
+private data class InternalRun(
+    val outcome: SyncOutcome,
+    val totalRecords: Int,
+    val rateLimited: Boolean = false,
+    val retryAfterSeconds: Long? = null,
 )

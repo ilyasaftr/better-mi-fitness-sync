@@ -83,7 +83,13 @@ class MiDataClient(
             status == 401 || status == 403 ->
                 throw MiApiException.AuthExpired("Mi cloud rejected session (HTTP $status)")
             status == 429 ->
-                throw MiApiException.RateLimited("Mi cloud rate limited (HTTP 429)")
+                throw MiApiException.RateLimited(
+                    message = "Mi cloud rate limited (HTTP 429)",
+                    retryAfterSeconds = response.headers["Retry-After"]
+                        ?.trim()
+                        ?.toLongOrNull()
+                        ?.takeIf { it > 0L },
+                )
             status !in 200..299 ->
                 throw MiApiException.Server(
                     httpOrBusinessCode = status,

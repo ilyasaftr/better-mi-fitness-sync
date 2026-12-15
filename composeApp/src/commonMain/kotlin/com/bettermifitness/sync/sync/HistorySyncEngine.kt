@@ -5,7 +5,9 @@ import com.bettermifitness.sync.data.preferences.HistorySyncState
 import com.bettermifitness.sync.data.preferences.HistorySyncStatus
 import com.bettermifitness.sync.data.preferences.HistorySyncStore
 import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
+import com.bettermifitness.sync.data.localstore.LocalStoreLog
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
+import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +36,7 @@ class HistorySyncEngine(
     private val session: SyncSessionPort,
     private val syncPreferences: SyncPreferencesPort,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val rateLimitDelay: suspend (Long) -> Unit = { delay(it) },
 ) {
     val state: StateFlow<HistorySyncState> = store.historyState.stateIn(
         scope = scope,
@@ -94,6 +97,7 @@ class HistorySyncEngine(
         if (isRunning) return
         stopInterrupted = false
         job = scope.launch {
+            if (!isCloudMethod()) { job = null; return@launch }
             val enabled = syncPreferences.enabledMetrics.first()
             if (enabled.isEmpty()) { job = null; return@launch }
             val now = Clock.System.now().epochSeconds
@@ -127,6 +131,7 @@ class HistorySyncEngine(
         if (isRunning) return
         stopInterrupted = false
         job = scope.launch {
+            if (!isCloudMethod()) { job = null; return@launch }
             val persisted = store.historyState.first()
             if (!persisted.canResume) { job = null; return@launch }
             val active = session.activeUserIdOrNull
@@ -205,7 +210,7 @@ class HistorySyncEngine(
                 ) {
                     probedEmptyStreak = current.emptyStreak
                     entireExhausted = try {
-                        !coordinator.hasHistoryDataBefore(
+                        !probeWithRateLimitRetry(
                             endEpochSeconds = current.cursorEpochSeconds,
                             enabled = current.enabledMetrics,
                         )
@@ -248,9 +253,8 @@ class HistorySyncEngine(
                     currentCoroutineContext().ensureActive()
                     delay(250)
                 }
-                val result = coordinator.runHistoryPeriod(
-                    fromEpochSeconds = period.first,
-                    toEpochSeconds = period.last,
+                val result = runPeriodWithRateLimitRetry(
+                    period = period,
                     enabled = current.enabledMetrics,
                     expectedUserId = current.userId,
                     requestHealthPermissions = firstPeriod,
@@ -366,6 +370,90 @@ class HistorySyncEngine(
         } finally {
             coordinator.setHistoryActive(false)
             if (job === loopJob) job = null
+        }
+    }
+
+    /**
+     * Exactly one source per user: history is a Mi Cloud backfill, so
+     * start/resume are no-ops in direct-Bluetooth mode (persisted
+     * state is kept, so switching back can still resume). The
+     * coordinator preflight is the second layer for periods/probe.
+     */
+    private suspend fun isCloudMethod(): Boolean {
+        val cloud = syncPreferences.syncMethod.first() == SyncMethod.MI_CLOUD
+        if (!cloud) {
+            LocalStoreLog.info(
+                "history-sync skipped: sync method is not MI_CLOUD",
+            )
+        }
+        return cloud
+    }
+
+    /**
+     * One history period, waiting out HTTP 429 in place with bounded
+     * exponential backoff (Retry-After honored). Records already
+     * ingested by the rate-limited attempt stay in the local store
+     * and deduplicate on the retry, and pending Health writes were
+     * already checkpointed per metric, so no progress is lost. After
+     * [RateLimitBackoff.MAX_RETRIES] the outcome returns as-is and
+     * the failed-period retry remains the backstop.
+     */
+    private suspend fun runPeriodWithRateLimitRetry(
+        period: LongRange,
+        enabled: Set<String>,
+        expectedUserId: String?,
+        requestHealthPermissions: Boolean,
+    ): HistoryPeriodResult {
+        var attempt = 0
+        while (true) {
+            val result = coordinator.runHistoryPeriod(
+                fromEpochSeconds = period.first,
+                toEpochSeconds = period.last,
+                enabled = enabled,
+                expectedUserId = expectedUserId,
+                requestHealthPermissions = requestHealthPermissions && attempt == 0,
+            )
+            if (!result.rateLimited || attempt >= RateLimitBackoff.MAX_RETRIES) {
+                return result
+            }
+            val delayMillis = RateLimitBackoff.delayMillis(
+                attempt,
+                result.retryAfterSeconds,
+            )
+            LocalStoreLog.warn(
+                "history-rate-limit period=${period.first} attempt=${attempt + 1} " +
+                    "delayMs=$delayMillis retryAfterSeconds=${result.retryAfterSeconds}",
+            )
+            rateLimitDelay(delayMillis)
+            currentCoroutineContext().ensureActive()
+            attempt++
+        }
+    }
+
+    /** Older-data probe with the same bounded 429 wait-and-retry. */
+    private suspend fun probeWithRateLimitRetry(
+        endEpochSeconds: Long,
+        enabled: Set<String>,
+    ): Boolean {
+        var attempt = 0
+        while (true) {
+            try {
+                return coordinator.hasHistoryDataBefore(endEpochSeconds, enabled)
+            } catch (e: MiApiException.RateLimited) {
+                if (attempt >= RateLimitBackoff.MAX_RETRIES) throw e
+                val delayMillis = RateLimitBackoff.delayMillis(
+                    attempt,
+                    e.retryAfterSeconds,
+                )
+                LocalStoreLog.warn(
+                    "history-rate-limit probe before=$endEpochSeconds " +
+                        "attempt=${attempt + 1} delayMs=$delayMillis " +
+                        "retryAfterSeconds=${e.retryAfterSeconds}",
+                )
+                rateLimitDelay(delayMillis)
+                currentCoroutineContext().ensureActive()
+                attempt++
+            }
         }
     }
 

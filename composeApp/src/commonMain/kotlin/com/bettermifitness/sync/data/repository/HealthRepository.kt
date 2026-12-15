@@ -124,6 +124,8 @@ class HealthRepository(
         get() = boundUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
 
     private var sawAuthFailure = false
+    private var sawRateLimitFailure = false
+    private var rateLimitRetryAfterSeconds: Long? = null
     private var lastRefreshUserMessage: String? = null
     private var lastRefreshRetryable: Boolean = false
     private val retryableFailures = mutableListOf<Boolean>()
@@ -241,6 +243,8 @@ class HealthRepository(
     ): SyncRunResult {
         sharedRefresh.reset()
         sawAuthFailure = false
+        sawRateLimitFailure = false
+        rateLimitRetryAfterSeconds = null
         lastRefreshUserMessage = null
         lastRefreshRetryable = false
         retryableFailures.clear()
@@ -423,6 +427,8 @@ class HealthRepository(
             metricKeys = enabled,
             retryableFlags = retryableFailures.toList(),
             authFailure = sawAuthFailure,
+            rateLimitFailure = sawRateLimitFailure,
+            rateLimitRetryAfterSeconds = rateLimitRetryAfterSeconds,
         )
         if (context != null) {
             try {
@@ -1736,6 +1742,17 @@ class HealthRepository(
                 is MiApiException.AuthExpired -> {
                     sawAuthFailure = true
                     retryableFailures += lastRefreshRetryable
+                }
+                is MiApiException.RateLimited -> {
+                    sawRateLimitFailure = true
+                    val retryAfter = e.retryAfterSeconds
+                    if (retryAfter != null) {
+                        rateLimitRetryAfterSeconds = maxOf(
+                            rateLimitRetryAfterSeconds ?: 0L,
+                            retryAfter,
+                        )
+                    }
+                    retryableFailures += true
                 }
                 is MiApiException -> retryableFailures += e.isRetryable
                 else -> retryableFailures += true

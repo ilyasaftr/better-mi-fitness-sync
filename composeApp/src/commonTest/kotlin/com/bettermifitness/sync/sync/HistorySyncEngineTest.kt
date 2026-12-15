@@ -12,6 +12,7 @@ import com.bettermifitness.sync.data.repository.SyncProgress
 import com.bettermifitness.sync.data.repository.SyncRunResult
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
+import com.mifitness.miclient.api.MiApiException
 import com.mifitness.miclient.auth.MiCredentials
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -231,6 +232,105 @@ class HistorySyncEngineTest {
         assertTrue(engine.shouldSkipForegroundAutoSync())
     }
 
+    @Test
+    fun rateLimitedPeriod_waitsAndRetriesInPlace() = runBlocking {
+        var calls = 0
+        val runner = RecordingRunner { _, _ ->
+            calls++
+            if (calls == 1) {
+                SyncRunResult(
+                    attempted = 1,
+                    succeeded = 0,
+                    failed = 1,
+                    totalRecords = 0,
+                    hadRetryableFailure = true,
+                    hadAuthFailure = false,
+                    errorMessages = listOf("Mi cloud rate limited"),
+                    hadRateLimitFailure = true,
+                    rateLimitRetryAfterSeconds = 2L,
+                )
+            } else {
+                success(records = 5)
+            }
+        }
+        val delays = mutableListOf<Long>()
+        val engine = engine(runner, delays = delays)
+        engine.start(HistoryRangeChoice.DAYS_90)
+        val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertEquals(3, done.periodsDone)
+        // First period ran twice (429 then success), then the rest.
+        assertEquals(4, runner.windows.size)
+        // Retry-After 2s is below the 5s exponential floor.
+        assertEquals(listOf(5_000L), delays)
+    }
+
+    @Test
+    fun rateLimitedPeriod_exhaustsRetriesThenFailedPeriodBackstop() = runBlocking {
+        val runner = RecordingRunner { _, _ ->
+            SyncRunResult(
+                attempted = 1,
+                succeeded = 0,
+                failed = 1,
+                totalRecords = 0,
+                hadRetryableFailure = true,
+                hadAuthFailure = false,
+                errorMessages = listOf("Mi cloud rate limited"),
+                hadRateLimitFailure = true,
+            )
+        }
+        val delays = mutableListOf<Long>()
+        val engine = engine(runner, delays = delays)
+        engine.start(HistoryRangeChoice.DAYS_90)
+        val done = awaitStatus(engine, HistorySyncStatus.FAILED)
+        // 3 periods, each 1 attempt + 4 bounded retries, landing in
+        // the failed-period backstop; the backstop retry of the first
+        // failed period backs off the same way, then halts as FAILED.
+        assertEquals(20, runner.windows.size)
+        assertEquals(16, delays.size)
+        assertEquals(listOf(5_000L, 10_000L, 20_000L, 40_000L), delays.take(4))
+        assertEquals(3, done.failedPeriodStarts.size)
+    }
+
+    @Test
+    fun rateLimitedProbe_waitsAndRetries() = runBlocking {
+        var periodCalls = 0
+        var probeCalls = 0
+        val runner = RecordingRunner(
+            handler = { _, _ ->
+                periodCalls++
+                success(records = if (periodCalls == 1) 10 else 0)
+            },
+            hasOlder = {
+                probeCalls++
+                if (probeCalls == 1) {
+                    throw MiApiException.RateLimited(retryAfterSeconds = 30L)
+                }
+                false
+            },
+        )
+        val delays = mutableListOf<Long>()
+        val engine = engine(runner, delays = delays)
+        engine.start(HistoryRangeChoice.ENTIRE)
+        val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertEquals(2, done.periodsDone)
+        assertEquals(2, probeCalls)
+        // Retry-After 30s honored over the 5s exponential floor.
+        assertEquals(listOf(30_000L), delays)
+    }
+
+    @Test
+    fun directBleMethod_historyDoesNotRun() = runBlocking {
+        val runner = RecordingRunner { _, _ -> success(records = 5) }
+        val engine = engine(runner, method = SyncMethod.DIRECT_BLE)
+        engine.start(HistoryRangeChoice.DAYS_90)
+        delay(300)
+        assertTrue(runner.windows.isEmpty())
+        assertEquals(HistorySyncStatus.IDLE, engine.state.value.status)
+        engine.resume()
+        delay(300)
+        assertTrue(runner.windows.isEmpty())
+    }
+
     private suspend fun awaitStatus(
         engine: HistorySyncEngine,
         status: HistorySyncStatus,
@@ -248,8 +348,12 @@ class HistorySyncEngineTest {
         errorMessages = emptyList(),
     )
 
-    private fun engine(runner: HealthSyncRunner): HistorySyncEngine {
-        val prefs = FakePrefs()
+    private fun engine(
+        runner: HealthSyncRunner,
+        delays: MutableList<Long>? = null,
+        method: SyncMethod = SyncMethod.MI_CLOUD,
+    ): HistorySyncEngine {
+        val prefs = FakePrefs(method)
         val coordinator = SyncCoordinator(
             session = FakeSession(),
             credentials = FakeCredentials(),
@@ -264,6 +368,7 @@ class HistorySyncEngineTest {
             session = FakeSession(),
             syncPreferences = prefs,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            rateLimitDelay = { delays?.add(it) },
         )
     }
 
@@ -313,7 +418,10 @@ class HistorySyncEngineTest {
         override suspend fun saveCredentials(credentials: MiCredentials) = Unit
     }
 
-    private class FakePrefs : SyncPreferencesPort {
+    private class FakePrefs(
+        method: SyncMethod = SyncMethod.MI_CLOUD,
+    ) : SyncPreferencesPort {
+        override val syncMethod = MutableStateFlow(method)
         override val autoSync = MutableStateFlow(false)
         override val enabledMetrics = MutableStateFlow(setOf("steps", "sleep"))
         override val syncRangeDays = MutableStateFlow(30)

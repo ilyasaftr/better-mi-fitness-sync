@@ -1,6 +1,7 @@
 package com.mifitness.miclient.api
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -29,5 +30,11 @@ class MiApiExceptionTest {
         assertTrue(MiApiException.RateLimited().isRetryable)
         assertTrue(MiApiException.Server(503, "down").isRetryable)
         assertFalse(MiApiException.Server(400, "bad").isRetryable)
+    }
+
+    @Test
+    fun rateLimitedCarriesRetryAfter() {
+        assertEquals(45L, MiApiException.RateLimited(retryAfterSeconds = 45L).retryAfterSeconds)
+        assertEquals(null, MiApiException.RateLimited().retryAfterSeconds)
     }
 }
