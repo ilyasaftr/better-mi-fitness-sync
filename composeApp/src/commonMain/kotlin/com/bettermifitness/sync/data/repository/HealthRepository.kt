@@ -1045,15 +1045,15 @@ class HealthRepository(
             }.map { it.toRaw() }
             // Manual spot checks by time in history windows (latest
             // would only return recent rows and miss older ones).
-            val manual = try {
+            val manual: List<RawFitnessEntry> = try {
                 fetchSemaphore.withPermit {
                     if (windowBound) {
-                        fetchAllByTime("single_temperature", from, to)
+                        fetchAllByTime("single_temperature", from, to).map { it.toRaw() }
                     } else {
                         api.getLatest("single_temperature", limit = 30)
-                            .result?.dataList.orEmpty()
+                            .result?.dataList.orEmpty().map { it.toRaw() }
                     }
-                }.map { it.toRaw() }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
