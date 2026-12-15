@@ -223,12 +223,14 @@ class MiDirectApi(private val client: MiDataClient) {
     suspend fun getSportRecordsByTime(
         from: String,
         to: String,
-        maxPages: Int = 40,
     ): List<SportRecordEntry> {
         val all = mutableListOf<SportRecordEntry>()
         var next: String? = null
-        var pages = 0
-        while (pages < maxPages) {
+        // No page cap, same as the official app: limit 50 per page and
+        // follow next_key until the server says there is no more. A
+        // repeated cursor is the only stop besides has_more, so a
+        // misbehaving server cannot loop forever.
+        while (true) {
             val payload = buildMap<String, Any?> {
                 put("start_time", parseToUnix(from))
                 put("end_time", parseToUnix(to))
@@ -251,10 +253,9 @@ class MiDirectApi(private val client: MiDataClient) {
                     sid = obj["sid"].asStringOrNull(),
                 )
             }
-            pages++
             val hasMore = resultObj["has_more"].asBooleanOrFalse()
             val nextKey = resultObj["next_key"].asStringOrNull()
-            if (!hasMore || nextKey.isNullOrEmpty()) break
+            if (!hasMore || nextKey.isNullOrEmpty() || nextKey == next) break
             next = nextKey
         }
         return all
@@ -644,4 +645,51 @@ class MiDirectApi(private val client: MiDataClient) {
     }
 
     fun close() { client.close() }
+    /**
+     * Official full-pull shape (APK CrossYearSyncController): no
+     * start_time bound, end_time set, reverse, first page only. True
+     * when any record exists at or before [endEpochSeconds].
+     */
+    suspend fun hasFitnessDataBefore(key: String, endEpochSeconds: Long): Boolean {
+        val result = client.post(
+            path = "/app/v1/data/get_fitness_data_by_time",
+            payload = mapOf(
+                "key" to key,
+                "end_time" to endEpochSeconds,
+                "reverse" to true,
+            ),
+        )
+        return parseDataListResponse(result).result?.dataList?.isNotEmpty() == true
+    }
+
+    /** Medical-key variant of [hasFitnessDataBefore]. */
+    suspend fun hasMedicalDataBefore(key: String, endEpochSeconds: Long): Boolean {
+        val result = client.post(
+            path = "/app/v1/data/get_medical_data_by_time",
+            payload = mapOf(
+                "key" to key,
+                "end_time" to endEpochSeconds,
+                "reverse" to true,
+            ),
+        )
+        return parseDataListResponse(result).result?.dataList?.isNotEmpty() == true
+    }
+
+    /**
+     * Sport variant: official request omits start_time, sets reverse
+     * and limit 50 (APK GetSportReportByTime secondary constructor).
+     */
+    suspend fun hasSportRecordsBefore(endEpochSeconds: Long): Boolean {
+        val result = client.post(
+            path = "/app/v1/data/get_sport_records_by_time",
+            payload = mapOf(
+                "end_time" to endEpochSeconds,
+                "reverse" to true,
+                "limit" to 50,
+            ),
+        )
+        val list = result.jsonObject["result"]?.jsonObject
+            ?.get("sport_records")?.jsonArray
+        return !list.isNullOrEmpty()
+    }
 }

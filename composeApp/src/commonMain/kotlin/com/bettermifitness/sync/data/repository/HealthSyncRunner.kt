@@ -23,5 +23,16 @@ interface HealthSyncRunner {
         windowBound: Boolean = false,
     ): SyncRunResult
 
+    /**
+     * True when Mi cloud holds any enabled-metric data older than
+     * [endEpochSeconds]. Entire-history backfill uses this as its stop
+     * condition, mirroring the official app's full pull (no start bound,
+     * server cursor decides when history is exhausted).
+     */
+    suspend fun hasHistoryDataBefore(
+        endEpochSeconds: Long,
+        enabled: Set<String>,
+    ): Boolean = true
+
     fun resetProgress()
 }

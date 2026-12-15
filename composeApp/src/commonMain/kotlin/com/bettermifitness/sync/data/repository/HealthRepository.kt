@@ -424,6 +424,21 @@ class HealthRepository(
                 .result?.dataList.orEmpty().map { it.toRaw() }
         }
         val byTime = fetchAllByTime("sleep", from, to).map { it.toRaw() }
+        // Legacy watch keys only came from latest, which history periods
+        // skip; fetch them by time so older watch sleep is not missed.
+        val watchByTime = if (windowBound) {
+            listOf("watch_night_sleep", "watch_daytime_sleep").flatMap { key ->
+                try {
+                    fetchAllByTime(key, from, to).map { it.toRaw() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        } else {
+            emptyList()
+        }
         // Unsupported-key rejections (non-retryable Server errors) stay
         // suppressed, but transient/auth failures must not masquerade as
         // empty data: if nothing usable was retrieved, propagate so the
@@ -456,7 +471,7 @@ class HealthRepository(
         }) + guardedOpen {
             fetchAllByTime(MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
         }
-        val rows = latest + byTime + open
+        val rows = latest + byTime + watchByTime + open
         if (openFailure != null) {
             // Rows alone are not success: a stageless phone session is
             // dropped in normalization, so only suppress the failure when
@@ -1028,18 +1043,21 @@ class HealthRepository(
             val byTime = fetchSemaphore.withPermit {
                 fetchAllByTime("temperature_characteristic", from, to)
             }.map { it.toRaw() }
-            val manual = if (windowBound) {
-                emptyList()
-            } else {
-                try {
-                    fetchSemaphore.withPermit {
+            // Manual spot checks by time in history windows (latest
+            // would only return recent rows and miss older ones).
+            val manual = try {
+                fetchSemaphore.withPermit {
+                    if (windowBound) {
+                        fetchAllByTime("single_temperature", from, to)
+                    } else {
                         api.getLatest("single_temperature", limit = 30)
-                    }.result?.dataList.orEmpty().map { it.toRaw() }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
+                            .result?.dataList.orEmpty()
+                    }
+                }.map { it.toRaw() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
             }
             val samples = MiFitnessParsers.parseTemperatureSamples(byTime + manual)
             if (samples.isNotEmpty()) healthWriter.writeTemperature(samples)
@@ -1079,31 +1097,30 @@ class HealthRepository(
         key: String,
         from: String,
         to: String,
-        maxPages: Int = 60,
     ): List<HeartRateEntry> {
         // Fetch the complete oldest hour before replacing legacy hourly activity records.
         val activity = key == "steps" || key == "calories"
         val queryFrom = if (activity) activityFrom(from) else from
         val all = mutableListOf<HeartRateEntry>()
         var next: String? = null
-        var pages = 0
-        while (pages < maxPages) {
+        // No page cap, same as the official app: follow next_key until
+        // the server says there is no more. A repeated cursor stops the
+        // loop so a misbehaving server cannot spin forever; activity
+        // data treats that as incomplete instead of silently truncating.
+        while (true) {
             val res = api.getDataByTime(key, queryFrom, to, next).result
             if (res == null) {
                 check(!activity) { "Missing $key data page" }
                 return all
             }
             all += res.dataList
-            pages++
             if (!res.hasMore) return all
-            if (res.nextKey.isNullOrEmpty()) {
+            if (res.nextKey.isNullOrEmpty() || res.nextKey == next) {
                 check(!activity) { "Missing $key page cursor" }
                 return all
             }
             next = res.nextKey
         }
-        check(!activity) { "Incomplete $key data after $maxPages pages" }
-        return all
     }
 
     private fun activityFrom(from: String): String {
@@ -1115,19 +1132,89 @@ class HealthRepository(
         key: String,
         from: String,
         to: String,
-        maxPages: Int = 60,
     ): List<HeartRateEntry> {
         val all = mutableListOf<HeartRateEntry>()
         var next: String? = null
-        var pages = 0
-        while (pages < maxPages) {
+        while (true) {
             val res = api.getMedicalDataByTime(key, from, to, next).result ?: break
             all += res.dataList
-            pages++
-            if (!res.hasMore || res.nextKey.isNullOrEmpty()) break
+            if (!res.hasMore || res.nextKey.isNullOrEmpty() || res.nextKey == next) break
             next = res.nextKey
         }
         return all
+    }
+
+    /**
+     * Older-data probe for entire-history backfill. Keys mirror what
+     * each enabled metric fetches by time, so a period only counts as
+     * the end of history when none of them has anything older. Keys an
+     * account does not support (open sleep, medical) are ignored; a
+     * failure on a core key propagates so the run stops as failed
+     * instead of falsely reporting history complete.
+     */
+    override suspend fun hasHistoryDataBefore(
+        endEpochSeconds: Long,
+        enabled: Set<String>,
+    ): Boolean {
+        val fitnessKeys = mutableSetOf<String>()
+        if ("steps" in enabled || "distance" in enabled) fitnessKeys += "steps"
+        if ("active_calories" in enabled) fitnessKeys += "calories"
+        if ("heart_rate" in enabled) fitnessKeys += listOf("heart_rate", "single_heart_rate")
+        if ("resting_heart_rate" in enabled) fitnessKeys += "resting_heart_rate"
+        if ("sleep" in enabled || "hrv" in enabled) {
+            fitnessKeys += listOf("sleep", "watch_night_sleep", "watch_daytime_sleep")
+        }
+        if ("spo2" in enabled) fitnessKeys += listOf("spo2", "single_spo2")
+        if ("weight" in enabled) fitnessKeys += "weight"
+        if ("blood_pressure" in enabled) fitnessKeys += "blood_pressure"
+        if ("temperature" in enabled) {
+            fitnessKeys += listOf("temperature_characteristic", "single_temperature")
+        }
+        if ("vo2_max" in enabled) fitnessKeys += "vo2_max"
+
+        for (key in fitnessKeys) {
+            val found = fetchSemaphore.withPermit {
+                api.hasFitnessDataBefore(key, endEpochSeconds)
+            }
+            if (found) return true
+        }
+        if ("sleep" in enabled || "hrv" in enabled) {
+            val found = try {
+                fetchSemaphore.withPermit {
+                    api.hasFitnessDataBefore(MiFitnessParsers.OPEN_SLEEP_KEY, endEpochSeconds)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: MiApiException) {
+                if (e is MiApiException.AuthExpired || e.isRetryable) throw e
+                false
+            } catch (_: Exception) {
+                false
+            }
+            if (found) return true
+        }
+        if ("blood_pressure" in enabled) {
+            val found = try {
+                fetchSemaphore.withPermit {
+                    api.hasMedicalDataBefore("mc_blood_pressure", endEpochSeconds)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: MiApiException) {
+                if (e is MiApiException.AuthExpired || e.isRetryable) throw e
+                false
+            } catch (_: Exception) {
+                false
+            }
+            if (found) return true
+        }
+        if ("workouts" in enabled) {
+            val found = fetchSemaphore.withPermit {
+                api.hasSportRecordsBefore(endEpochSeconds)
+            }
+            if (found) return true
+        }
+        return false
     }
 
     private suspend fun runMetric(metric: String, block: suspend () -> Int) {

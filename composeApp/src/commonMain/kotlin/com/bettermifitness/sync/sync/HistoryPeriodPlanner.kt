@@ -11,11 +11,10 @@ object HistoryPeriodPlanner {
     const val PERIOD_DAYS: Long = 30L
     const val PERIOD_SECONDS: Long = PERIOD_DAYS * 24L * 60L * 60L
 
-    /** Consecutive empty periods after data was found before entire-history stops. */
-    const val EMPTY_STREAK_LIMIT: Int = 12
-
-    /** Periods searched for entire history when no data has been found yet (about 5 years). */
-    const val NO_DATA_PERIOD_LIMIT: Int = 60
+    // No empty-streak or period cap: entire history ends the way the
+    // official Mi Fitness full pull ends, when the server has no older
+    // data left (see HistorySyncEngine's older-data probe), not after an
+    // arbitrary number of empty periods.
 
     /** Start epoch for a choice, or null for entire history (discovered by empty periods). */
     fun resolveStart(
@@ -57,7 +56,8 @@ object HistoryPeriodPlanner {
     /**
      * Next period ending at [cursorEpochSeconds], or null when the cursor
      * reached [startEpochSeconds]. For entire history ([startEpochSeconds]
-     * null) there is always a next period; [shouldStopEntire] ends the run.
+     * null) there is always a next period; the engine's older-data probe
+     * ends the run when the server has nothing older.
      */
     fun nextPeriod(
         cursorEpochSeconds: Long,
@@ -71,10 +71,4 @@ object HistoryPeriodPlanner {
         return periodStart..cursorEpochSeconds
     }
 
-    fun shouldStopEntire(foundData: Boolean, emptyStreak: Int, periodsDone: Int): Boolean =
-        if (foundData) {
-            emptyStreak >= EMPTY_STREAK_LIMIT
-        } else {
-            periodsDone >= NO_DATA_PERIOD_LIMIT
-        }
 }

@@ -168,6 +168,12 @@ class SyncCoordinator(
         }
     }
 
+    /** Older-data probe for entire-history termination; see HealthSyncRunner. */
+    suspend fun hasHistoryDataBefore(
+        endEpochSeconds: Long,
+        enabled: Set<String>,
+    ): Boolean = repository.hasHistoryDataBefore(endEpochSeconds, enabled)
+
     private suspend fun runInternal(
         rangeDaysOverride: Int,
         requireAutoSync: Boolean,
