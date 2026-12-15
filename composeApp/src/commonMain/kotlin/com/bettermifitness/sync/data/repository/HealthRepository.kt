@@ -10,6 +10,12 @@ import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.data.parse.RawFitnessEntry
+import com.bettermifitness.sync.data.localstore.CloudIngestor
+import com.bettermifitness.sync.data.localstore.CloudRecordMapper
+import com.bettermifitness.sync.data.localstore.LocalHealthRecord
+import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
+import com.bettermifitness.sync.data.localstore.LocalStoreLog
+import com.bettermifitness.sync.data.localstore.SyncRun
 import com.bettermifitness.sync.data.parse.toRaw
 import com.bettermifitness.sync.data.preferences.NoOpSyncedWorkoutStore
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutState
@@ -21,6 +27,7 @@ import com.bettermifitness.sync.health.WeightCompositionSync
 import com.bettermifitness.sync.health.WeightSyncDirection
 import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.sync.SyncMethod
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -78,9 +85,14 @@ private fun SyncProgress.withMetric(metric: String, state: SyncState): SyncProgr
 }
 
 /**
- * Orchestrates Mi fetch → parse → platform health write.
+ * Orchestrates Mi fetch → parse → local-store ingest → platform health write.
  * Each metric fails independently; one bad metric does not abort the rest.
  * On [MiApiException.AuthExpired], attempts a single passToken refresh for the whole run.
+ *
+ * Dual-write (local-store PR B, step 1): parsed records are upserted into
+ * the local store and written to Health as before, with per-metric counts
+ * compared in the debug log. The destination writer cutover follows once
+ * the counts prove out on device.
  *
  * Weight and available body-composition values sync bidirectionally, latest-only
  * (sparse weigh-ins); other metrics remain window-based.
@@ -89,7 +101,9 @@ class HealthRepository(
     private val session: MiSessionManager,
     private val healthWriter: HealthStore,
     private val syncedWorkouts: SyncedWorkoutStore = NoOpSyncedWorkoutStore,
+    private val localStore: LocalHealthRecordStore,
 ) : HealthSyncRunner {
+    private val ingestor = CloudIngestor(localStore)
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
     private var boundApi: MiDirectApi? = null
@@ -115,6 +129,22 @@ class HealthRepository(
     }
     // Bound concurrent Mi requests so parallel metrics cannot trigger rate limits.
     private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCHES)
+
+    /** Ingest counters for the active sync run, for the sync-run log row. */
+    private class RunContext(val id: String, val accountId: String, val startedAtSeconds: Long) {
+        val mutex = Mutex()
+        var inserted = 0
+        var duplicates = 0
+        var corrected = 0
+        var written = 0
+        var failed = 0
+    }
+
+    private var runContext: RunContext? = null
+
+    private fun newRunId(): String =
+        "run-" + HealthTimePolicy.nowEpochSeconds() + "-" +
+            kotlin.random.Random.nextLong().toULong().toString(16)
 
     override suspend fun syncAll(
         from: String,
@@ -161,6 +191,41 @@ class HealthRepository(
         to: String,
         enabled: Set<String>,
         syncedState: Result<BoundSyncedWorkoutState>?,
+    ): SyncRunResult {
+        val accountId = boundUserId ?: session.activeUserIdOrNull
+        val context = accountId?.let {
+            RunContext(newRunId(), it, HealthTimePolicy.nowEpochSeconds())
+        }
+        runContext = context
+        if (context != null) {
+            try {
+                localStore.startSyncRun(
+                    SyncRun(
+                        id = context.id,
+                        accountId = context.accountId,
+                        method = SyncMethod.MI_CLOUD,
+                        startedAtSeconds = context.startedAtSeconds,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LocalStoreLog.warn("sync-run start failed: ${e.message}")
+            }
+        }
+        try {
+            return syncAllBoundInner(from, to, enabled, syncedState, context)
+        } finally {
+            runContext = null
+        }
+    }
+
+    private suspend fun syncAllBoundInner(
+        from: String,
+        to: String,
+        enabled: Set<String>,
+        syncedState: Result<BoundSyncedWorkoutState>?,
+        context: RunContext?,
     ): SyncRunResult {
         sharedRefresh.reset()
         sawAuthFailure = false
@@ -299,13 +364,149 @@ class HealthRepository(
             hrManualLatest?.await()
         }
 
-        return SyncRunResult.from(
+        val result = SyncRunResult.from(
             progress = syncProgress.value,
             metricKeys = enabled,
             retryableFlags = retryableFailures.toList(),
             authFailure = sawAuthFailure,
         )
+        if (context != null) {
+            try {
+                localStore.finishSyncRun(
+                    SyncRun(
+                        id = context.id,
+                        accountId = context.accountId,
+                        method = SyncMethod.MI_CLOUD,
+                        startedAtSeconds = context.startedAtSeconds,
+                        finishedAtSeconds = HealthTimePolicy.nowEpochSeconds(),
+                        insertedCount = context.inserted,
+                        duplicateCount = context.duplicates,
+                        correctedCount = context.corrected,
+                        writtenCount = context.written,
+                        failedCount = context.failed,
+                        error = result.errorMessages.firstOrNull(),
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LocalStoreLog.warn("sync-run finish failed: ${e.message}")
+            }
+            LocalStoreLog.info(
+                "sync-run id=${context.id} inserted=${context.inserted} " +
+                    "duplicate=${context.duplicates} corrected=${context.corrected} " +
+                    "written=${context.written} failed=${context.failed}",
+            )
+        }
+        return result
     }
+
+    /**
+     * Dual-write one metric: upsert the mapped records into the local
+     * store, then write Health exactly as before. Counts are compared in
+     * the debug log; a Health failure after a successful ingest leaves
+     * the records pending in the store for the destination writer.
+     */
+    private suspend fun ingestAndWrite(
+        metricKey: String,
+        fetchedCount: Int,
+        records: List<LocalHealthRecord>,
+        writeHealth: suspend () -> Unit,
+    ) {
+        val accountId = boundUserId ?: session.activeUserIdOrNull
+            ?: throw IllegalStateException("Not logged in — call activate() first")
+        val context = runContext?.takeIf { it.accountId == accountId }
+        val runId = context?.id ?: newRunId()
+        val startedAt = HealthTimePolicy.nowEpochSeconds()
+        if (context == null) {
+            localStore.startSyncRun(
+                SyncRun(runId, accountId, SyncMethod.MI_CLOUD, startedAt),
+            )
+        }
+        var inserted = 0
+        var duplicates = 0
+        var corrected = 0
+        var written = 0
+        var failed = 0
+        var error: String? = null
+        try {
+            val result = ingestor.ingest(
+                accountId = accountId,
+                metricKey = metricKey,
+                fetchedCount = fetchedCount,
+                records = records.map { it.copy(ingestRunId = runId) },
+            )
+            inserted = result.inserted
+            duplicates = result.duplicatesSkipped
+            corrected = result.corrected
+            writeHealth()
+            written = records.size
+            LocalStoreLog.info(
+                "dual-write metric=$metricKey mapped=${records.size} healthWritten=$written",
+            )
+        } catch (e: CancellationException) {
+            error = e.message
+            throw e
+        } catch (e: Exception) {
+            failed = records.size
+            error = e.message
+            LocalStoreLog.warn(
+                "dual-write metric=$metricKey mapped=${records.size} healthWritten=0 " +
+                    "error=${e.message}",
+            )
+            throw e
+        } finally {
+            recordRunCounts(
+                context, runId, accountId, startedAt,
+                inserted, duplicates, corrected, written, failed, error,
+            )
+        }
+    }
+
+    private suspend fun recordRunCounts(
+        context: RunContext?,
+        runId: String,
+        accountId: String,
+        startedAtSeconds: Long,
+        inserted: Int,
+        duplicates: Int,
+        corrected: Int,
+        written: Int,
+        failed: Int,
+        error: String?,
+    ) {
+        if (context != null) {
+            context.mutex.withLock {
+                context.inserted += inserted
+                context.duplicates += duplicates
+                context.corrected += corrected
+                context.written += written
+                context.failed += failed
+            }
+        } else {
+            try {
+                localStore.finishSyncRun(
+                    SyncRun(
+                        id = runId,
+                        accountId = accountId,
+                        method = SyncMethod.MI_CLOUD,
+                        startedAtSeconds = startedAtSeconds,
+                        finishedAtSeconds = HealthTimePolicy.nowEpochSeconds(),
+                        insertedCount = inserted,
+                        duplicateCount = duplicates,
+                        correctedCount = corrected,
+                        writtenCount = written,
+                        failedCount = failed,
+                        error = error,
+                    ),
+                )
+            } catch (_: Exception) {
+                // The metric outcome is authoritative.
+            }
+        }
+    }
+
+    private fun observedAt(): Long = HealthTimePolicy.nowEpochSeconds()
 
     suspend fun syncRestingHeartRate(from: String, to: String) {
         runMetric("restingHeartRate") {
@@ -313,7 +514,13 @@ class HealthRepository(
             val samples = MiFitnessParsers.parseRestingHeartRateSamples(
                 response.result?.dataList.orEmpty().map { it.toRaw() },
             )
-            if (samples.isNotEmpty()) healthWriter.writeRestingHeartRate(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_RESTING_HEART_RATE,
+                samples.size,
+                CloudRecordMapper.restingHeartRate(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeRestingHeartRate(samples)
+            }
             samples.size
         }
     }
@@ -335,7 +542,13 @@ class HealthRepository(
                 emptyList()
             }
             val samples = MiFitnessParsers.parseHeartRateSamples(byTime + manualByTime + manualLatest)
-            if (samples.isNotEmpty()) healthWriter.writeHeartRate(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_HEART_RATE,
+                samples.size,
+                CloudRecordMapper.heartRate(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeHeartRate(samples)
+            }
             samples.size
         }
     }
@@ -351,7 +564,13 @@ class HealthRepository(
                     hrManualRows.await().map { it.toRaw() } +
                     hrManualLatest.await().map { it.toRaw() },
             )
-            if (samples.isNotEmpty()) healthWriter.writeHeartRate(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_HEART_RATE,
+                samples.size,
+                CloudRecordMapper.heartRate(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeHeartRate(samples)
+            }
             samples.size
         }
     }
@@ -359,7 +578,13 @@ class HealthRepository(
     suspend fun syncSleep(from: String, to: String) {
         runMetric("sleep") {
             val sessions = MiFitnessParsers.parseSleepSessions(fetchSleepRows(from, to))
-            if (sessions.isNotEmpty()) healthWriter.writeSleep(sessions)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_SLEEP,
+                sessions.size,
+                CloudRecordMapper.sleep(sessions, observedAt(), null),
+            ) {
+                if (sessions.isNotEmpty()) healthWriter.writeSleep(sessions)
+            }
             sessions.size
         }
     }
@@ -369,7 +594,13 @@ class HealthRepository(
     ) {
         runMetric("sleep") {
             val sessions = MiFitnessParsers.parseSleepSessions(sleepRows.get())
-            if (sessions.isNotEmpty()) healthWriter.writeSleep(sessions)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_SLEEP,
+                sessions.size,
+                CloudRecordMapper.sleep(sessions, observedAt(), null),
+            ) {
+                if (sessions.isNotEmpty()) healthWriter.writeSleep(sessions)
+            }
             sessions.size
         }
     }
@@ -442,7 +673,13 @@ class HealthRepository(
     suspend fun syncHrv(from: String, to: String) {
         runMetric("hrv") {
             val samples = MiFitnessParsers.parseHrvSamples(fetchSleepRows(from, to))
-            if (samples.isNotEmpty()) healthWriter.writeHrv(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_HRV,
+                samples.size,
+                CloudRecordMapper.hrv(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeHrv(samples)
+            }
             samples.size
         }
     }
@@ -452,7 +689,13 @@ class HealthRepository(
     ) {
         runMetric("hrv") {
             val samples = MiFitnessParsers.parseHrvSamples(sleepRows.get())
-            if (samples.isNotEmpty()) healthWriter.writeHrv(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_HRV,
+                samples.size,
+                CloudRecordMapper.hrv(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeHrv(samples)
+            }
             samples.size
         }
     }
@@ -462,7 +705,13 @@ class HealthRepository(
             val records = MiFitnessParsers.parseHourlySteps(
                 fetchAllByTime("steps", from, to).map { it.toRaw() },
             )
-            if (records.isNotEmpty()) healthWriter.writeSteps(records)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_STEPS,
+                records.size,
+                CloudRecordMapper.steps(records, observedAt(), null),
+            ) {
+                if (records.isNotEmpty()) healthWriter.writeSteps(records)
+            }
             records.size
         }
     }
@@ -481,7 +730,13 @@ class HealthRepository(
                 records,
                 overlapWorkouts?.await().orEmpty(),
             )
-            if (adjusted.isNotEmpty()) healthWriter.writeSteps(adjusted)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_STEPS,
+                adjusted.size,
+                CloudRecordMapper.steps(adjusted, observedAt(), null),
+            ) {
+                if (adjusted.isNotEmpty()) healthWriter.writeSteps(adjusted)
+            }
             adjusted.size
         }
     }
@@ -492,7 +747,13 @@ class HealthRepository(
             val samples = MiFitnessParsers.parseHourlyDistanceFromSteps(
                 fetchAllByTime("steps", from, to).map { it.toRaw() },
             )
-            if (samples.isNotEmpty()) healthWriter.writeDistance(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_DISTANCE,
+                samples.size,
+                CloudRecordMapper.distance(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeDistance(samples)
+            }
             samples.size
         }
     }
@@ -510,7 +771,13 @@ class HealthRepository(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
-            if (adjusted.isNotEmpty()) healthWriter.writeDistance(adjusted)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_DISTANCE,
+                adjusted.size,
+                CloudRecordMapper.distance(adjusted, observedAt(), null),
+            ) {
+                if (adjusted.isNotEmpty()) healthWriter.writeDistance(adjusted)
+            }
             adjusted.size
         }
     }
@@ -529,7 +796,13 @@ class HealthRepository(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
-            if (adjusted.isNotEmpty()) healthWriter.writeActiveCalories(adjusted)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_ACTIVE_CALORIES,
+                adjusted.size,
+                CloudRecordMapper.activeCalories(adjusted, observedAt(), null),
+            ) {
+                if (adjusted.isNotEmpty()) healthWriter.writeActiveCalories(adjusted)
+            }
             adjusted.size
         }
     }
@@ -552,7 +825,13 @@ class HealthRepository(
                 emptyList()
             }
             val samples = MiFitnessParsers.parseSpO2Samples(byTime + manualByTime + manualLatest)
-            if (samples.isNotEmpty()) healthWriter.writeSpO2(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_SPO2,
+                samples.size,
+                CloudRecordMapper.spo2(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeSpO2(samples)
+            }
             samples.size
         }
     }
@@ -576,7 +855,20 @@ class HealthRepository(
             ) {
                 WeightSyncDirection.NONE -> 0
                 WeightSyncDirection.MI_TO_HEALTH -> {
-                    healthWriter.writeWeight(listOfNotNull(miLatest))
+                    // Only the Mi-to-Health direction ingests: a
+                    // Health-originated measurement uploaded to Mi is
+                    // already in Health and is not cloud data.
+                    ingestAndWrite(
+                        CloudRecordMapper.METRIC_WEIGHT,
+                        fetchedCount = 1,
+                        records = CloudRecordMapper.weight(
+                            listOfNotNull(miLatest),
+                            observedAt(),
+                            null,
+                        ),
+                    ) {
+                        healthWriter.writeWeight(listOfNotNull(miLatest))
+                    }
                     1
                 }
                 WeightSyncDirection.HEALTH_TO_MI -> {
@@ -772,6 +1064,15 @@ class HealthRepository(
         val pending = withCloud.filterNot {
             WorkoutWritePlanner.isUnchanged(it, stored)
         }
+        // Unchanged workouts are not ingested: their enriched detail is
+        // already in Health, and re-downloading it to fill the store is
+        // the cost the synced marks exist to avoid. They enter the store
+        // when they next change (or after erasing local data, which also
+        // clears the marks).
+        LocalStoreLog.info(
+            "ingest metric=workouts fetched=${parsed.size} deduped=${withCloud.size} " +
+                "skippedUnchanged=${withCloud.size - pending.size} pending=${pending.size}",
+        )
         if (pending.isEmpty()) return parsed.size
 
         // Invalidate existing marks for pending workouts before the
@@ -786,7 +1087,43 @@ class HealthRepository(
         }
 
         val enriched = enrichWorkouts(pending, hrSamples)
+        val accountId = boundUserId ?: session.activeUserIdOrNull
+            ?: throw IllegalStateException("Not logged in — call activate() first")
+        val context = runContext?.takeIf { it.accountId == accountId }
+        val runId = context?.id ?: newRunId()
+        val runStartedAt = HealthTimePolicy.nowEpochSeconds()
+        if (context == null) {
+            localStore.startSyncRun(SyncRun(runId, accountId, SyncMethod.MI_CLOUD, runStartedAt))
+        }
+        val ingestNow = observedAt()
+        val workoutRecords = enriched.mapIndexedNotNull { index, enrichment ->
+            CloudRecordMapper.workout(
+                session = enrichment.session,
+                summaryFingerprint = WorkoutWritePlanner.summaryFingerprint(pending[index]),
+                complete = enrichment.complete &&
+                    !WorkoutWritePlanner.isTimeClamped(enrichment.session, ingestNow),
+                observedAtSeconds = ingestNow,
+                ingestRunId = runId,
+            )
+        }
+        val ingestResult = try {
+            ingestor.ingest(
+                accountId = accountId,
+                metricKey = CloudRecordMapper.METRIC_WORKOUTS,
+                fetchedCount = pending.size,
+                records = workoutRecords,
+            )
+        } catch (e: Exception) {
+            recordRunCounts(
+                context, runId, accountId, runStartedAt,
+                0, 0, 0, 0, workoutRecords.size, e.message,
+            )
+            throw e
+        }
+        var writtenWorkouts = 0
+        var workoutError: String? = null
         val failures = mutableListOf<Exception>()
+        try {
         enriched.forEachIndexed { index, enrichment ->
             val session = enrichment.session
             setState("workouts", SyncState.Progress(index, enriched.size))
@@ -799,6 +1136,7 @@ class HealthRepository(
                 val writeComplete = withTimeout(WORKOUT_WRITE_TIMEOUT_MS) {
                     healthWriter.writeWorkouts(listOf(session))
                 }
+                if (writeComplete) writtenWorkouts++
                 // Only mark after a complete write, only when
                 // enrichment got the detail a later sync could still
                 // add, and only when normalization did not clamp the
@@ -855,6 +1193,24 @@ class HealthRepository(
             throw IllegalStateException(
                 "${failures.size} of ${enriched.size} workout writes failed: " +
                     (failures.first().message ?: "unknown error"),
+            )
+        }
+        } catch (e: Exception) {
+            workoutError = e.message
+            throw e
+        } finally {
+            LocalStoreLog.info(
+                "dual-write metric=workouts mapped=${workoutRecords.size} " +
+                    "healthWritten=$writtenWorkouts",
+            )
+            recordRunCounts(
+                context, runId, accountId, runStartedAt,
+                ingestResult.inserted,
+                ingestResult.duplicatesSkipped,
+                ingestResult.corrected,
+                writtenWorkouts,
+                enriched.size - writtenWorkouts,
+                workoutError,
             )
         }
         return parsed.size
@@ -952,7 +1308,13 @@ class HealthRepository(
                 emptyList()
             }
             val samples = MiFitnessParsers.parseBloodPressureSamples(fitness + medicalByTime + medicalLatest)
-            if (samples.isNotEmpty()) healthWriter.writeBloodPressure(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_BLOOD_PRESSURE,
+                samples.size,
+                CloudRecordMapper.bloodPressure(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeBloodPressure(samples)
+            }
             samples.size
         }
     }
@@ -971,7 +1333,13 @@ class HealthRepository(
                 emptyList()
             }
             val samples = MiFitnessParsers.parseTemperatureSamples(byTime + manual)
-            if (samples.isNotEmpty()) healthWriter.writeTemperature(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_TEMPERATURE,
+                samples.size,
+                CloudRecordMapper.temperature(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeTemperature(samples)
+            }
             samples.size
         }
     }
@@ -989,7 +1357,13 @@ class HealthRepository(
                 emptyList()
             }
             val samples = MiFitnessParsers.parseVo2MaxSamples(byTime + latest)
-            if (samples.isNotEmpty()) healthWriter.writeVo2Max(samples)
+            ingestAndWrite(
+                CloudRecordMapper.METRIC_VO2_MAX,
+                samples.size,
+                CloudRecordMapper.vo2Max(samples, observedAt(), null),
+            ) {
+                if (samples.isNotEmpty()) healthWriter.writeVo2Max(samples)
+            }
             samples.size
         }
     }

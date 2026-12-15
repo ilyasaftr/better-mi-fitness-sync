@@ -26,6 +26,8 @@ data class LocalHealthRecord(
     val deviceId: String? = null,
     val fileId: String? = null,
     val ingestRunId: String? = null,
+    /** Ingest flags (see CloudRecordMapper.FLAG_*); part of record content. */
+    val flags: Long = 0L,
     /** Filled by the store on read; recomputed on upsert, input ignored. */
     val identityHash: String? = null,
 ) {
@@ -36,7 +38,8 @@ data class LocalHealthRecord(
             endTimestampSeconds == other.endTimestampSeconds &&
             timezoneQuarterHours == other.timezoneQuarterHours &&
             value == other.value &&
-            payloadJson == other.payloadJson
+            payloadJson == other.payloadJson &&
+            flags == other.flags
 }
 
 /** Where a stored record still has to go. Health today; export later. */
@@ -118,8 +121,27 @@ object RecordIdentity {
         "spo2",
         "weight",
         "blood_pressure",
+        "blood_pressure_systolic",
+        "blood_pressure_diastolic",
+        "blood_pressure_pulse",
         "temperature",
+        "body_temperature",
+        "skin_temperature",
         "vo2_max",
+        // Weight-composition companions, split one typed record per value.
+        "body_fat_percent",
+        "bmi",
+        "lean_body_mass",
+        "body_water_mass",
+        "body_water_percent",
+        "muscle_mass",
+        "muscle_percent",
+        "bone_mass",
+        "basal_metabolism",
+        "visceral_fat",
+        "protein_percent",
+        "protein_mass",
+        "fat_mass",
     )
 
     fun isPointMetric(metric: String): Boolean = metric in POINT_METRICS

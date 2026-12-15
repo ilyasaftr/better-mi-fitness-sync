@@ -76,13 +76,13 @@ fun commonAppModule(): Module = module {
     single<HealthAvailability> { get<HealthWriter>() }
     single<HealthPermissionRequester> { get<HealthWriter>() }
 
-    // Local-first record store foundation. Koin singles are lazy and
-    // nothing requests these yet, so no database file is created and
-    // cloud sync behavior is unchanged until ingest is wired (PR B).
+    // Local-first record store. Cloud sync dual-writes into it (PR B
+    // step 1); Health writes still go direct until the destination
+    // writer cutover.
     single { HealthRecordDatabase(get()) }
     single { LocalHealthRecordStore(get()) }
 
-    single { HealthRepository(get(), get<HealthStore>(), get<SyncPreferences>()) }
+    single { HealthRepository(get(), get<HealthStore>(), get<SyncPreferences>(), get()) }
     single<HealthSyncRunner> { get<HealthRepository>() }
     single {
         SyncCoordinator(

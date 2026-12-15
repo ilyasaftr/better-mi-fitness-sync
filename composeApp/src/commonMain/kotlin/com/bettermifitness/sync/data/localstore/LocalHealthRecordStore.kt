@@ -80,6 +80,7 @@ class LocalHealthRecordStore(
                 metricValue = record.value,
                 source = record.source.name,
                 payloadJson = record.payloadJson,
+                flags = record.flags,
                 observedAtSeconds = record.observedAtSeconds,
             )
             queries.insertDestinationPending(accountId, record.fingerprint, destination.name)
@@ -109,6 +110,7 @@ class LocalHealthRecordStore(
             metricValue = record.value,
             source = record.source.name,
             payloadJson = record.payloadJson,
+            flags = record.flags,
             observedAtSeconds = record.observedAtSeconds,
             accountId = accountId,
             fingerprint = existing.fingerprint,
@@ -122,10 +124,43 @@ class LocalHealthRecordStore(
         accountId: String,
         destination: RecordDestination = RecordDestination.HEALTH,
         limit: Int = DEFAULT_PENDING_LIMIT,
+        metrics: Set<String>? = null,
     ): List<PendingDestinationRecord> = mutex.withLock {
-        queries.getPendingForDestination(accountId, destination.name, limit.toLong())
-            .executeAsList()
-            .map { row ->
+        val rows = if (metrics == null) {
+            queries.getPendingForDestination(accountId, destination.name, limit.toLong())
+                .executeAsList()
+                .map { row ->
+                    PendingDestinationRecord(
+                        record = LocalHealthRecord(
+                            fingerprint = row.fingerprint,
+                            metric = row.metric,
+                            timestampSeconds = row.timestampSeconds,
+                            endTimestampSeconds = row.endTimestampSeconds,
+                            timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
+                            value = row.metricValue,
+                            source = SyncMethod.fromStorage(row.source),
+                            payloadJson = row.payloadJson,
+                            observedAtSeconds = row.observedAtSeconds,
+                            deviceId = row.deviceId,
+                            fileId = row.fileId,
+                            ingestRunId = row.ingestRunId,
+                            flags = row.flags,
+                            identityHash = row.identityHash,
+                        ),
+                        destination = destination,
+                        state = DestinationState.fromStorage(row.destinationState),
+                        needsRewrite = row.destinationNeedsRewrite != 0L,
+                        externalId = row.destinationExternalId,
+                        lastError = row.destinationLastError,
+                    )
+                }
+        } else {
+            queries.getPendingForDestinationMetrics(
+                accountId = accountId,
+                destination = destination.name,
+                metrics = metrics,
+                limit = limit.toLong(),
+            ).executeAsList().map { row ->
                 PendingDestinationRecord(
                     record = LocalHealthRecord(
                         fingerprint = row.fingerprint,
@@ -140,6 +175,7 @@ class LocalHealthRecordStore(
                         deviceId = row.deviceId,
                         fileId = row.fileId,
                         ingestRunId = row.ingestRunId,
+                        flags = row.flags,
                         identityHash = row.identityHash,
                     ),
                     destination = destination,
@@ -149,6 +185,77 @@ class LocalHealthRecordStore(
                     lastError = row.destinationLastError,
                 )
             }
+        }
+        rows
+    }
+
+    /** One record with its destination state, whatever that state is. */
+    suspend fun recordWithDestination(
+        accountId: String,
+        fingerprint: String,
+        destination: RecordDestination = RecordDestination.HEALTH,
+    ): PendingDestinationRecord? = mutex.withLock {
+        queries.getRecordWithDestination(
+            accountId = accountId,
+            fingerprint = fingerprint,
+            destination = destination.name,
+        ).executeAsOneOrNull()?.let { row ->
+            PendingDestinationRecord(
+                record = LocalHealthRecord(
+                    fingerprint = row.fingerprint,
+                    metric = row.metric,
+                    timestampSeconds = row.timestampSeconds,
+                    endTimestampSeconds = row.endTimestampSeconds,
+                    timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
+                    value = row.metricValue,
+                    source = SyncMethod.fromStorage(row.source),
+                    payloadJson = row.payloadJson,
+                    observedAtSeconds = row.observedAtSeconds,
+                    deviceId = row.deviceId,
+                    fileId = row.fileId,
+                    ingestRunId = row.ingestRunId,
+                    flags = row.flags,
+                    identityHash = row.identityHash,
+                ),
+                destination = destination,
+                state = DestinationState.fromStorage(row.destinationState),
+                needsRewrite = row.destinationNeedsRewrite != 0L,
+                externalId = row.destinationExternalId,
+                lastError = row.destinationLastError,
+            )
+        }
+    }
+
+    /** Sibling records of a metric family at [timestamps] (any state). */
+    suspend fun recordsAtTimestamps(
+        accountId: String,
+        metrics: Set<String>,
+        timestamps: Collection<Long>,
+    ): List<LocalHealthRecord> = mutex.withLock {
+        if (timestamps.isEmpty()) {
+            emptyList()
+        } else {
+            queries.getRecordsByMetricsAtTimestamps(
+                accountId = accountId,
+                metrics = metrics,
+                timestamps = timestamps,
+            ).executeAsList().map { it.toLocalHealthRecord() }
+        }
+    }
+
+    /** Records of one metric in a time range (any destination state). */
+    suspend fun recordsInRange(
+        accountId: String,
+        metric: String,
+        fromSeconds: Long,
+        toSeconds: Long,
+    ): List<LocalHealthRecord> = mutex.withLock {
+        queries.getRecordsByMetricRange(
+            accountId = accountId,
+            metric = metric,
+            fromSeconds = fromSeconds,
+            toSeconds = toSeconds,
+        ).executeAsList().map { it.toLocalHealthRecord() }
     }
 
     suspend fun markWritten(
@@ -179,6 +286,44 @@ class LocalHealthRecordStore(
             recordFingerprint = fingerprint,
             destination = destination.name,
         )
+    }
+
+    /** Checkpoint a whole written batch in one transaction. */
+    suspend fun markWrittenBatch(
+        accountId: String,
+        externalIdsByFingerprint: Map<String, String?>,
+        destination: RecordDestination = RecordDestination.HEALTH,
+        writtenAtSeconds: Long,
+    ) = mutex.withLock {
+        queries.transaction {
+            for ((fingerprint, externalId) in externalIdsByFingerprint) {
+                queries.markDestinationWritten(
+                    externalId = externalId,
+                    writtenAtSeconds = writtenAtSeconds,
+                    accountId = accountId,
+                    recordFingerprint = fingerprint,
+                    destination = destination.name,
+                )
+            }
+        }
+    }
+
+    suspend fun markFailedBatch(
+        accountId: String,
+        fingerprints: Collection<String>,
+        destination: RecordDestination = RecordDestination.HEALTH,
+        error: String?,
+    ) = mutex.withLock {
+        queries.transaction {
+            for (fingerprint in fingerprints) {
+                queries.markDestinationFailed(
+                    lastError = error,
+                    accountId = accountId,
+                    recordFingerprint = fingerprint,
+                    destination = destination.name,
+                )
+            }
+        }
     }
 
     suspend fun recordCount(accountId: String): Long = mutex.withLock {
@@ -267,5 +412,6 @@ private fun Health_record.toLocalHealthRecord(): LocalHealthRecord = LocalHealth
     deviceId = deviceId,
     fileId = fileId,
     ingestRunId = ingestRunId,
+    flags = flags,
     identityHash = identityHash,
 )
