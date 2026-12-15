@@ -533,8 +533,8 @@ actual class HealthWriter : HealthStore {
                 byType.getOrPut(type) { mutableSetOf() } += ids
             }
         }
-        fun quantity(identifier: String): HKSampleType? =
-            HKQuantityType.quantityTypeForIdentifier(identifier)
+        fun quantity(identifier: String?): HKSampleType? =
+            identifier?.let { HKQuantityType.quantityTypeForIdentifier(it) }
         for (ref in refs) {
             when (ref.metric) {
                 // iOS heart rate is per-sample; the window ID is Android-only.
