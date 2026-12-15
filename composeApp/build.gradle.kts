@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinxSerialization)
+    alias(libs.plugins.sqldelight)
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.mokoResources)
 }
@@ -44,6 +45,8 @@ kotlin {
             binaryOption("bundleId", "com.bettermifitness.sync.ComposeApp")
             // Export moko APIs (StringDesc.localized(), etc.) to SwiftUI.
             export(libs.moko.resources)
+            // SQLDelight native driver links the system SQLite.
+            linkerOpts("-lsqlite3")
         }
     }
 
@@ -89,6 +92,7 @@ kotlin {
             implementation(libs.koin.compose.viewmodel.navigation)
 
             implementation(libs.datastore.preferences.core)
+            implementation(libs.sqldelight.runtime)
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
 
@@ -102,15 +106,32 @@ kotlin {
             implementation(libs.health.connect)
             implementation(libs.androidx.work.runtime)
             implementation(libs.androidx.lifecycle.process)
+            implementation(libs.sqldelight.android.driver)
         }
 
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
+            implementation(libs.sqldelight.native.driver)
         }
 
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+        }
+
+        getByName("androidHostTest").dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.sqldelight.sqlite.driver)
+        }
+    }
+}
+
+// Local-first record store schema (health_record + destinations + sync runs).
+sqldelight {
+    databases {
+        register("HealthRecordDatabase") {
+            packageName.set("com.bettermifitness.sync.data.localstore.db")
+            dialect("app.cash.sqldelight:sqlite-3-38-dialect:${libs.versions.sqldelight.get()}")
         }
     }
 }

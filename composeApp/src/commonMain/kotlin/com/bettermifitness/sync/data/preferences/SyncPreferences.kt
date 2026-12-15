@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.bettermifitness.sync.health.WorkoutWritePlanner
+import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,6 +51,16 @@ class SyncPreferences(
 
     val lastBackgroundSyncMessage: Flow<String?> =
         dataStore.data.map { it[LAST_BACKGROUND_SYNC_MESSAGE_KEY] }
+
+    /**
+     * The one configured sync method (exactly one source per user).
+     * Not exposed in UI yet; defaults to Mi Cloud so current behavior is
+     * unchanged. Linked to the phone like other user settings, so it
+     * survives logout.
+     */
+    override val syncMethod: Flow<SyncMethod> = dataStore.data.map {
+        SyncMethod.fromStorage(it[SYNC_METHOD_KEY])
+    }
 
     override val autoSync: Flow<Boolean> = dataStore.data.map {
         it[AUTO_SYNC_KEY]?.toBooleanStrictOrNull() ?: false
@@ -126,6 +137,10 @@ class SyncPreferences(
                 prefs[LAST_BACKGROUND_SYNC_MESSAGE_KEY] = message.take(400)
             }
         }
+    }
+
+    suspend fun setSyncMethod(method: SyncMethod) {
+        dataStore.edit { it[SYNC_METHOD_KEY] = method.name }
     }
 
     suspend fun setAutoSync(enabled: Boolean) {
@@ -281,6 +296,7 @@ class SyncPreferences(
         private val LAST_BACKGROUND_SYNC_MESSAGE_KEY =
             stringPreferencesKey("last_background_sync_message")
         private val AUTO_SYNC_KEY = stringPreferencesKey("auto_sync")
+        private val SYNC_METHOD_KEY = stringPreferencesKey("sync_method")
         private val ENABLED_METRICS_KEY = stringSetPreferencesKey("enabled_metrics")
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
         private val DYNAMIC_COLOR_KEY = stringPreferencesKey("dynamic_color")

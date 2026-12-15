@@ -243,6 +243,35 @@ class SyncCoordinatorTest {
         assertEquals(0, session.staleRefreshes)
     }
 
+    @Test
+    fun directBleMethod_blocksCloudSyncBeforeAnyCloudWork() = runBlocking {
+        val prefs = FakePrefs(method = SyncMethod.DIRECT_BLE)
+        val session = FakeSession(true)
+        val runner = FakeSyncRunner()
+        val outcome = coordinator(prefs = prefs, token = "t", session = session, runner = runner).run(
+            requestHealthPermissions = false,
+            userInitiated = true,
+        )
+        // Exactly one source: Bluetooth mode never falls back to cloud,
+        // not even a session refresh.
+        assertEquals(SyncOutcome.Skipped, outcome)
+        assertEquals(0, runner.syncCalls)
+        assertEquals(0, session.ensureActiveCalls)
+        assertEquals(0, session.staleRefreshes)
+        assertEquals(null, prefs.lastStatus)
+    }
+
+    @Test
+    fun miCloudMethod_allowsCloudSync() = runBlocking {
+        val prefs = FakePrefs(method = SyncMethod.MI_CLOUD)
+        val runner = FakeSyncRunner()
+        coordinator(prefs = prefs, token = "t", runner = runner).run(
+            requestHealthPermissions = false,
+            userInitiated = true,
+        )
+        assertEquals(1, runner.syncCalls)
+    }
+
     private fun coordinator(
         prefs: FakePrefs,
         token: String?,
@@ -261,7 +290,11 @@ class SyncCoordinatorTest {
 
     private class FakeSession(private val ok: Boolean) : SyncSessionPort {
         var staleRefreshes = 0
-        override suspend fun ensureActive(): Boolean = ok
+        var ensureActiveCalls = 0
+        override suspend fun ensureActive(): Boolean {
+            ensureActiveCalls++
+            return ok
+        }
         override suspend fun refreshSessionIfStale() {
             staleRefreshes++
         }
@@ -277,7 +310,9 @@ class SyncCoordinatorTest {
         autoSync: Boolean = true,
         enabled: Set<String> = SyncPreferences.ALL_METRIC_KEYS,
         rangeDays: Int = 7,
+        method: SyncMethod = SyncMethod.MI_CLOUD,
     ) : SyncPreferencesPort {
+        override val syncMethod = MutableStateFlow(method)
         override val autoSync = MutableStateFlow(autoSync)
         override val enabledMetrics = MutableStateFlow(enabled)
         override val syncRangeDays = MutableStateFlow(rangeDays)
@@ -325,10 +360,13 @@ class SyncCoordinatorTest {
         ),
     ) : HealthSyncRunner {
         var resetCalled = false
+        var syncCalls = 0
         private val progress = MutableStateFlow(SyncProgress())
         override val syncProgress: StateFlow<SyncProgress> = progress.asStateFlow()
-        override suspend fun syncAll(from: String, to: String, enabled: Set<String>, expectedUserId: String?): SyncRunResult =
-            result
+        override suspend fun syncAll(from: String, to: String, enabled: Set<String>, expectedUserId: String?): SyncRunResult {
+            syncCalls++
+            return result
+        }
         override fun resetProgress() {
             resetCalled = true
         }

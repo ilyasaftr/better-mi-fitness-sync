@@ -10,6 +10,8 @@ import com.bettermifitness.sync.data.preferences.ReloginStateStore
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
+import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
+import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.data.preferences.AvatarStore
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.repository.HealthRepository
@@ -73,6 +75,12 @@ fun commonAppModule(): Module = module {
     single<com.bettermifitness.sync.health.HealthWeightReader> { get<HealthWriter>() }
     single<HealthAvailability> { get<HealthWriter>() }
     single<HealthPermissionRequester> { get<HealthWriter>() }
+
+    // Local-first record store foundation. Koin singles are lazy and
+    // nothing requests these yet, so no database file is created and
+    // cloud sync behavior is unchanged until ingest is wired (PR B).
+    single { HealthRecordDatabase(get()) }
+    single { LocalHealthRecordStore(get()) }
 
     single { HealthRepository(get(), get<HealthStore>(), get<SyncPreferences>()) }
     single<HealthSyncRunner> { get<HealthRepository>() }

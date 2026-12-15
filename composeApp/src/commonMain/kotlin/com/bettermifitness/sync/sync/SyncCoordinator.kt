@@ -126,14 +126,7 @@ class SyncCoordinator(
         userInitiated: Boolean,
         expectedUserId: String?,
     ): SyncOutcome {
-        val token = credentials.token.first()
-        if (token.isNullOrEmpty()) {
-            return notLoggedInOrSkipped(userInitiated, requireAutoSync)
-        }
-
-        if (!session.ensureActive()) {
-            return notLoggedInOrSkipped(userInitiated, requireAutoSync)
-        }
+        preflightOutcome(userInitiated, requireAutoSync)?.let { return it }
         if (expectedUserId != null && session.activeUserIdOrNull != expectedUserId) {
             return SyncOutcome.Skipped
         }
@@ -191,6 +184,29 @@ class SyncCoordinator(
                 retryable = true,
             )
         }
+    }
+
+    /**
+     * Method, login, and session gates that must pass before any cloud
+     * work. Returns the outcome to stop with, or null to proceed.
+     */
+    private suspend fun preflightOutcome(
+        userInitiated: Boolean,
+        requireAutoSync: Boolean,
+    ): SyncOutcome? {
+        // Exactly one source per user: this coordinator is the Mi Cloud
+        // ingest, so it must not run at all when direct Bluetooth is the
+        // configured method. Checked before any token read or session
+        // refresh so Bluetooth mode makes zero cloud requests. No silent
+        // fallback in either direction.
+        if (syncPreferences.syncMethod.first() != SyncMethod.MI_CLOUD) {
+            return SyncOutcome.Skipped
+        }
+        val token = credentials.token.first()
+        if (token.isNullOrEmpty() || !session.ensureActive()) {
+            return notLoggedInOrSkipped(userInitiated, requireAutoSync)
+        }
+        return null
     }
 
     private suspend fun recordOutcome(outcome: SyncOutcome, recordAsBackground: Boolean) {

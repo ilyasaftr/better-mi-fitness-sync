@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.data.preferences.AndroidPlatformDeviceIdStore
 import com.bettermifitness.sync.data.preferences.PlatformDeviceIdStore
 import com.bettermifitness.sync.data.secrets.AndroidSecretStore
@@ -33,6 +36,10 @@ actual fun platformModule(): Module = module {
                     .toPath()
             },
         )
+    }
+    single<SqlDriver> {
+        // App-private storage; OS sandbox + device encryption for v1.
+        AndroidSqliteDriver(HealthRecordDatabase.Schema, appContext, "health_records.db")
     }
     single { HealthWriter(appContext) }
     single<SecretStore> { AndroidSecretStore(get()) }

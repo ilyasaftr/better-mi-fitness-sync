@@ -1,0 +1,271 @@
+package com.bettermifitness.sync.data.localstore
+
+import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
+import com.bettermifitness.sync.data.localstore.db.Health_record
+import com.bettermifitness.sync.sync.SyncMethod
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Local-first record store: the single source of truth fed by the one
+ * configured sync method (Mi Cloud or direct Bluetooth, never both).
+ *
+ * Ingest only upserts here, in one transaction per batch; destination
+ * writers read pending records and record outcomes, so a failed Health
+ * write retries from the store without refetching. Dedupe key is the
+ * linked identity hash (see [RecordIdentity]): same identity with
+ * changed content is a correction and returns the destination row to
+ * pending, whatever source delivered it.
+ *
+ * Records stay bound to [accountId] and logout keeps local data
+ * (credentials only are cleared); [clearAccount] is only for the
+ * explicit erase action in Settings.
+ */
+class LocalHealthRecordStore(
+    private val database: HealthRecordDatabase,
+) {
+    private val queries = database.healthRecordQueries
+    private val mutex = Mutex()
+
+    suspend fun upsert(
+        accountId: String,
+        records: List<LocalHealthRecord>,
+        destination: RecordDestination = RecordDestination.HEALTH,
+    ): UpsertResult = mutex.withLock {
+        var inserted = 0
+        var duplicates = 0
+        var corrected = 0
+        queries.transaction {
+            for (record in records) {
+                when (upsertOne(accountId, record, destination)) {
+                    UpsertOutcome.INSERTED -> inserted++
+                    UpsertOutcome.DUPLICATE -> duplicates++
+                    UpsertOutcome.CORRECTED -> corrected++
+                }
+            }
+        }
+        UpsertResult(inserted = inserted, duplicatesSkipped = duplicates, corrected = corrected)
+    }
+
+    private fun upsertOne(
+        accountId: String,
+        input: LocalHealthRecord,
+        destination: RecordDestination,
+    ): UpsertOutcome {
+        // Point samples have no interval; drop any stray end time so
+        // identity and content comparison agree.
+        val record = if (RecordIdentity.isPointMetric(input.metric)) {
+            input.copy(endTimestampSeconds = null)
+        } else {
+            input
+        }
+        val identityHash = RecordIdentity.identityHash(accountId, record)
+        val existing = queries.getRecordByIdentityHash(accountId, identityHash)
+            .executeAsOneOrNull()
+            ?: queries.getRecordByFingerprint(accountId, record.fingerprint)
+                .executeAsOneOrNull()
+
+        if (existing == null) {
+            queries.insertRecord(
+                accountId = accountId,
+                fingerprint = record.fingerprint,
+                identityHash = identityHash,
+                deviceId = record.deviceId,
+                fileId = record.fileId,
+                ingestRunId = record.ingestRunId,
+                metric = record.metric,
+                timestampSeconds = record.timestampSeconds,
+                endTimestampSeconds = record.endTimestampSeconds,
+                timezoneQuarterHours = record.timezoneQuarterHours?.toLong(),
+                metricValue = record.value,
+                source = record.source.name,
+                payloadJson = record.payloadJson,
+                observedAtSeconds = record.observedAtSeconds,
+            )
+            queries.insertDestinationPending(accountId, record.fingerprint, destination.name)
+            return UpsertOutcome.INSERTED
+        }
+
+        if (existing.toLocalHealthRecord().hasSameContentAs(record)) {
+            // Make sure the destination row exists; INSERT OR IGNORE keeps
+            // an already-written row written.
+            queries.insertDestinationPending(accountId, existing.fingerprint, destination.name)
+            return UpsertOutcome.DUPLICATE
+        }
+
+        // Correction: keep the stored fingerprint as row identity (the
+        // match may have come from the identity hash under a different
+        // fingerprint), move the content, and send the destination back
+        // to pending for rewrite.
+        queries.updateRecord(
+            identityHash = identityHash,
+            deviceId = record.deviceId,
+            fileId = record.fileId,
+            ingestRunId = record.ingestRunId,
+            metric = record.metric,
+            timestampSeconds = record.timestampSeconds,
+            endTimestampSeconds = record.endTimestampSeconds,
+            timezoneQuarterHours = record.timezoneQuarterHours?.toLong(),
+            metricValue = record.value,
+            source = record.source.name,
+            payloadJson = record.payloadJson,
+            observedAtSeconds = record.observedAtSeconds,
+            accountId = accountId,
+            fingerprint = existing.fingerprint,
+        )
+        queries.insertDestinationPending(accountId, existing.fingerprint, destination.name)
+        queries.resetDestinationToPending(accountId, existing.fingerprint, destination.name)
+        return UpsertOutcome.CORRECTED
+    }
+
+    suspend fun pendingForDestination(
+        accountId: String,
+        destination: RecordDestination = RecordDestination.HEALTH,
+        limit: Int = DEFAULT_PENDING_LIMIT,
+    ): List<PendingDestinationRecord> = mutex.withLock {
+        queries.getPendingForDestination(accountId, destination.name, limit.toLong())
+            .executeAsList()
+            .map { row ->
+                PendingDestinationRecord(
+                    record = LocalHealthRecord(
+                        fingerprint = row.fingerprint,
+                        metric = row.metric,
+                        timestampSeconds = row.timestampSeconds,
+                        endTimestampSeconds = row.endTimestampSeconds,
+                        timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
+                        value = row.metricValue,
+                        source = SyncMethod.fromStorage(row.source),
+                        payloadJson = row.payloadJson,
+                        observedAtSeconds = row.observedAtSeconds,
+                        deviceId = row.deviceId,
+                        fileId = row.fileId,
+                        ingestRunId = row.ingestRunId,
+                        identityHash = row.identityHash,
+                    ),
+                    destination = destination,
+                    state = DestinationState.fromStorage(row.destinationState),
+                    needsRewrite = row.destinationNeedsRewrite != 0L,
+                    externalId = row.destinationExternalId,
+                    lastError = row.destinationLastError,
+                )
+            }
+    }
+
+    suspend fun markWritten(
+        accountId: String,
+        fingerprint: String,
+        destination: RecordDestination = RecordDestination.HEALTH,
+        externalId: String?,
+        writtenAtSeconds: Long,
+    ) = mutex.withLock {
+        queries.markDestinationWritten(
+            externalId = externalId,
+            writtenAtSeconds = writtenAtSeconds,
+            accountId = accountId,
+            recordFingerprint = fingerprint,
+            destination = destination.name,
+        )
+    }
+
+    suspend fun markFailed(
+        accountId: String,
+        fingerprint: String,
+        destination: RecordDestination = RecordDestination.HEALTH,
+        error: String?,
+    ) = mutex.withLock {
+        queries.markDestinationFailed(
+            lastError = error,
+            accountId = accountId,
+            recordFingerprint = fingerprint,
+            destination = destination.name,
+        )
+    }
+
+    suspend fun recordCount(accountId: String): Long = mutex.withLock {
+        queries.getRecordCount(accountId).executeAsOne()
+    }
+
+    suspend fun pendingCount(
+        accountId: String,
+        destination: RecordDestination = RecordDestination.HEALTH,
+    ): Long = mutex.withLock {
+        queries.getPendingCount(accountId, destination.name).executeAsOne()
+    }
+
+    /** Newest stored data point; the boundary a method switch starts after. */
+    suspend fun latestRecordTimestamp(accountId: String): Long? = mutex.withLock {
+        queries.getLatestRecordTimestamp(accountId).executeAsOne().latest
+    }
+
+    suspend fun startSyncRun(run: SyncRun) = mutex.withLock {
+        queries.insertSyncRun(
+            id = run.id,
+            accountId = run.accountId,
+            method = run.method.name,
+            startedAtSeconds = run.startedAtSeconds,
+        )
+    }
+
+    suspend fun finishSyncRun(run: SyncRun) = mutex.withLock {
+        queries.finishSyncRun(
+            finishedAtSeconds = run.finishedAtSeconds,
+            insertedCount = run.insertedCount.toLong(),
+            duplicateCount = run.duplicateCount.toLong(),
+            correctedCount = run.correctedCount.toLong(),
+            writtenCount = run.writtenCount.toLong(),
+            failedCount = run.failedCount.toLong(),
+            error = run.error,
+            id = run.id,
+        )
+    }
+
+    suspend fun recentSyncRuns(accountId: String, limit: Int = 20): List<SyncRun> =
+        mutex.withLock {
+            queries.getRecentSyncRuns(accountId, limit.toLong()).executeAsList().map { row ->
+                SyncRun(
+                    id = row.id,
+                    accountId = row.accountId,
+                    method = SyncMethod.fromStorage(row.method),
+                    startedAtSeconds = row.startedAtSeconds,
+                    finishedAtSeconds = row.finishedAtSeconds,
+                    insertedCount = row.insertedCount.toInt(),
+                    duplicateCount = row.duplicateCount.toInt(),
+                    correctedCount = row.correctedCount.toInt(),
+                    writtenCount = row.writtenCount.toInt(),
+                    failedCount = row.failedCount.toInt(),
+                    error = row.error,
+                )
+            }
+        }
+
+    /** Explicit erase of one account's local data; never called implicitly. */
+    suspend fun clearAccount(accountId: String) = mutex.withLock {
+        queries.transaction {
+            queries.deleteAccountDestinations(accountId)
+            queries.deleteAccountRecords(accountId)
+            queries.deleteAccountSyncRuns(accountId)
+        }
+    }
+
+    private enum class UpsertOutcome { INSERTED, DUPLICATE, CORRECTED }
+
+    companion object {
+        const val DEFAULT_PENDING_LIMIT = 1_000
+    }
+}
+
+private fun Health_record.toLocalHealthRecord(): LocalHealthRecord = LocalHealthRecord(
+    fingerprint = fingerprint,
+    metric = metric,
+    timestampSeconds = timestampSeconds,
+    endTimestampSeconds = endTimestampSeconds,
+    timezoneQuarterHours = timezoneQuarterHours?.toInt(),
+    value = metricValue,
+    source = SyncMethod.fromStorage(source),
+    payloadJson = payloadJson,
+    observedAtSeconds = observedAtSeconds,
+    deviceId = deviceId,
+    fileId = fileId,
+    ingestRunId = ingestRunId,
+    identityHash = identityHash,
+)
