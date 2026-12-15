@@ -1,0 +1,326 @@
+package com.bettermifitness.sync.data.localstore
+
+import com.bettermifitness.sync.health.HealthRecordIds
+import com.bettermifitness.sync.health.HealthRecordRef
+import com.bettermifitness.sync.health.HealthSampleWriter
+import com.bettermifitness.sync.health.HealthTimePolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+
+/** Outcome of one destination-writer pass. */
+data class DestinationWriteResult(
+    val written: Int = 0,
+    val failed: Int = 0,
+    val writtenFingerprints: Set<String> = emptySet(),
+    val failedFingerprints: Set<String> = emptySet(),
+    val firstError: String? = null,
+) {
+    operator fun plus(other: DestinationWriteResult): DestinationWriteResult =
+        DestinationWriteResult(
+            written = written + other.written,
+            failed = failed + other.failed,
+            writtenFingerprints = writtenFingerprints + other.writtenFingerprints,
+            failedFingerprints = failedFingerprints + other.failedFingerprints,
+            firstError = firstError ?: other.firstError,
+        )
+}
+
+/**
+ * Writes pending local-store records to Health, one metric family at a
+ * time, checkpointing each batch in the store.
+ *
+ * Records are read in [BATCH_SIZE] batches (the platform writers chunk
+ * further for HealthKit / Health Connect transport), marked WRITTEN with
+ * their external ID after a successful write, and marked FAILED on
+ * error so a later sync retries them from the store without refetching
+ * from the cloud. A correction (needsRewrite) deletes the old Health
+ * record by external ID before inserting the new one.
+ *
+ * Sibling records are pulled in where Health writes are not one-to-one
+ * with store records: weight composition, blood pressure, and
+ * temperature recombine by timestamp, and heart rate rewrites the whole
+ * 5-minute Android window a corrected sample belongs to instead of
+ * replacing the window with that one sample.
+ */
+class HealthDestinationWriter(
+    private val store: LocalHealthRecordStore,
+    private val healthWriter: HealthSampleWriter,
+    private val deleteRecords: suspend (List<HealthRecordRef>) -> Unit,
+) {
+    /**
+     * Writes every pending record of [familyMetrics] (store metric names,
+     * see [CloudRecordMapper.familyMetrics]). Workouts are written one by
+     * one with [workoutTimeoutMs] and progress callbacks, matching the
+     * per-workout failure isolation sync has always had; other families
+     * write in batches and stop at the first failed batch.
+     */
+    suspend fun writePending(
+        accountId: String,
+        familyMetrics: Set<String>,
+        workoutTimeoutMs: Long = DEFAULT_WORKOUT_TIMEOUT_MS,
+        onWorkoutProgress: (suspend (done: Int, total: Int) -> Unit)? = null,
+    ): DestinationWriteResult {
+        var result = DestinationWriteResult()
+        val attempted = mutableSetOf<String>()
+        while (true) {
+            val pending = store.pendingForDestination(
+                accountId = accountId,
+                limit = BATCH_SIZE,
+                metrics = familyMetrics,
+            ).filterNot { it.record.fingerprint in attempted }
+            if (pending.isEmpty()) break
+            attempted += pending.map { it.record.fingerprint }
+            val batchResult = writeBatch(
+                accountId,
+                pending,
+                workoutTimeoutMs,
+                onWorkoutProgress,
+            )
+            result += batchResult
+            // A failed batch stays FAILED for the next sync; do not spin
+            // on it here. Other families still get their turn because the
+            // caller invokes this per metric.
+            if (batchResult.failed > 0 && CloudRecordMapper.METRIC_WORKOUTS !in familyMetrics) {
+                break
+            }
+        }
+        if (result.written > 0 || result.failed > 0) {
+            LocalStoreLog.info(
+                "destination-write metrics=${familyMetrics.sorted()} " +
+                    "written=${result.written} failed=${result.failed}",
+            )
+        }
+        return result
+    }
+
+    private suspend fun writeBatch(
+        accountId: String,
+        pending: List<PendingDestinationRecord>,
+        workoutTimeoutMs: Long,
+        onWorkoutProgress: (suspend (done: Int, total: Int) -> Unit)?,
+    ): DestinationWriteResult {
+        val families = pending.groupBy { CloudRecordMapper.familyOf(it.record.metric) }
+        var result = DestinationWriteResult()
+        for ((family, familyPending) in families) {
+            result += if (family == CloudRecordMapper.METRIC_WORKOUTS) {
+                writeWorkouts(accountId, familyPending, workoutTimeoutMs, onWorkoutProgress)
+            } else {
+                writeFamilyBatch(accountId, family, familyPending)
+            }
+        }
+        return result
+    }
+
+    private suspend fun writeFamilyBatch(
+        accountId: String,
+        family: String,
+        pending: List<PendingDestinationRecord>,
+    ): DestinationWriteResult {
+        return try {
+            deleteCorrections(pending)
+            val records = withSiblings(accountId, family, pending)
+            writeFamily(family, records)
+            store.markWrittenBatch(
+                accountId = accountId,
+                externalIdsByFingerprint = pending.associate {
+                    it.record.fingerprint to CloudRecordMapper.externalId(it.record)
+                },
+                writtenAtSeconds = HealthTimePolicy.nowEpochSeconds(),
+            )
+            DestinationWriteResult(
+                written = pending.size,
+                writtenFingerprints = pending.map { it.record.fingerprint }.toSet(),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            store.markFailedBatch(
+                accountId = accountId,
+                fingerprints = pending.map { it.record.fingerprint },
+                error = e.message,
+            )
+            LocalStoreLog.warn(
+                "destination-write failed family=$family count=${pending.size} error=${e.message}",
+            )
+            DestinationWriteResult(
+                failed = pending.size,
+                failedFingerprints = pending.map { it.record.fingerprint }.toSet(),
+                firstError = e.message,
+            )
+        }
+    }
+
+    private suspend fun writeWorkouts(
+        accountId: String,
+        pending: List<PendingDestinationRecord>,
+        workoutTimeoutMs: Long,
+        onWorkoutProgress: (suspend (done: Int, total: Int) -> Unit)?,
+    ): DestinationWriteResult {
+        var result = DestinationWriteResult()
+        pending.forEachIndexed { index, item ->
+            onWorkoutProgress?.invoke(index, pending.size)
+            val payload = CloudRecordMapper.toWorkoutPayload(item.record)
+            if (payload == null) {
+                store.markFailed(
+                    accountId,
+                    item.record.fingerprint,
+                    error = "Unreadable workout payload",
+                )
+                result += DestinationWriteResult(
+                    failed = 1,
+                    failedFingerprints = setOf(item.record.fingerprint),
+                    firstError = "Unreadable workout payload",
+                )
+                return@forEachIndexed
+            }
+            try {
+                deleteCorrections(listOf(item))
+                val complete = withTimeout(workoutTimeoutMs) {
+                    healthWriter.writeWorkouts(listOf(payload.session))
+                }
+                if (complete) {
+                    store.markWritten(
+                        accountId = accountId,
+                        fingerprint = item.record.fingerprint,
+                        externalId = CloudRecordMapper.externalId(item.record),
+                        writtenAtSeconds = HealthTimePolicy.nowEpochSeconds(),
+                    )
+                    result += DestinationWriteResult(
+                        written = 1,
+                        writtenFingerprints = setOf(item.record.fingerprint),
+                    )
+                } else {
+                    // Partial write (route/recover detail missing): stay
+                    // FAILED so the next sync retries from the store.
+                    val message = "Workout write incomplete; will retry on next sync"
+                    store.markFailed(accountId, item.record.fingerprint, error = message)
+                    result += DestinationWriteResult(
+                        failed = 1,
+                        failedFingerprints = setOf(item.record.fingerprint),
+                        firstError = message,
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                val message = "Workout write timed out after ${workoutTimeoutMs / 1000}s"
+                store.markFailed(accountId, item.record.fingerprint, error = message)
+                result += DestinationWriteResult(
+                    failed = 1,
+                    failedFingerprints = setOf(item.record.fingerprint),
+                    firstError = message,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                store.markFailed(accountId, item.record.fingerprint, error = e.message)
+                result += DestinationWriteResult(
+                    failed = 1,
+                    failedFingerprints = setOf(item.record.fingerprint),
+                    firstError = e.message,
+                )
+            }
+        }
+        onWorkoutProgress?.invoke(pending.size, pending.size)
+        return result
+    }
+
+    /** Deletes the previous Health copy of corrected records first. */
+    private suspend fun deleteCorrections(pending: List<PendingDestinationRecord>) {
+        val refs = pending
+            .filter { it.needsRewrite && it.externalId != null }
+            .map { item ->
+                HealthRecordRef(
+                    metric = item.record.metric,
+                    timestampSeconds = item.record.timestampSeconds,
+                    externalId = item.externalId!!,
+                    candidateIds = CloudRecordMapper.deleteCandidateIds(item.record),
+                )
+            }
+        if (refs.isNotEmpty()) deleteRecords(refs)
+    }
+
+    /**
+     * Pending records plus already-written siblings a Health write needs:
+     * companion values at the same timestamp, and the full heart-rate
+     * windows pending samples belong to.
+     */
+    private suspend fun withSiblings(
+        accountId: String,
+        family: String,
+        pending: List<PendingDestinationRecord>,
+    ): List<LocalHealthRecord> {
+        val pendingRecords = pending.map { it.record }
+        val siblings = when (family) {
+            CloudRecordMapper.METRIC_WEIGHT,
+            CloudRecordMapper.METRIC_BLOOD_PRESSURE,
+            CloudRecordMapper.METRIC_TEMPERATURE,
+            -> store.recordsAtTimestamps(
+                accountId = accountId,
+                metrics = CloudRecordMapper.familyMetrics(family),
+                timestamps = pendingRecords.map { it.timestampSeconds }.distinct(),
+            )
+            CloudRecordMapper.METRIC_HEART_RATE -> {
+                val from = pendingRecords.minOf { it.timestampSeconds } - HR_WINDOW_SEC
+                val to = pendingRecords.maxOf { it.timestampSeconds } + HR_WINDOW_SEC
+                val windows = pendingRecords
+                    .map {
+                        HealthRecordIds.heartRateWindowStart(it.timestampSeconds)
+                    }
+                    .toSet()
+                store.recordsInRange(
+                    accountId = accountId,
+                    metric = CloudRecordMapper.METRIC_HEART_RATE,
+                    fromSeconds = from,
+                    toSeconds = to,
+                ).filter {
+                    HealthRecordIds.heartRateWindowStart(it.timestampSeconds) in windows
+                }
+            }
+            else -> emptyList()
+        }
+        // Pending copy wins over the sibling read of the same row.
+        return (siblings.associateBy { it.fingerprint } +
+            pendingRecords.associateBy { it.fingerprint }).values.toList()
+    }
+
+    private suspend fun writeFamily(family: String, records: List<LocalHealthRecord>) {
+        when (family) {
+            CloudRecordMapper.METRIC_HEART_RATE ->
+                healthWriter.writeHeartRate(CloudRecordMapper.toHeartRateSamples(records))
+            CloudRecordMapper.METRIC_RESTING_HEART_RATE ->
+                healthWriter.writeRestingHeartRate(CloudRecordMapper.toHeartRateSamples(records))
+            CloudRecordMapper.METRIC_SLEEP ->
+                healthWriter.writeSleep(CloudRecordMapper.toSleepSessions(records))
+            CloudRecordMapper.METRIC_HRV ->
+                healthWriter.writeHrv(CloudRecordMapper.toHrvSamples(records))
+            CloudRecordMapper.METRIC_STEPS ->
+                healthWriter.writeSteps(CloudRecordMapper.toStepsRecords(records))
+            CloudRecordMapper.METRIC_DISTANCE ->
+                healthWriter.writeDistance(CloudRecordMapper.toDistanceSamples(records))
+            CloudRecordMapper.METRIC_ACTIVE_CALORIES ->
+                healthWriter.writeActiveCalories(
+                    CloudRecordMapper.toActiveCaloriesSamples(records),
+                )
+            CloudRecordMapper.METRIC_SPO2 ->
+                healthWriter.writeSpO2(CloudRecordMapper.toSpO2Samples(records))
+            CloudRecordMapper.METRIC_WEIGHT ->
+                healthWriter.writeWeight(CloudRecordMapper.toWeightMeasurements(records))
+            CloudRecordMapper.METRIC_BLOOD_PRESSURE ->
+                healthWriter.writeBloodPressure(
+                    CloudRecordMapper.toBloodPressureSamples(records),
+                )
+            CloudRecordMapper.METRIC_TEMPERATURE ->
+                healthWriter.writeTemperature(CloudRecordMapper.toTemperatureSamples(records))
+            CloudRecordMapper.METRIC_VO2_MAX ->
+                healthWriter.writeVo2Max(CloudRecordMapper.toVo2MaxSamples(records))
+            else -> throw IllegalArgumentException("Unknown metric family: $family")
+        }
+    }
+
+    companion object {
+        /** Pending records per checkpointed batch. */
+        const val BATCH_SIZE = 1_000
+        const val DEFAULT_WORKOUT_TIMEOUT_MS = 180_000L
+        private const val HR_WINDOW_SEC = HealthRecordIds.HEART_RATE_WINDOW_SEC
+    }
+}

@@ -31,6 +31,7 @@ expect class HealthWriter : HealthStore {
     override suspend fun writeTemperature(samples: List<TemperatureSample>)
     override suspend fun writeVo2Max(samples: List<Vo2MaxSample>)
     override suspend fun writeHrv(samples: List<HrvSample>)
+    override suspend fun deleteRecords(refs: List<HealthRecordRef>)
     override suspend fun readLatestWeight(): WeightMeasurement?
     override fun supportedWeightCompositionFields(): Set<WeightCompositionField>
     override suspend fun isAvailable(): Boolean

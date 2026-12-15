@@ -76,9 +76,8 @@ fun commonAppModule(): Module = module {
     single<HealthAvailability> { get<HealthWriter>() }
     single<HealthPermissionRequester> { get<HealthWriter>() }
 
-    // Local-first record store. Cloud sync dual-writes into it (PR B
-    // step 1); Health writes still go direct until the destination
-    // writer cutover.
+    // Local-first record store. Cloud sync ingests into it and Health
+    // is written from it by the destination writer (PR B).
     single { HealthRecordDatabase(get()) }
     single { LocalHealthRecordStore(get()) }
 
