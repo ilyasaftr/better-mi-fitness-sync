@@ -30,6 +30,9 @@ import com.bettermifitness.sync.health.WeightSyncDirection
 import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.sync.SyncMethod
+import com.bettermifitness.sync.sync.HistoryProbeDecision
+import com.bettermifitness.sync.sync.HistoryProbeKeyOutcome
+import com.bettermifitness.sync.sync.HistoryProbeKeyResult
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -1563,10 +1566,13 @@ class HealthRepository(
     /**
      * Older-data probe for entire-history backfill. Keys mirror what
      * each enabled metric fetches by time, so a period only counts as
-     * the end of history when none of them has anything older. Keys an
-     * account does not support (open sleep, medical) are ignored; a
-     * failure on a core key propagates so the run stops as failed
-     * instead of falsely reporting history complete.
+     * the end of history when none of them has anything older. Every
+     * key is probed (no early exit) and each outcome plus the final
+     * decision is written to the debug log, so one device log capture
+     * shows why a backfill stopped or kept going. Keys an account does
+     * not support (open sleep, medical) are ignored; a failure on a
+     * core key propagates when nothing proved older data exists, so
+     * the run stops as failed instead of falsely reporting complete.
      */
     override suspend fun hasHistoryDataBefore(
         endEpochSeconds: Long,
@@ -1588,49 +1594,82 @@ class HealthRepository(
         }
         if ("vo2_max" in enabled) fitnessKeys += "vo2_max"
 
+        val probes = mutableListOf<HistoryProbeSpec>()
         for (key in fitnessKeys) {
-            val found = fetchSemaphore.withPermit {
+            probes += HistoryProbeSpec(key, optional = false) {
                 api.hasFitnessDataBefore(key, endEpochSeconds)
             }
-            if (found) return true
         }
         if ("sleep" in enabled || "hrv" in enabled) {
-            val found = try {
-                fetchSemaphore.withPermit {
-                    api.hasFitnessDataBefore(MiFitnessParsers.OPEN_SLEEP_KEY, endEpochSeconds)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: MiApiException) {
-                if (e is MiApiException.AuthExpired || e.isRetryable) throw e
-                false
-            } catch (_: Exception) {
-                false
+            probes += HistoryProbeSpec(MiFitnessParsers.OPEN_SLEEP_KEY, optional = true) {
+                api.hasFitnessDataBefore(MiFitnessParsers.OPEN_SLEEP_KEY, endEpochSeconds)
             }
-            if (found) return true
         }
         if ("blood_pressure" in enabled) {
-            val found = try {
-                fetchSemaphore.withPermit {
-                    api.hasMedicalDataBefore("mc_blood_pressure", endEpochSeconds)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: MiApiException) {
-                if (e is MiApiException.AuthExpired || e.isRetryable) throw e
-                false
-            } catch (_: Exception) {
-                false
+            probes += HistoryProbeSpec("mc_blood_pressure", optional = true) {
+                api.hasMedicalDataBefore("mc_blood_pressure", endEpochSeconds)
             }
-            if (found) return true
         }
         if ("workouts" in enabled) {
-            val found = fetchSemaphore.withPermit {
+            probes += HistoryProbeSpec("sport_records", optional = false) {
                 api.hasSportRecordsBefore(endEpochSeconds)
             }
-            if (found) return true
         }
-        return false
+
+        val outcomes = probes.map { spec -> probeKey(spec) }
+        LocalStoreLog.info(
+            HistoryProbeDecision.formatDecisionLine(endEpochSeconds, outcomes),
+        )
+        HistoryProbeDecision.fatalOutcome(outcomes)?.error?.let { throw it }
+        return HistoryProbeDecision.hasOlder(outcomes)
+    }
+
+    private class HistoryProbeSpec(
+        val key: String,
+        val optional: Boolean,
+        val fetch: suspend () -> Boolean,
+    )
+
+    private suspend fun probeKey(spec: HistoryProbeSpec): HistoryProbeKeyOutcome {
+        val outcome = try {
+            val found = fetchSemaphore.withPermit { spec.fetch() }
+            HistoryProbeKeyOutcome(
+                key = spec.key,
+                result = if (found) {
+                    HistoryProbeKeyResult.HAS_OLDER
+                } else {
+                    HistoryProbeKeyResult.EMPTY
+                },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: MiApiException) {
+            // Optional keys an account does not support reject with a
+            // non-retryable server error: ignore those. Auth and
+            // retryable failures (including 429) stay fatal so the
+            // engine can back off or fail instead of completing early.
+            if (spec.optional && e !is MiApiException.AuthExpired && !e.isRetryable) {
+                HistoryProbeKeyOutcome(
+                    spec.key,
+                    HistoryProbeKeyResult.UNSUPPORTED,
+                    e,
+                )
+            } else {
+                HistoryProbeKeyOutcome(spec.key, HistoryProbeKeyResult.ERROR, e)
+            }
+        } catch (e: Exception) {
+            if (spec.optional) {
+                HistoryProbeKeyOutcome(
+                    spec.key,
+                    HistoryProbeKeyResult.UNSUPPORTED,
+                    e,
+                )
+            } else {
+                HistoryProbeKeyOutcome(spec.key, HistoryProbeKeyResult.ERROR, e)
+            }
+        }
+        LocalStoreLog.info(HistoryProbeDecision.formatKeyLine(outcome))
+        return outcome
     }
 
     private suspend fun runMetric(metric: String, block: suspend () -> Int) {
