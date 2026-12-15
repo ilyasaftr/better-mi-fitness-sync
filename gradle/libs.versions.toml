@@ -31,8 +31,6 @@ work-manager = "2.12.0"
 
 # Shared i18n (Android + iOS native UI SSOT)
 moko-resources = "0.27.1"
-# Lottie (Apache-2.0) mascot animation
-lottie = "6.6.6"
 
 [libraries]
 # Compose Multiplatform — explicit coordinates (compose.* aliases deprecated since CMP 1.10)
@@ -92,8 +90,6 @@ androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref
 # moko-resources — shared strings/plurals for Compose + SwiftUI
 moko-resources = { module = "dev.icerock.moko:resources", version.ref = "moko-resources" }
 moko-resources-compose = { module = "dev.icerock.moko:resources-compose", version.ref = "moko-resources" }
-
-lottie-compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
 
 [plugins]
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

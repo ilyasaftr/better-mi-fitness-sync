@@ -280,10 +280,6 @@ class DirectActivityStoreTest {
             assertEquals(97, history.latestSpo2Percent)
             assertEquals(420, history.latestSleepMinutes)
             assertEquals(1, history.recentSteps.size)
-            assertEquals(30, history.dailySeries.size)
-            assertEquals(1_579, history.dailySeries.last().steps)
-            assertEquals(95, history.dailySeries.last().avgHeartRateBpm)
-            assertEquals(420, history.dailySeries.last().sleepMinutes)
         } finally {
             driver.close()
         }

@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Design tokens: fixed Whoop-style dark navy surfaces + brand orange accent.
-/// All screens share this palette in both appearances for a consistent product look.
+/// Design tokens: **system semantic colors** for structure + **brand orange** as primary accent.
+/// Matches Apple HIG / industry practice for light & dark appearance.
 enum Brand {
 
     // MARK: - Brand accent (only strong custom brand UI color)
@@ -26,27 +26,27 @@ enum Brand {
 
     // MARK: - Semantic text (system — auto light/dark)
 
-    static let label = Color.white
-    static let secondaryLabel = dashboardMuted
-    static let tertiaryLabel = Color(red: 0.55, green: 0.62, blue: 0.72)
-    static let placeholder = Color(red: 0.55, green: 0.62, blue: 0.72)
+    static let label = Color(uiColor: .label)
+    static let secondaryLabel = Color(uiColor: .secondaryLabel)
+    static let tertiaryLabel = Color(uiColor: .tertiaryLabel)
+    static let placeholder = Color(uiColor: .placeholderText)
 
     // MARK: - Semantic surfaces (system grouped hierarchy)
 
     /// Page background.
-    static let pageBackground = dashboardPage
+    static let pageBackground = Color(uiColor: .systemGroupedBackground)
 
     /// Cards / grouped blocks on the page.
-    static let cardBackground = dashboardCard
+    static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
 
     /// Text fields / elevated controls sitting on the page (grouped secondary surface).
-    static let fieldBackground = Color(red: 0.106, green: 0.176, blue: 0.271)
+    static let fieldBackground = Color(uiColor: .secondarySystemGroupedBackground)
 
     /// Hairlines, secondary button borders.
-    static let separator = Color.white.opacity(0.12)
+    static let separator = Color(uiColor: .separator)
 
     /// Disabled / secondary fills.
-    static let fill = Color.white.opacity(0.10)
+    static let fill = Color(uiColor: .secondarySystemFill)
 
     // MARK: - Status (system adaptive)
 
@@ -54,12 +54,6 @@ enum Brand {
     /// Yellow separates “warning” from brand primary orange.
     static let caution = Color(uiColor: .systemYellow)
     static let danger = Color(uiColor: .systemRed)
-
-    // MARK: - Dashboard (Whoop-style dark navy, fixed in both appearances)
-
-    static let dashboardPage = Color(red: 0.043, green: 0.082, blue: 0.141)
-    static let dashboardCard = Color(red: 0.078, green: 0.125, blue: 0.20)
-    static let dashboardMuted = Color(red: 0.69, green: 0.74, blue: 0.82)
 
     // MARK: - Layout
 
@@ -172,7 +166,7 @@ struct StickyPrimaryBar<Label: View, Footer: View>: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 12)
-        .background(Brand.dashboardPage)
+        .background(.bar)
     }
 }
 

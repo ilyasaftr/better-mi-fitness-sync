@@ -40,7 +40,6 @@ final class SettingsStore: ObservableObject {
         var directBatteryLevel: Int32?
         var directActivitySummary: String?
         var directActivityHistory: DirectActivityHistory?
-        var todayWidgetsRaw: String?
         var directHealthFallback: String?
         var directHealthSyncStatus: String?
         var directHealthSyncSummary: String?
@@ -129,7 +128,6 @@ final class SettingsStore: ObservableObject {
         snap.directBatteryLevel = s.directBatteryLevel?.int32Value
         snap.directActivitySummary = s.directActivitySummary
         snap.directActivityHistory = s.directActivityHistory
-        snap.todayWidgetsRaw = s.todayWidgetsRaw
         snap.directHealthFallback = s.directHealthFallback
         snap.directHealthSyncStatus = s.directHealthSyncStatus
         snap.directHealthSyncSummary = s.directHealthSyncSummary
@@ -167,8 +165,6 @@ final class SettingsStore: ObservableObject {
     func setRangeDays(_ days: Int) {
         vm.setSyncRangeDays(days: Int32(days))
     }
-
-    func setTodayWidgetsRaw(_ raw: String) { vm.setTodayWidgetsRaw(raw: raw) }
 
     func setAutoSync(_ on: Bool) {
         vm.setAutoSync(enabled: on)

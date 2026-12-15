@@ -13,11 +13,6 @@ settings:
     "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*][config=Debug]": "$(inherited) $(SRCROOT)/../composeApp/build/bin/iosArm64/debugFramework"
     "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*][config=Release]": "$(inherited) $(SRCROOT)/../composeApp/build/bin/iosArm64/releaseFramework"
 
-packages:
-  Lottie:
-    url: https://github.com/airbnb/lottie-ios
-    from: 4.5.2
-
 targets:
   BetterMiFitnessSync:
     type: application
@@ -46,8 +41,6 @@ targets:
         SWIFT_VERSION: "5.9"
     dependencies:
       - sdk: libsqlite3.tbd
-      - package: Lottie
-        product: Lottie
     entitlements:
       path: iosApp.entitlements
       properties:

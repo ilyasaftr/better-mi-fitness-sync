@@ -91,7 +91,6 @@ data class SettingsUiState(
     val directError: String? = null,
     val directActivitySummary: String? = null,
     val directActivityHistory: DirectActivityHistory = DirectActivityHistory(),
-    val todayWidgetsRaw: String? = null,
     val directHealthFallback: String? = null,
     val directDebugLog: List<String> = emptyList(),
     val directHealthSyncStatus: String? = null,
@@ -272,10 +271,8 @@ class SettingsViewModel internal constructor(
     val uiState: StateFlow<SettingsUiState> = combine(
         baseUiState,
         syncPreferences.directAutoSyncSettings,
-        syncPreferences.todayWidgetsRaw,
-    ) { state, direct, todayWidgetsRaw ->
+    ) { state, direct ->
         state.copy(
-            todayWidgetsRaw = todayWidgetsRaw,
             directDebugLog = (direct.diagnosticLog + state.directDebugLog)
                 .distinct()
                 .takeLast(MAX_DIRECT_LOG_ENTRIES),
@@ -913,17 +910,6 @@ class SettingsViewModel internal constructor(
             appendDirectDebugLog("direct app-file-ack decision=failed code=acknowledgement-transport")
         } finally {
             authKey.fill(0)
-        }
-    }
-
-    fun setTodayWidgetsRaw(raw: String) {
-        viewModelScope.launch { syncPreferences.setTodayWidgetsRaw(raw) }
-    }
-
-    fun refreshDirectHistory() {
-        viewModelScope.launch {
-            val accountId = tokenStore.miUserId.first() ?: session.activeUserIdOrNull
-            if (!accountId.isNullOrBlank()) refreshDirectHistory(accountId)
         }
     }
 
