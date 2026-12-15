@@ -225,12 +225,54 @@ struct HistoryRangeSheet: View {
         byAdding: .year, value: -1, to: Date()
     ) ?? Date()
     @State private var toDate = Date()
-    @State private var path: [String] = []
+    // nil = options page; "FROM"/"TO" = date page inside the sheet.
+    // A plain state switch, not a navigation push: the push slide plus
+    // the graphical picker's own layout animation made the calendar
+    // visibly shift and drift while opening.
+    @State private var datePage: String?
 
     private var customSelected: Bool { choice == "CUSTOM" }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        Group {
+            if let page = datePage {
+                HistoryDatePage(
+                    title: page == "FROM" ? L10n.historyFromDate : L10n.historyToDate,
+                    date: page == "FROM" ? $fromDate : $toDate
+                ) {
+                    datePage = nil
+                }
+            } else {
+                optionsPage
+            }
+        }
+        .animation(nil, value: datePage)
+        .presentationDetents([.fraction(0.72), .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var optionsPage: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(L10n.historySyncOlder)
+                    .font(.headline)
+                    .foregroundStyle(Brand.label)
+                HStack {
+                    Spacer()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                    .accessibilityLabel(L10n.commonCancel)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 4)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L10n.historySheetDetail(rangeDays))
@@ -261,64 +303,42 @@ struct HistoryRangeSheet: View {
                             HistoryDateField(
                                 label: L10n.historyFrom,
                                 date: fromDate
-                            ) { path.append("FROM") }
+                            ) { datePage = "FROM" }
                             HistoryDateField(
                                 label: L10n.historyTo,
                                 date: toDate
-                            ) { path.append("TO") }
+                            ) { datePage = "TO" }
                         }
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    // Keep From before To without an error state. The
-                    // To day is included in full.
-                    let from = min(fromDate, toDate)
-                    let to = max(fromDate, toDate)
-                    let toEnd = Calendar.current.startOfDay(for: to)
-                        .addingTimeInterval(24 * 60 * 60 - 1)
-                    onStart(
-                        choice,
-                        Int64(from.timeIntervalSince1970),
-                        Int64(toEnd.timeIntervalSince1970)
-                    )
-                    dismiss()
-                } label: {
-                    Text(L10n.historyStart)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .padding(.horizontal, 20)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-                .background(Brand.pageBackground)
-            }
-            .background(Brand.pageBackground.ignoresSafeArea())
-            .navigationTitle(L10n.historySyncOlder)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel(L10n.commonCancel)
-                }
-            }
-            .navigationDestination(for: String.self) { page in
-                HistoryDatePage(
-                    title: page == "FROM" ? L10n.historyFromDate : L10n.historyToDate,
-                    date: page == "FROM" ? $fromDate : $toDate
-                ) {
-                    path.removeLast()
-                }
-            }
         }
-        .presentationDetents([.fraction(0.72), .large])
-        .presentationDragIndicator(.visible)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                // Keep From before To without an error state. The
+                // To day is included in full.
+                let from = min(fromDate, toDate)
+                let to = max(fromDate, toDate)
+                let toEnd = Calendar.current.startOfDay(for: to)
+                    .addingTimeInterval(24 * 60 * 60 - 1)
+                onStart(
+                    choice,
+                    Int64(from.timeIntervalSince1970),
+                    Int64(toEnd.timeIntervalSince1970)
+                )
+                dismiss()
+            } label: {
+                Text(L10n.historyStart)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .background(Brand.pageBackground)
+        }
+        .background(Brand.pageBackground.ignoresSafeArea())
     }
 }
 
@@ -360,7 +380,30 @@ private struct HistoryDatePage: View {
     var onDone: () -> Void
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Brand.label)
+                HStack {
+                    Button(action: onDone) {
+                        Image(systemName: "chevron.left")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Brand.secondaryLabel)
+                    }
+                    .accessibilityLabel(L10n.back)
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 4)
+
+            // No ScrollView around the graphical picker and a fixed
+            // height: months have 5 or 6 week rows, and letting the
+            // picker size itself inside a scroll view made the
+            // calendar shift and drift while it settled. Animations
+            // are off so month changes swap in place.
             DatePicker(
                 title,
                 selection: $date,
@@ -369,8 +412,12 @@ private struct HistoryDatePage: View {
             )
             .datePickerStyle(.graphical)
             .labelsHidden()
+            .frame(height: 420, alignment: .top)
+            .transaction { $0.animation = nil }
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
+
+            Spacer(minLength: 0)
         }
         .safeAreaInset(edge: .bottom) {
             Button(action: onDone) {
@@ -383,8 +430,6 @@ private struct HistoryDatePage: View {
             .background(Brand.pageBackground)
         }
         .background(Brand.pageBackground.ignoresSafeArea())
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

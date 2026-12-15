@@ -422,12 +422,15 @@ fun HistoryRangeSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
+                // Fixed height: months have 5 or 6 week rows, and a
+                // height that follows the month makes the whole sheet
+                // shift while paging through the calendar.
                 DatePicker(
                     state = pickerState,
                     showModeToggle = false,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 480.dp),
+                        .height(480.dp),
                 )
                 Column(
                     modifier = Modifier
