@@ -268,8 +268,8 @@ class HistorySyncEngineTest {
     }
 
     private class RecordingRunner(
-        private val handler: suspend (from: String, windowBound: Boolean) -> SyncRunResult,
         private val hasOlder: () -> Boolean = { false },
+        private val handler: suspend (from: String, windowBound: Boolean) -> SyncRunResult,
     ) : HealthSyncRunner {
         val windows = mutableListOf<Pair<String, Boolean>>()
         private val progress = MutableStateFlow(SyncProgress())
