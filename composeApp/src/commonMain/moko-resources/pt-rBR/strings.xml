@@ -199,6 +199,12 @@
     <string name="settings_shortcuts_help">Use o App Intent "Sync Better Mi Fitness" ou Shortcuts para execuções manuais em segundo plano.</string>
     <string name="settings_log_out">Sair</string>
     <string name="settings_log_out_confirm">Você precisará entrar novamente para sincronizar. Seus dados de saúde sincronizados permanecerão.</string>
+    <string name="settings_section_local_data">Dados locais</string>
+    <string name="settings_local_records">%d registros salvos neste dispositivo</string>
+    <string name="settings_erase_local_data">Apagar dados locais</string>
+    <string name="settings_erase_local_data_confirm">Isso exclui a cópia dos seus dados de saúde salva neste app neste dispositivo. Seus dados no %s e no Mi Fitness não são excluídos. Registros fora do seu intervalo de sincronização só voltarão quando você sincronizar esse período novamente.</string>
+    <string name="settings_local_data_erased">Dados locais apagados</string>
+    <string name="settings_erase_local_data_failed">Não foi possível apagar os dados locais. Tente novamente.</string>
     <string name="common_cancel">Cancelar</string>
     <string name="settings_section_appearance">Aparência</string>
     <string name="settings_dynamic_color">Cor dinâmica</string>

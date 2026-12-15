@@ -199,6 +199,12 @@
     <string name="settings_shortcuts_help">از "Sync Better Mi Fitness" App Intent یا Shortcuts برای اجرای دستی پس‌زمینه استفاده کنید.</string>
     <string name="settings_log_out">خروج</string>
     <string name="settings_log_out_confirm">برای همگام‌سازی باید دوباره وارد شوید. داده‌های سلامت همگام‌سازی‌شده سر جای خود می‌مانند.</string>
+    <string name="settings_section_local_data">داده‌های محلی</string>
+    <string name="settings_local_records">%d رکورد در این دستگاه ذخیره شده است</string>
+    <string name="settings_erase_local_data">پاک کردن داده‌های محلی</string>
+    <string name="settings_erase_local_data_confirm">این کار نسخه داده‌های سلامتی شما را که در این برنامه روی این دستگاه ذخیره شده است حذف می‌کند. داده‌های شما در %s و در Mi Fitness حذف نمی‌شود. رکوردهای خارج از محدوده همگام‌سازی تا زمانی که آن دوره را دوباره همگام‌سازی نکنید برنمی‌گردند.</string>
+    <string name="settings_local_data_erased">داده‌های محلی پاک شد</string>
+    <string name="settings_erase_local_data_failed">داده‌های محلی پاک نشد. دوباره تلاش کنید.</string>
     <string name="common_cancel">لغو</string>
     <string name="settings_section_appearance">ظاهر</string>
     <string name="settings_dynamic_color">رنگ پویا</string>

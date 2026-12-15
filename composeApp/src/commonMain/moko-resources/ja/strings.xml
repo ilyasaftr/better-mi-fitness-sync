@@ -199,6 +199,12 @@
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App IntentまたはShortcutsを使って手動バックグラウンド実行ができます。</string>
     <string name="settings_log_out">ログアウト</string>
     <string name="settings_log_out_confirm">同期するには再度サインインが必要です。同期済みのヘルスケアデータはそのまま残ります。</string>
+    <string name="settings_section_local_data">ローカルデータ</string>
+    <string name="settings_local_records">このデバイスに %d 件の記録が保存されています</string>
+    <string name="settings_erase_local_data">ローカルデータを消去</string>
+    <string name="settings_erase_local_data_confirm">このデバイスのこのアプリに保存されている健康データのコピーを削除します。%s と Mi Fitness のデータは削除されません。同期範囲外の記録は、その期間を再度同期するまで戻りません。</string>
+    <string name="settings_local_data_erased">ローカルデータを消去しました</string>
+    <string name="settings_erase_local_data_failed">ローカルデータを消去できませんでした。もう一度お試しください。</string>
     <string name="common_cancel">キャンセル</string>
     <string name="settings_section_appearance">外観</string>
     <string name="settings_dynamic_color">ダイナミックカラー</string>

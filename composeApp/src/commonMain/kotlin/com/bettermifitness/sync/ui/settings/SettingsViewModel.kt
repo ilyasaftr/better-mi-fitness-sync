@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.AutoSyncPlatform
 import com.bettermifitness.sync.data.MiSessionManager
+import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
@@ -54,6 +55,11 @@ data class SettingsUiState(
     val healthWeightReadMissing: Boolean = false,
     val loggedOut: Boolean = false,
     val logoutError: String? = null,
+    /** Records in the local store for the signed-in account; null while loading. */
+    val localRecordCount: Long? = null,
+    val erasingLocalData: Boolean = false,
+    val localDataMessage: String? = null,
+    val localDataIsError: Boolean = false,
 )
 
 internal fun SettingsUiState.withPreferences(snapshot: UserPrefsSnapshot): SettingsUiState = copy(
@@ -70,6 +76,7 @@ class SettingsViewModel(
     private val healthPermissions: HealthPermissionRequester,
     private val tokenStore: TokenStore,
     private val session: MiSessionManager,
+    private val localStore: LocalHealthRecordStore,
 ) : ViewModel() {
 
     /** Hot snapshot: single DataStore subscription, shared with all screens. */
@@ -157,6 +164,10 @@ class SettingsViewModel(
             healthWeightReadMissing = health.weightReadPermissionsMissing,
             loggedOut = local.loggedOut,
             logoutError = local.logoutError,
+            localRecordCount = local.localRecordCount,
+            erasingLocalData = local.erasingLocalData,
+            localDataMessage = local.localDataMessage,
+            localDataIsError = local.localDataIsError,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -177,6 +188,69 @@ class SettingsViewModel(
 
     init {
         refreshHealth()
+        refreshLocalData()
+    }
+
+    fun refreshLocalData() {
+        viewModelScope.launch {
+            val accountId = session.activeUserIdOrNull
+            val count = if (accountId == null) {
+                null
+            } else {
+                try {
+                    localStore.recordCount(accountId)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            localState.update { it.copy(localRecordCount = count) }
+        }
+    }
+
+    /**
+     * Erases the signed-in account's local-store records. Health and
+     * Mi Fitness data are untouched; logout alone never does this.
+     * Synced-workout marks are cleared too, so workouts re-enter the
+     * store on the next sync instead of staying skipped.
+     */
+    fun eraseLocalData() {
+        if (localState.value.erasingLocalData) return
+        val accountId = session.activeUserIdOrNull
+        if (accountId == null) {
+            localState.update {
+                it.copy(
+                    localDataMessage = L10n.text(L10n.settingsEraseLocalDataFailed),
+                    localDataIsError = true,
+                )
+            }
+            return
+        }
+        localState.update { it.copy(erasingLocalData = true, localDataMessage = null) }
+        viewModelScope.launch {
+            try {
+                localStore.clearAccount(accountId)
+                syncPreferences.clearSyncedWorkouts()
+                localState.update {
+                    it.copy(
+                        erasingLocalData = false,
+                        localRecordCount = 0L,
+                        localDataMessage = L10n.text(L10n.settingsLocalDataErased),
+                        localDataIsError = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                localState.update {
+                    it.copy(
+                        erasingLocalData = false,
+                        localDataMessage = L10n.text(L10n.settingsEraseLocalDataFailed),
+                        localDataIsError = true,
+                    )
+                }
+                refreshLocalData()
+            }
+        }
     }
 
     fun refreshHealth() {
@@ -302,5 +376,9 @@ class SettingsViewModel(
         val bgTestRunning: Boolean = false,
         val loggedOut: Boolean = false,
         val logoutError: String? = null,
+        val localRecordCount: Long? = null,
+        val erasingLocalData: Boolean = false,
+        val localDataMessage: String? = null,
+        val localDataIsError: Boolean = false,
     )
 }

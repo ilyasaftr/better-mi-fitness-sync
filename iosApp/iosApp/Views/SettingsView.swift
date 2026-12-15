@@ -3,6 +3,7 @@ import ComposeApp
 
 struct SettingsView: View {
     @StateObject private var store = SettingsStore()
+    @State private var showEraseConfirm = false
     /// Called after logout so RootView can return to login.
     var onLogout: (() -> Void)? = nil
 
@@ -97,6 +98,29 @@ struct SettingsView: View {
                 }
             }
 
+            Section(L10n.settingsSectionLocalData) {
+                if let count = store.state.localRecordCount {
+                    Text(L10n.settingsLocalRecords(count))
+                        .foregroundStyle(Brand.secondaryLabel)
+                } else {
+                    ProgressView()
+                }
+                Button(L10n.settingsEraseLocalData, role: .destructive) {
+                    showEraseConfirm = true
+                }
+                .disabled(
+                    store.state.erasingLocalData ||
+                        (store.state.localRecordCount ?? 0) == 0
+                )
+                if let message = store.state.localDataMessage {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(
+                            store.state.localDataIsError ? Brand.danger : Brand.secondaryLabel
+                        )
+                }
+            }
+
             Section(L10n.settingsSectionAccount) {
                 Button(L10n.settingsLogOut, role: .destructive) {
                     store.logout()
@@ -120,6 +144,18 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+        .confirmationDialog(
+            L10n.settingsEraseLocalData,
+            isPresented: $showEraseConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(L10n.settingsEraseLocalData, role: .destructive) {
+                store.eraseLocalData()
+            }
+            Button(L10n.commonCancel, role: .cancel) {}
+        } message: {
+            Text(L10n.settingsEraseLocalDataConfirm(store.state.healthServiceName))
         }
         .navigationTitle(L10n.settingsTitle)
         .navigationBarTitleDisplayMode(.inline)

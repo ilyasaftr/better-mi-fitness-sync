@@ -32,6 +32,10 @@ final class SettingsStore: ObservableObject {
         var healthNeedsAction: Bool = false
         var loggedOut: Bool = false
         var logoutError: String?
+        var localRecordCount: Int64?
+        var erasingLocalData: Bool = false
+        var localDataMessage: String?
+        var localDataIsError: Bool = false
     }
 
     let metricKeys: [String]
@@ -85,6 +89,10 @@ final class SettingsStore: ObservableObject {
         snap.healthNeedsAction = s.healthNeedsAction
         snap.loggedOut = s.loggedOut
         snap.logoutError = s.logoutError
+        snap.localRecordCount = s.localRecordCount?.int64Value
+        snap.erasingLocalData = s.erasingLocalData
+        snap.localDataMessage = s.localDataMessage
+        snap.localDataIsError = s.localDataIsError
         state = snap
     }
 
@@ -103,6 +111,7 @@ final class SettingsStore: ObservableObject {
     func refreshHealth() { vm.refreshHealth() }
     func openHealth() { vm.openHealthService() }
     func runBgTest() { vm.runBackgroundRefreshTest() }
+    func eraseLocalData() { vm.eraseLocalData() }
     func logout() { vm.logout() }
     func consumeLoggedOut() { vm.consumeLoggedOut() }
 }

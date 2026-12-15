@@ -191,6 +191,12 @@
     <string name="settings_shortcuts_help">Gunakan App Intent “Sync Better Mi Fitness” atau Shortcuts untuk sinkron manual di latar.</string>
     <string name="settings_log_out">Keluar</string>
     <string name="settings_log_out_confirm">Kamu harus masuk lagi untuk sinkron. Data kesehatan yang sudah tersinkron tetap ada.</string>
+    <string name="settings_section_local_data">Data lokal</string>
+    <string name="settings_local_records">%d catatan tersimpan di perangkat ini</string>
+    <string name="settings_erase_local_data">Hapus data lokal</string>
+    <string name="settings_erase_local_data_confirm">Ini menghapus salinan data kesehatanmu yang tersimpan di aplikasi ini di perangkat ini. Datamu di %s dan di Mi Fitness tidak dihapus. Catatan di luar rentang sinkronisasi tidak akan kembali sampai kamu menyinkronkan periode itu lagi.</string>
+    <string name="settings_local_data_erased">Data lokal dihapus</string>
+    <string name="settings_erase_local_data_failed">Tidak dapat menghapus data lokal. Coba lagi.</string>
     <string name="common_cancel">Batal</string>
     <string name="settings_section_appearance">Tampilan</string>
     <string name="settings_dynamic_color">Warna dinamis</string>

@@ -199,6 +199,12 @@
     <string name="settings_shortcuts_help">Dùng App Intent "Sync Better Mi Fitness" hoặc Shortcuts để chạy đồng bộ nền thủ công.</string>
     <string name="settings_log_out">Đăng xuất</string>
     <string name="settings_log_out_confirm">Bạn sẽ cần đăng nhập lại để đồng bộ. Dữ liệu sức khỏe đã đồng bộ vẫn được giữ nguyên.</string>
+    <string name="settings_section_local_data">Dữ liệu cục bộ</string>
+    <string name="settings_local_records">%d bản ghi được lưu trên thiết bị này</string>
+    <string name="settings_erase_local_data">Xóa dữ liệu cục bộ</string>
+    <string name="settings_erase_local_data_confirm">Thao tác này xóa bản sao dữ liệu sức khỏe của bạn được lưu trong ứng dụng này trên thiết bị này. Dữ liệu của bạn trong %s và Mi Fitness không bị xóa. Các bản ghi ngoài phạm vi đồng bộ sẽ không quay lại cho đến khi bạn đồng bộ lại khoảng thời gian đó.</string>
+    <string name="settings_local_data_erased">Đã xóa dữ liệu cục bộ</string>
+    <string name="settings_erase_local_data_failed">Không thể xóa dữ liệu cục bộ. Hãy thử lại.</string>
     <string name="common_cancel">Hủy</string>
     <string name="settings_section_appearance">Giao diện</string>
     <string name="settings_dynamic_color">Màu động</string>

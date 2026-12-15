@@ -199,6 +199,12 @@
     <string name="settings_shortcuts_help">Gamitin ang "Sync Better Mi Fitness" App Intent o Shortcuts para sa manual na background run.</string>
     <string name="settings_log_out">Mag-log out</string>
     <string name="settings_log_out_confirm">Kailangan mong mag-sign in ulit para mag-sync. Mananatili ang na-sync mong health data.</string>
+    <string name="settings_section_local_data">Lokal na data</string>
+    <string name="settings_local_records">%d na record ang naka-save sa device na ito</string>
+    <string name="settings_erase_local_data">Burahin ang lokal na data</string>
+    <string name="settings_erase_local_data_confirm">Buburahin nito ang kopya ng iyong health data na naka-save sa app na ito sa device na ito. Hindi buburahin ang data mo sa %s at sa Mi Fitness. Hindi babalik ang mga record na nasa labas ng sync range mo hangga't hindi mo muling sini-sync ang panahong iyon.</string>
+    <string name="settings_local_data_erased">Nabura na ang lokal na data</string>
+    <string name="settings_erase_local_data_failed">Hindi nabura ang lokal na data. Subukan ulit.</string>
     <string name="common_cancel">Kanselahin</string>
     <string name="settings_section_appearance">Hitsura</string>
     <string name="settings_dynamic_color">Dynamic na kulay</string>

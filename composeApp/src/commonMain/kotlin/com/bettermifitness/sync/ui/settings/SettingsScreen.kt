@@ -165,6 +165,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                 ShortcutsHelpCard()
             }
 
+            LocalDataCard(
+                state = state,
+                healthName = healthName,
+                onErase = viewModel::eraseLocalData,
+            )
             AccountCard(onLogout = viewModel::logout, logoutError = state.logoutError)
             AboutCard()
 
@@ -412,6 +417,86 @@ private fun ShortcutsHelpCard() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         )
+    }
+}
+
+@Composable
+private fun LocalDataCard(
+    state: SettingsUiState,
+    healthName: String,
+    onErase: () -> Unit,
+) {
+    var showEraseConfirm by rememberSaveable { mutableStateOf(false) }
+    if (showEraseConfirm) {
+        AlertDialog(
+            onDismissRequest = { showEraseConfirm = false },
+            title = { Text(L10n.string(L10n.settingsEraseLocalData)) },
+            text = {
+                Text(L10n.stringFmt(L10n.settingsEraseLocalDataConfirm, healthName))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showEraseConfirm = false
+                        onErase()
+                    },
+                ) {
+                    Text(
+                        L10n.string(L10n.settingsEraseLocalData),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEraseConfirm = false }) {
+                    Text(L10n.string(L10n.commonCancel))
+                }
+            },
+        )
+    }
+    SettingsGroup(title = L10n.string(L10n.settingsSectionLocalData)) {
+        Text(
+            text = state.localRecordCount?.let { count ->
+                L10n.stringFmt(L10n.settingsLocalRecords, count)
+            } ?: L10n.string(L10n.healthChecking),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+        HorizontalDivider(
+            Modifier.padding(start = 14.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        )
+        TextButton(
+            onClick = { showEraseConfirm = true },
+            enabled = !state.erasingLocalData && (state.localRecordCount ?: 0L) > 0L,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+        ) {
+            if (state.erasingLocalData) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(8.dp))
+            }
+            Text(
+                L10n.string(L10n.settingsEraseLocalData),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+        state.localDataMessage?.let { message ->
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.localDataIsError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+        }
     }
 }
 

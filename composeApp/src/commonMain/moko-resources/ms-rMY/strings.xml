@@ -199,6 +199,12 @@
     <string name="settings_shortcuts_help">Gunakan "Sync Better Mi Fitness" App Intent atau Shortcuts untuk menjalankan sync latar belakang secara manual.</string>
     <string name="settings_log_out">Log keluar</string>
     <string name="settings_log_out_confirm">Anda perlu log masuk semula untuk sync. Data kesihatan yang telah di-sync akan kekal.</string>
+    <string name="settings_section_local_data">Data setempat</string>
+    <string name="settings_local_records">%d rekod disimpan pada peranti ini</string>
+    <string name="settings_erase_local_data">Padam data setempat</string>
+    <string name="settings_erase_local_data_confirm">Ini memadam salinan data kesihatan anda yang disimpan dalam aplikasi ini pada peranti ini. Data anda dalam %s dan Mi Fitness tidak dipadam. Rekod di luar julat penyegerakan anda tidak akan kembali sehingga anda menyegerakkan tempoh itu semula.</string>
+    <string name="settings_local_data_erased">Data setempat dipadam</string>
+    <string name="settings_erase_local_data_failed">Tidak dapat memadam data setempat. Cuba lagi.</string>
     <string name="common_cancel">Batal</string>
     <string name="settings_section_appearance">Penampilan</string>
     <string name="settings_dynamic_color">Warna dinamik</string>

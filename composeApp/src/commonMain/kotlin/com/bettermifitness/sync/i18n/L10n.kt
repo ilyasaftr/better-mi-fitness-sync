@@ -226,6 +226,12 @@ object L10n {
     val settingsShortcutsHelp get() = MR.strings.settings_shortcuts_help
     val settingsLogOut get() = MR.strings.settings_log_out
     val settingsLogOutConfirm get() = MR.strings.settings_log_out_confirm
+    val settingsSectionLocalData get() = MR.strings.settings_section_local_data
+    val settingsLocalRecords get() = MR.strings.settings_local_records
+    val settingsEraseLocalData get() = MR.strings.settings_erase_local_data
+    val settingsEraseLocalDataConfirm get() = MR.strings.settings_erase_local_data_confirm
+    val settingsLocalDataErased get() = MR.strings.settings_local_data_erased
+    val settingsEraseLocalDataFailed get() = MR.strings.settings_erase_local_data_failed
     val commonCancel get() = MR.strings.common_cancel
     val settingsSectionAppearance get() = MR.strings.settings_section_appearance
     val settingsDynamicColor get() = MR.strings.settings_dynamic_color

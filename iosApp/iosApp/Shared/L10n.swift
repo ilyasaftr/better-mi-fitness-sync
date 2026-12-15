@@ -139,6 +139,15 @@ enum L10n {
     static var settingsLastBackgroundSync: String { s(strings.settings_last_background_sync) }
     static var settingsShortcutsHelp: String { s(strings.settings_shortcuts_help) }
     static var settingsLogOut: String { s(strings.settings_log_out) }
+    static var settingsSectionLocalData: String { s(strings.settings_section_local_data) }
+    static func settingsLocalRecords(_ count: Int64) -> String {
+        f(strings.settings_local_records, [count])
+    }
+    static var settingsEraseLocalData: String { s(strings.settings_erase_local_data) }
+    static func settingsEraseLocalDataConfirm(_ service: String) -> String {
+        f(strings.settings_erase_local_data_confirm, [service])
+    }
+    static var commonCancel: String { s(strings.common_cancel) }
     static var settingsVersion: String { s(strings.settings_version) }
     static var settingsCredit: String { s(strings.settings_credit) }
     static var settingsCreditName: String { s(strings.settings_credit_name) }

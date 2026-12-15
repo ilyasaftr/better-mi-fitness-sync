@@ -199,6 +199,12 @@
     <string name="settings_shortcuts_help">Használja a “Sync Better Mi Fitness” alkalmazás cél vagy gyorsbillentyűjét a kézi háttérben futtatáshoz.</string>
     <string name="settings_log_out">Kijelentkezés</string>
     <string name="settings_log_out_confirm">A szinkronizáláshoz újbóli bejelentkezés szükséges. A szinkronizált egészségügyi adatok megmaradnak.</string>
+    <string name="settings_section_local_data">Helyi adatok</string>
+    <string name="settings_local_records">%d rekord tárolva ezen az eszközön</string>
+    <string name="settings_erase_local_data">Helyi adatok törlése</string>
+    <string name="settings_erase_local_data_confirm">Ez törli az egészségügyi adataid ebben az alkalmazásban, ezen az eszközön tárolt másolatát. A %s és a Mi Fitness adataid nem törlődnek. A szinkronizálási tartományodon kívüli rekordok csak akkor térnek vissza, ha újra szinkronizálod azt az időszakot.</string>
+    <string name="settings_local_data_erased">Helyi adatok törölve</string>
+    <string name="settings_erase_local_data_failed">A helyi adatokat nem sikerült törölni. Próbáld újra.</string>
     <string name="common_cancel">Mégsem</string>
     <string name="settings_section_appearance">Megjelenés</string>
     <string name="settings_dynamic_color">Dinamikus szín</string>

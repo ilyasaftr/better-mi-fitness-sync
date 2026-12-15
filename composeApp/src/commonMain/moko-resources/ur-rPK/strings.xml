@@ -199,6 +199,12 @@
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App Intent یا Shortcuts کو دستی بیک گراؤنڈ رن کے لیے استعمال کریں۔</string>
     <string name="settings_log_out">لاگ آؤٹ</string>
     <string name="settings_log_out_confirm">سنک کرنے کے لیے آپ کو دوبارہ سائن ان کرنا ہوگا۔ سنک شدہ صحت کا ڈیٹا اپنی جگہ رہے گا۔</string>
+    <string name="settings_section_local_data">مقامی ڈیٹا</string>
+    <string name="settings_local_records">اس ڈیوائس پر %d ریکارڈ محفوظ ہیں</string>
+    <string name="settings_erase_local_data">مقامی ڈیٹا مٹائیں</string>
+    <string name="settings_erase_local_data_confirm">یہ اس ڈیوائس پر اس ایپ میں محفوظ آپ کے صحت کے ڈیٹا کی نقل کو حذف کر دے گا۔ %s اور Mi Fitness میں آپ کا ڈیٹا حذف نہیں ہوگا۔ آپ کی ہم آہنگی کی حد سے باہر کے ریکارڈ اس وقت تک واپس نہیں آئیں گے جب تک آپ اس مدت کو دوبارہ ہم آہنگ نہ کریں۔</string>
+    <string name="settings_local_data_erased">مقامی ڈیٹا مٹا دیا گیا</string>
+    <string name="settings_erase_local_data_failed">مقامی ڈیٹا نہیں مٹایا جا سکا۔ دوبارہ کوشش کریں۔</string>
     <string name="common_cancel">منسوخ کریں</string>
     <string name="settings_section_appearance">ظاہری شکل</string>
     <string name="settings_dynamic_color">متحرک رنگ</string>

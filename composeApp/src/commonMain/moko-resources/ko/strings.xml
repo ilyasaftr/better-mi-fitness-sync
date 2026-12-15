@@ -199,6 +199,12 @@
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App Intent 또는 단축어를 사용하여 수동 백그라운드 실행이 가능합니다.</string>
     <string name="settings_log_out">로그아웃</string>
     <string name="settings_log_out_confirm">동기화하려면 다시 로그인해야 합니다. 동기화된 건강 데이터는 그대로 유지됩니다.</string>
+    <string name="settings_section_local_data">로컬 데이터</string>
+    <string name="settings_local_records">이 기기에 %d개의 기록이 저장되어 있습니다</string>
+    <string name="settings_erase_local_data">로컬 데이터 지우기</string>
+    <string name="settings_erase_local_data_confirm">이 기기의 이 앱에 저장된 건강 데이터 사본을 삭제합니다. %s 및 Mi Fitness의 데이터는 삭제되지 않습니다. 동기화 범위 밖의 기록은 해당 기간을 다시 동기화할 때까지 돌아오지 않습니다.</string>
+    <string name="settings_local_data_erased">로컬 데이터를 지웠습니다</string>
+    <string name="settings_erase_local_data_failed">로컬 데이터를 지우지 못했습니다. 다시 시도하세요.</string>
     <string name="common_cancel">취소</string>
     <string name="settings_section_appearance">모양</string>
     <string name="settings_dynamic_color">동적 색상</string>
