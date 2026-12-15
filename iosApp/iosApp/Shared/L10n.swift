@@ -157,8 +157,6 @@ enum L10n {
     static var backgroundRestricted: String { s(strings.background_restricted) }
     static var backgroundUnknown: String { s(strings.background_unknown) }
 
-    static var commonCancel: String { s(strings.common_cancel) }
-
     // History sync
     static var historySyncOlder: String { s(strings.history_sync_older) }
     static var historySyncOlderDetail: String { s(strings.history_sync_older_detail) }
