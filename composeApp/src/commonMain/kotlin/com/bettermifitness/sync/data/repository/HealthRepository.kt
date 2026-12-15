@@ -875,7 +875,17 @@ class HealthRepository(
                     healthWriter.supportedWeightCompositionFields(),
                 )
             ) {
-                WeightSyncDirection.NONE -> 0
+                WeightSyncDirection.NONE -> {
+                    // No new measurement to ingest, but a pending
+                    // weight record from an earlier failed write still
+                    // retries from the store.
+                    ingestAndDestinationWrite(
+                        CloudRecordMapper.METRIC_WEIGHT,
+                        fetchedCount = 0,
+                        records = emptyList(),
+                    )
+                    0
+                }
                 WeightSyncDirection.MI_TO_HEALTH -> {
                     // Only the Mi-to-Health direction ingests: a
                     // Health-originated measurement uploaded to Mi is
@@ -1044,7 +1054,8 @@ class HealthRepository(
         hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
         syncedState: Result<BoundSyncedWorkoutState>,
     ): Int {
-        if (parsed.isEmpty()) return 0
+        // No early return on an empty fetch: FAILED workouts from
+        // earlier syncs still retry from the store below.
         // Marks and generation were captured before fetching: if
         // logout or an account change lands mid-sync, the
         // generation advances and this run's mark writes are
