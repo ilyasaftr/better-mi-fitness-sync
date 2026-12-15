@@ -92,13 +92,6 @@ class HistoryPeriodPlannerTest {
         )
     }
 
-    @Test
-    fun shouldStopEntire_emptyStreakOnlyAfterData() {
-        assertTrue(HistoryPeriodPlanner.shouldStopEntire(true, 12, 20))
-        assertEquals(false, HistoryPeriodPlanner.shouldStopEntire(true, 11, 20))
-        assertEquals(false, HistoryPeriodPlanner.shouldStopEntire(false, 12, 20))
-        assertTrue(HistoryPeriodPlanner.shouldStopEntire(false, 60, 60))
-    }
 }
 
 class HistorySyncEngineTest {
@@ -137,17 +130,54 @@ class HistorySyncEngineTest {
     }
 
     @Test
-    fun entireHistory_stopsAfterEmptyStreak() = runBlocking {
+    fun entireHistory_stopsWhenProbeFindsNothingOlder() = runBlocking {
         var calls = 0
-        val runner = RecordingRunner { _, _ ->
-            calls++
-            success(records = if (calls == 1) 10 else 0)
-        }
+        // Data in the first period, then empty; probe says nothing
+        // older exists, so one empty period ends the run.
+        val runner = RecordingRunner(
+            handler = { _, _ ->
+                calls++
+                success(records = if (calls == 1) 10 else 0)
+            },
+            hasOlder = { false },
+        )
         val engine = engine(runner)
         engine.start(HistoryRangeChoice.ENTIRE)
         val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
-        assertEquals(1 + HistoryPeriodPlanner.EMPTY_STREAK_LIMIT, done.periodsDone)
+        assertEquals(2, done.periodsDone)
         assertTrue(done.foundData)
+    }
+
+    @Test
+    fun entireHistory_crossesLongEmptyGapWhenProbeFindsOlder() = runBlocking {
+        var calls = 0
+        // 20 empty periods (past the old 12-period cap), then data
+        // again, then empty with nothing older.
+        val runner = RecordingRunner(
+            handler = { _, _ ->
+                calls++
+                success(records = if (calls == 1 || calls == 22) 10 else 0)
+            },
+            hasOlder = { calls < 22 },
+        )
+        val engine = engine(runner)
+        engine.start(HistoryRangeChoice.ENTIRE)
+        val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertEquals(23, done.periodsDone)
+        assertTrue(done.foundData)
+    }
+
+    @Test
+    fun entireHistory_noDataAtAllStopsAfterProbe() = runBlocking {
+        val runner = RecordingRunner(
+            handler = { _, _ -> success(records = 0) },
+            hasOlder = { false },
+        )
+        val engine = engine(runner)
+        engine.start(HistoryRangeChoice.ENTIRE)
+        val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertEquals(1, done.periodsDone)
+        assertEquals(false, done.foundData)
     }
 
     @Test
@@ -239,6 +269,7 @@ class HistorySyncEngineTest {
 
     private class RecordingRunner(
         private val handler: suspend (from: String, windowBound: Boolean) -> SyncRunResult,
+        private val hasOlder: () -> Boolean = { false },
     ) : HealthSyncRunner {
         val windows = mutableListOf<Pair<String, Boolean>>()
         private val progress = MutableStateFlow(SyncProgress())
@@ -253,6 +284,10 @@ class HistorySyncEngineTest {
             windows += from to windowBound
             return handler(from, windowBound)
         }
+        override suspend fun hasHistoryDataBefore(
+            endEpochSeconds: Long,
+            enabled: Set<String>,
+        ): Boolean = hasOlder()
         override fun resetProgress() = Unit
     }
 

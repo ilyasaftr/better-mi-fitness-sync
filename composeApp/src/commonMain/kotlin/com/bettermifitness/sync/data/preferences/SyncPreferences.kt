@@ -257,17 +257,10 @@ class SyncPreferences(
                 entries.mapValues { (id, entry) ->
                     "$id=${entry.summaryFingerprint}=${entry.contentFingerprint}"
                 }).values
-            // Identity starts with the workout start time; keep the newest
-            // entries so the set cannot grow without bound.
-            prefs[SYNCED_WORKOUTS_KEY] = merged
-                .sortedByDescending {
-                    // Identity is the destination start; legacy
-                    // entries carry start:activityType. Parse the
-                    // start from either format.
-                    it.substringBefore("=").substringBefore(":").toLongOrNull() ?: 0L
-                }
-                .take(MAX_SYNCED_WORKOUTS)
-                .toSet()
+            // No cap: an entire-history backfill can sync more workouts
+            // than any fixed mark limit, and evicting old marks would
+            // rewrite those workouts on the next run.
+            prefs[SYNCED_WORKOUTS_KEY] = merged.toSet()
         }
     }
 
@@ -386,7 +379,6 @@ class SyncPreferences(
         private val SYNCED_WORKOUTS_KEY = stringSetPreferencesKey("synced_workouts")
         private val SYNCED_WORKOUTS_GENERATION_KEY =
             longPreferencesKey("synced_workouts_generation")
-        private const val MAX_SYNCED_WORKOUTS = 1000
         private val HISTORY_STATUS_KEY = stringPreferencesKey("history_sync_status")
         private val HISTORY_CHOICE_KEY = stringPreferencesKey("history_sync_choice")
         private val HISTORY_START_KEY = longPreferencesKey("history_sync_start")

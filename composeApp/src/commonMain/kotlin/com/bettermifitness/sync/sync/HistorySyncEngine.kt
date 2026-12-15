@@ -182,18 +182,46 @@ class HistorySyncEngine(
         try {
             store.saveHistoryState(current)
             var firstPeriod = true
+            // Entire history has no period cap. After the first empty
+            // period of a streak, probe the server the way the official
+            // full pull does (no start bound): if nothing older exists
+            // for any enabled metric, history is exhausted. If older
+            // data exists, it is older than this empty period too, so
+            // the streak continues without probing again until data
+            // reappears. A probe failure fails the run for manual
+            // resume instead of falsely completing.
+            var probedEmptyStreak = -1
+            var entireExhausted = false
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val mainPeriod = HistoryPeriodPlanner.nextPeriod(
                     current.cursorEpochSeconds,
                     current.startEpochSeconds,
                 )
+                if (current.choice == HistoryRangeChoice.ENTIRE &&
+                    current.emptyStreak > 0 &&
+                    current.emptyStreak != probedEmptyStreak &&
+                    !entireExhausted
+                ) {
+                    probedEmptyStreak = current.emptyStreak
+                    entireExhausted = try {
+                        !coordinator.hasHistoryDataBefore(
+                            endEpochSeconds = current.cursorEpochSeconds,
+                            enabled = current.enabledMetrics,
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        current = current.copy(
+                            status = HistorySyncStatus.FAILED,
+                            message = e.message ?: "History check failed",
+                        )
+                        store.saveHistoryState(current)
+                        return
+                    }
+                }
                 val entireDone = current.choice == HistoryRangeChoice.ENTIRE &&
-                    HistoryPeriodPlanner.shouldStopEntire(
-                        current.foundData,
-                        current.emptyStreak,
-                        current.periodsDone,
-                    )
+                    entireExhausted
                 val retryStart = if (mainPeriod == null || entireDone) {
                     current.failedPeriodStarts.minOrNull()
                 } else {
