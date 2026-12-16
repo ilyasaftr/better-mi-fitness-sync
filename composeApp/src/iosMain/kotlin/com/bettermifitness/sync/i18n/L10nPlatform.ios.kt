@@ -17,7 +17,7 @@ actual object L10nPlatform {
         resource.format(*args).localized()
 
     actual fun groupedCount(value: Long): String =
-        decimalFormatter().stringFromNumber(NSNumber.numberWithLongLong(value))
+        decimalFormatter().stringFromNumber(NSNumber(longLong = value))
             ?: value.toString()
 
     actual fun decimalSeparator(): Char =
