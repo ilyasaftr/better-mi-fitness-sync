@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
-import org.jetbrains.compose.resources.DrawableResource
+import androidx.annotation.DrawableRes
 
 /** Semantic tone for banners, chips, and status cards. */
 enum class StatusTone {
@@ -89,7 +89,7 @@ fun StatusBanner(
     detail: String,
     tone: StatusTone,
     modifier: Modifier = Modifier,
-    icon: DrawableResource? = null,
+    @DrawableRes icon: Int? = null,
     actions: (@Composable () -> Unit)? = null,
 ) {
     val colors = statusToneColors(tone)

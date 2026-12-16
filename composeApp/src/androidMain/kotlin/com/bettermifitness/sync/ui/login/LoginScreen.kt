@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.i18n.string
 import com.bettermifitness.sync.platform.getPlainText
 import com.bettermifitness.sync.platform.loginKeyboardOptions
 import com.bettermifitness.sync.platform.setPlainText

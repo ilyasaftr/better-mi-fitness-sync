@@ -1,5 +1,6 @@
 package com.bettermifitness.sync.ui.home
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.data.preferences.AvatarStore
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.i18n.string
 import com.bettermifitness.sync.sync.SyncOutcome
 import kotlinx.coroutines.launch
 import com.bettermifitness.sync.theme.BrandColors
@@ -465,7 +467,7 @@ private fun planSummary(state: HomeUiState): String {
 
 @Composable
 private fun SetupRow(
-    icon: org.jetbrains.compose.resources.DrawableResource,
+    @DrawableRes icon: Int,
     badgeColor: Color,
     title: String,
     detail: String? = null,
