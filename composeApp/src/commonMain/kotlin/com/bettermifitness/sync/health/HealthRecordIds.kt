@@ -16,13 +16,14 @@ object HealthRecordIds {
     const val HEART_RATE_WINDOW_SEC = 5 * 60L
 
     /**
-     * Added to hourly steps/distance/calorie record versions whose values were reduced
-     * by workout-overlap subtraction (issue #51). Platforms keep the highest-versioned
-     * record per id, and corrected values are always lower than the inflated ones they
-     * replace — without the bump the correction would lose. 1e12 exceeds any
-     * counterVersion reachable under the normalizer caps (200k steps * 1e6).
+     * Version epoch for background pieces split around workouts (issue
+     * #106). The previous subtraction scheme (issue #51) wrote adjusted
+     * 15-minute buckets at counterVersion + 1e12; pieces carry a new
+     * epoch above that so a corrected piece with a lower value still
+     * wins if the delete-before-rewrite of its predecessor fails.
+     * 2e12 exceeds any counterVersion under the normalizer caps.
      */
-    const val WORKOUT_ADJUSTMENT_VERSION_BUMP = 1_000_000_000_000L
+    const val GEOMETRY_VERSION_EPOCH_BUMP = 2_000_000_000_000L
 
     fun heartRateWindow(windowStartEpochSec: Long): String =
         "mifit-hr-$windowStartEpochSec"
@@ -50,6 +51,29 @@ object HealthRecordIds {
 
     fun activeCalories(startSec: Long): String =
         "mifit-kcal-$startSec"
+
+    /** Untouched 15-minute background bucket ID (pre-#106 geometry). */
+    fun stepsBucket(bucketStartSec: Long): String = steps(bucketStartSec) + ":15m"
+
+    fun distanceBucket(bucketStartSec: Long): String = distance(bucketStartSec) + ":15m"
+
+    fun activeCaloriesBucket(bucketStartSec: Long): String =
+        activeCalories(bucketStartSec) + ":15m"
+
+    /**
+     * Background piece split around a workout (issue #106). The ID is
+     * deterministic from the piece bounds ([endSec] end-inclusive, as
+     * stored), so a boundary correction produces a new ID and the old
+     * piece is retired by ID instead of silently overlapping.
+     */
+    fun stepsPiece(startSec: Long, endSec: Long): String =
+        "mifit-steps-$startSec-$endSec:piece"
+
+    fun distancePiece(startSec: Long, endSec: Long): String =
+        "mifit-dist-$startSec-$endSec:piece"
+
+    fun activeCaloriesPiece(startSec: Long, endSec: Long): String =
+        "mifit-kcal-$startSec-$endSec:piece"
 
     fun legacyActivityIds(starts: List<Long>, idOf: (Long) -> String): List<String> =
         starts.map { idOf(it - it.mod(3600L)) }.distinct()

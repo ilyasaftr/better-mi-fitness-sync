@@ -233,12 +233,16 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 endZoneOffset = ZoneOffsetResolver.fromMiOrSystem(record.tzIn15Min, end),
                 count = record.steps.toLong(),
                 metadata = Metadata.manualEntry(
-                    clientRecordId = HealthRecordIds.steps(ts) + ":15m",
+                    clientRecordId = if (record.workoutAdjusted) {
+                        HealthRecordIds.stepsPiece(ts, record.endTime ?: ts + 899)
+                    } else {
+                        HealthRecordIds.stepsBucket(ts)
+                    },
                     // Higher step counts during the day should replace earlier partial buckets.
-                    // Workout-adjusted buckets carry a bump so the (lower) corrected value
-                    // still overwrites previously synced inflated history (issue #51).
+                    // Pieces split around workouts carry the geometry epoch so a
+                    // corrected lower value still wins (issue #106).
                     clientRecordVersion = HealthRecordIds.counterVersion(record.steps.toLong(), ts) +
-                        if (record.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                        HealthRecordIds.GEOMETRY_VERSION_EPOCH_BUMP,
                 ),
             )
         }
@@ -259,13 +263,17 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 endZoneOffset = ZoneOffsetResolver.fromMiOrSystem(s.tzIn15Min, Instant.ofEpochSecond(s.endTime)),
                 distance = Length.meters(s.meters),
                 metadata = Metadata.manualEntry(
-                    clientRecordId = HealthRecordIds.distance(s.startTime) + ":15m",
-                    // Counter-based so mid-day growth still wins; adjusted buckets carry a
-                    // bump so the correction overwrites inflated history (issue #51).
+                    clientRecordId = if (s.workoutAdjusted) {
+                        HealthRecordIds.distancePiece(s.startTime, s.endTime)
+                    } else {
+                        HealthRecordIds.distanceBucket(s.startTime)
+                    },
+                    // Counter-based so mid-day growth still wins; pieces carry the geometry
+                    // epoch so corrections win (issue #106).
                     clientRecordVersion = HealthRecordIds.counterVersion(
                         (s.meters * 1000).roundToLong(),
                         s.startTime,
-                    ) + if (s.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                    ) + HealthRecordIds.GEOMETRY_VERSION_EPOCH_BUMP,
                 ),
             )
         }
@@ -308,13 +316,17 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                 endZoneOffset = ZoneOffsetResolver.fromMiOrSystem(s.tzIn15Min, Instant.ofEpochSecond(s.endTime)),
                 energy = Energy.kilocalories(s.kilocalories),
                 metadata = Metadata.manualEntry(
-                    clientRecordId = HealthRecordIds.activeCalories(s.startTime) + ":15m",
-                    // Counter-based so mid-day growth still wins; adjusted buckets carry a
-                    // bump so the correction overwrites inflated history (issue #51).
+                    clientRecordId = if (s.workoutAdjusted) {
+                        HealthRecordIds.activeCaloriesPiece(s.startTime, s.endTime)
+                    } else {
+                        HealthRecordIds.activeCaloriesBucket(s.startTime)
+                    },
+                    // Counter-based so mid-day growth still wins; pieces carry the geometry
+                    // epoch so corrections win (issue #106).
                     clientRecordVersion = HealthRecordIds.counterVersion(
                         (s.kilocalories * 1000).roundToLong(),
                         s.startTime,
-                    ) + if (s.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                    ) + HealthRecordIds.GEOMETRY_VERSION_EPOCH_BUMP,
                 ),
             )
         }

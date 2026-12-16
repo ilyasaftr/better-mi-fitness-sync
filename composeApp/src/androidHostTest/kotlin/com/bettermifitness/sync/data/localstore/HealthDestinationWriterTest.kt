@@ -412,6 +412,239 @@ class HealthDestinationWriterTest {
         }
     }
 
+    private fun stepsPieces(
+        bucket: Long,
+        vararg pieces: Triple<Long, Long, Int>,
+    ) = CloudRecordMapper.steps(
+        pieces.map { (start, end, steps) ->
+            StepsRecord(
+                date = start.toString(),
+                steps = steps,
+                endTime = end,
+                workoutAdjusted = true,
+            )
+        },
+        now,
+        null,
+        source = SyncMethod.MI_CLOUD,
+    )
+
+    private fun legacyTombstone(bucket: Long) =
+        CloudRecordMapper.legacyActivityTombstone(
+            CloudRecordMapper.METRIC_STEPS, bucket, now, null, SyncMethod.MI_CLOUD,
+        )
+
+    @Test
+    fun rangeReplacement_migratesLegacyBucketAndIsIdempotent() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val bucket = t - 900
+            // Pre-#106 local row: adjusted 15-minute bucket, written.
+            store.upsert(
+                "account-a",
+                listOf(
+                    LocalHealthRecord(
+                        fingerprint = "mifit-steps-$bucket:15m",
+                        metric = "steps",
+                        timestampSeconds = bucket,
+                        endTimestampSeconds = bucket + 899,
+                        value = 700.0,
+                        source = SyncMethod.MI_CLOUD,
+                        payloadJson = "",
+                        observedAtSeconds = now,
+                        flags = CloudRecordMapper.FLAG_WORKOUT_ADJUSTED,
+                    ),
+                ),
+            )
+            writer.writePending("account-a", setOf("steps"))
+            assertTrue(fake.deletedRefs.isEmpty())
+
+            // New geometry: two pieces around a workout. The legacy
+            // bucket row retires and its :15m Health record is
+            // deleted by ID after the pieces land.
+            val pieces = stepsPieces(
+                bucket,
+                Triple(bucket, bucket + 299, 300),
+                Triple(bucket + 600, bucket + 899, 200),
+            )
+            val replaced = store.replaceRange(
+                accountId = "account-a",
+                metric = "steps",
+                rangeStartSeconds = bucket,
+                rangeEndExclusiveSeconds = bucket + 900,
+                records = pieces,
+                tombstones = listOf(legacyTombstone(bucket)),
+            )
+            assertEquals(2, replaced.upsert.inserted)
+            val written = writer.writePending("account-a", setOf("steps"))
+            assertEquals(2, written.written)
+            val deletedIds = fake.deletedRefs.flatMap { it.candidateIds }
+            assertTrue("mifit-steps-$bucket:15m" in deletedIds, "$deletedIds")
+            assertEquals(2L, store.recordCount("account-a"))
+            assertEquals(0L, store.pendingCount("account-a"))
+
+            // Repeated sync: duplicates only, no rewrite, no re-delete,
+            // and a plain re-ingest of the legacy bucket cannot
+            // resurrect the retired tombstone.
+            val deletesBefore = fake.deletedRefs.size
+            val writesBefore = fake.stepsWrites.size
+            val again = store.replaceRange(
+                accountId = "account-a",
+                metric = "steps",
+                rangeStartSeconds = bucket,
+                rangeEndExclusiveSeconds = bucket + 900,
+                records = pieces,
+                tombstones = listOf(legacyTombstone(bucket)),
+            )
+            assertEquals(2, again.upsert.duplicatesSkipped)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(
+                        StepsRecord(
+                            date = bucket.toString(),
+                            steps = 1200,
+                            endTime = bucket + 899,
+                        ),
+                    ),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            val idle = writer.writePending("account-a", setOf("steps"))
+            assertEquals(0, idle.written)
+            assertEquals(deletesBefore, fake.deletedRefs.size)
+            assertEquals(writesBefore, fake.stepsWrites.size)
+            assertEquals(2L, store.recordCount("account-a"))
+        }
+    }
+
+    @Test
+    fun rangeReplacement_boundaryCorrectionRetiresOldPieces() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val bucket = t - 900
+            suspend fun replaceAndWrite(
+                pieces: List<LocalHealthRecord>,
+                tombstones: List<LocalHealthRecord> = emptyList(),
+            ) {
+                store.replaceRange(
+                    accountId = "account-a",
+                    metric = "steps",
+                    rangeStartSeconds = bucket,
+                    rangeEndExclusiveSeconds = bucket + 900,
+                    records = pieces,
+                    tombstones = tombstones,
+                )
+                writer.writePending("account-a", setOf("steps"))
+            }
+            replaceAndWrite(
+                stepsPieces(
+                    bucket,
+                    Triple(bucket, bucket + 299, 300),
+                    Triple(bucket + 600, bucket + 899, 200),
+                ),
+                listOf(legacyTombstone(bucket)),
+            )
+            assertEquals(2L, store.recordCount("account-a"))
+
+            // Workout boundary moves: old pieces retire by ID, new
+            // pieces land, nothing overlaps or double-counts locally.
+            fake.deletedRefs.clear()
+            replaceAndWrite(
+                stepsPieces(
+                    bucket,
+                    Triple(bucket, bucket + 119, 100),
+                    Triple(bucket + 480, bucket + 899, 250),
+                ),
+                listOf(legacyTombstone(bucket)),
+            )
+            val deletedIds = fake.deletedRefs.flatMap { it.candidateIds }
+            assertTrue(
+                "mifit-steps-$bucket-${bucket + 299}:piece" in deletedIds,
+                "$deletedIds",
+            )
+            assertTrue(
+                "mifit-steps-${bucket + 600}-${bucket + 899}:piece" in deletedIds,
+                "$deletedIds",
+            )
+            assertEquals(2L, store.recordCount("account-a"))
+            assertEquals(0L, store.pendingCount("account-a"))
+
+            // Workout removed: legacy bucket returns through the
+            // authoritative replacement, pieces retire.
+            fake.deletedRefs.clear()
+            replaceAndWrite(
+                CloudRecordMapper.steps(
+                    listOf(
+                        StepsRecord(
+                            date = bucket.toString(),
+                            steps = 1200,
+                            endTime = bucket + 899,
+                        ),
+                    ),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            assertEquals(1L, store.recordCount("account-a"))
+            assertEquals(1200, fake.stepsWrites.last().single().steps)
+            val pieceDeletes = fake.deletedRefs.flatMap { it.candidateIds }
+            assertTrue(
+                "mifit-steps-$bucket-${bucket + 119}:piece" in pieceDeletes,
+                "$pieceDeletes",
+            )
+        }
+    }
+
+    @Test
+    fun rangeReplacement_failedWriteKeepsLegacyUntilRetry() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val bucket = t - 900
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(
+                        StepsRecord(
+                            date = bucket.toString(),
+                            steps = 1200,
+                            endTime = bucket + 899,
+                        ),
+                    ),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            writer.writePending("account-a", setOf("steps"))
+            store.replaceRange(
+                accountId = "account-a",
+                metric = "steps",
+                rangeStartSeconds = bucket,
+                rangeEndExclusiveSeconds = bucket + 900,
+                records = stepsPieces(bucket, Triple(bucket, bucket + 299, 300)),
+                tombstones = listOf(legacyTombstone(bucket)),
+            )
+            fake.failNextWrite = true
+            val failed = writer.writePending("account-a", setOf("steps"))
+            assertEquals(1, failed.failed)
+            // Replacement did not land, so the legacy Health record
+            // must not be deleted yet.
+            assertTrue(fake.deletedRefs.isEmpty())
+            val retried = writer.writePending("account-a", setOf("steps"))
+            assertEquals(1, retried.written)
+            val deletedIds = fake.deletedRefs.flatMap { it.candidateIds }
+            assertTrue("mifit-steps-$bucket:15m" in deletedIds, "$deletedIds")
+            assertEquals(1L, store.recordCount("account-a"))
+        }
+    }
+
     private fun writer(
         store: LocalHealthRecordStore,
         fake: FakeHealthWriter,

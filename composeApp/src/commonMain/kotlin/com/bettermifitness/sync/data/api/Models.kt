@@ -123,8 +123,9 @@ data class StepsRecord(
     /** Mi `timezone` from the earliest sample in the activity interval, if present. */
     val tzIn15Min: Int? = null,
     /**
-     * True when workout-overlap steps were subtracted (issue #51). Writers use it
-     * to bump the record version so the correction overwrites inflated history.
+     * True for a background piece split around a workout window
+     * (issue #106): bounds are the true piece bounds, the ID is
+     * derived from them, and writers use the geometry version epoch.
      */
     val workoutAdjusted: Boolean = false,
     val endTime: Long? = null,
@@ -187,8 +188,9 @@ data class DistanceSample(
     /** Mi `timezone` from the earliest sample in the activity interval, if present. */
     val tzIn15Min: Int? = null,
     /**
-     * True when workout-overlap distance was subtracted (issue #51). Writers use it
-     * to bump the record version so the correction overwrites inflated history.
+     * True for a background piece split around a workout window
+     * (issue #106): bounds are the true piece bounds, the ID is
+     * derived from them, and writers use the geometry version epoch.
      */
     val workoutAdjusted: Boolean = false,
 )
@@ -203,8 +205,9 @@ data class ActiveCaloriesSample(
     /** Mi `timezone` from the earliest sample in the activity interval, if present. */
     val tzIn15Min: Int? = null,
     /**
-     * True when workout-overlap calories were subtracted (issue #51). Writers use it
-     * to bump the record version so the correction overwrites inflated history.
+     * True for a background piece split around a workout window
+     * (issue #106): bounds are the true piece bounds, the ID is
+     * derived from them, and writers use the geometry version epoch.
      */
     val workoutAdjusted: Boolean = false,
 )

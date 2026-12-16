@@ -86,6 +86,14 @@ class HealthDestinationWriter(
                 break
             }
         }
+        // Range-replacement retirements (issue #106) delete their
+        // Health copies only after the replacement records are
+        // written; a failed write keeps the old records until the
+        // retry lands. This also runs when nothing was pending, so a
+        // process death between write and delete still migrates.
+        if (result.failed == 0) {
+            processRetirements(accountId, familyMetrics)
+        }
         if (result.written > 0 || result.failed > 0) {
             LocalStoreLog.info(
                 "destination-write metrics=${familyMetrics.sorted()} " +
@@ -256,6 +264,38 @@ class HealthDestinationWriter(
         }
         onWorkoutProgress?.invoke(pending.size, pending.size)
         return result
+    }
+
+    /**
+     * Deletes Health copies of records retired by a range replacement
+     * and finalizes them as tombstones. Deletion is best-effort per
+     * ID, like correction rewrites: a missing record (already deleted
+     * or never written) must not block the migration.
+     */
+    private suspend fun processRetirements(
+        accountId: String,
+        familyMetrics: Set<String>,
+    ) {
+        val retirePending = store.retirePending(accountId, familyMetrics)
+        if (retirePending.isEmpty()) return
+        val refs = retirePending.map { item ->
+            HealthRecordRef(
+                metric = item.record.metric,
+                timestampSeconds = item.record.timestampSeconds,
+                externalId = item.externalId
+                    ?: CloudRecordMapper.externalId(item.record),
+                candidateIds = CloudRecordMapper.deleteCandidateIds(item.record),
+            )
+        }
+        deleter.deleteRecords(refs)
+        store.finalizeRetired(
+            accountId,
+            retirePending.map { it.record.fingerprint },
+        )
+        LocalStoreLog.info(
+            "destination-retire metrics=${familyMetrics.sorted()} " +
+                "retired=${retirePending.size}",
+        )
     }
 
     /** Deletes the previous Health copy of corrected records first. */

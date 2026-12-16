@@ -51,6 +51,14 @@ enum class DestinationState {
     PENDING,
     WRITTEN,
     FAILED,
+
+    /**
+     * Retired by a range replacement (issue #106); the Health copy is
+     * deleted once the replacement write succeeds, then the row stays
+     * as a RETIRED tombstone so duplicate re-ingest cannot resurrect it.
+     */
+    RETIRE_PENDING,
+    RETIRED,
     ;
 
     companion object {
@@ -69,6 +77,12 @@ data class PendingDestinationRecord(
     /** Destination-side ID of the previous write, for delete-before-rewrite. */
     val externalId: String?,
     val lastError: String?,
+)
+
+/** Outcome of a range replacement: upsert counts plus retired rows. */
+data class RangeReplaceResult(
+    val upsert: UpsertResult,
+    val retired: List<PendingDestinationRecord>,
 )
 
 /** Outcome of one upsert batch: new, duplicate, and corrected counts. */
