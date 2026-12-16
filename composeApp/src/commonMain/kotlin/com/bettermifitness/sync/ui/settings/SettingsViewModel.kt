@@ -3,6 +3,8 @@ package com.bettermifitness.sync.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.i18n.L10nPlatform
+import com.bettermifitness.sync.util.LocalDataSizeFormatter
 import com.bettermifitness.sync.AutoSyncPlatform
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
@@ -61,6 +63,12 @@ data class SettingsUiState(
     val logoutError: String? = null,
     /** Records in the local store for the signed-in account; null while loading. */
     val localRecordCount: Long? = null,
+    /**
+     * Preformatted "6,835 records · 4.2 MB": the count is the signed-in
+     * account's, the size is the whole local database's used pages.
+     * Null while loading.
+     */
+    val localDataLabel: String? = null,
     val erasingLocalData: Boolean = false,
     val localDataMessage: String? = null,
     val localDataIsError: Boolean = false,
@@ -175,6 +183,7 @@ class SettingsViewModel(
             loggedOut = local.loggedOut,
             logoutError = local.logoutError,
             localRecordCount = local.localRecordCount,
+            localDataLabel = local.localDataLabel,
             erasingLocalData = local.erasingLocalData,
             localDataMessage = local.localDataMessage,
             localDataIsError = local.localDataIsError,
@@ -205,16 +214,31 @@ class SettingsViewModel(
     fun refreshLocalData() {
         viewModelScope.launch {
             val accountId = session.activeUserIdOrNull
-            val count = if (accountId == null) {
-                null
-            } else {
+            var count: Long? = null
+            var label: String? = null
+            if (accountId != null) {
                 try {
-                    localStore.recordCount(accountId)
+                    count = localStore.recordCount(accountId)
+                    val sizeLabel = try {
+                        LocalDataSizeFormatter.format(
+                            localStore.databaseSizeBytes(),
+                            L10nPlatform.decimalSeparator(),
+                        )
+                    } catch (_: Exception) {
+                        // Count still shows; only the size is unknown.
+                        "—"
+                    }
+                    label = L10n.textFmt(
+                        L10n.settingsLocalRecords,
+                        L10nPlatform.groupedCount(count),
+                        sizeLabel,
+                    )
                 } catch (_: Exception) {
-                    null
+                    count = null
+                    label = null
                 }
             }
-            localState.update { it.copy(localRecordCount = count) }
+            localState.update { it.copy(localRecordCount = count, localDataLabel = label) }
         }
     }
 
@@ -249,6 +273,9 @@ class SettingsViewModel(
                         localDataIsError = false,
                     )
                 }
+                // Used pages shrink once the rows are gone; re-read the
+                // count and size instead of leaving the old label up.
+                refreshLocalData()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -380,7 +407,7 @@ class SettingsViewModel(
                 // Stored credentials are still restorable: stay signed in
                 // and let the user retry instead of reporting a logout
                 // that a later restore would silently undo.
-                localState.update { it.copy(logoutError = "Logout failed — try again") }
+                localState.update { it.copy(logoutError = L10n.text(L10n.settingsLogOutFailed)) }
             }
         }
     }
@@ -405,6 +432,7 @@ class SettingsViewModel(
         val loggedOut: Boolean = false,
         val logoutError: String? = null,
         val localRecordCount: Long? = null,
+        val localDataLabel: String? = null,
         val erasingLocalData: Boolean = false,
         val localDataMessage: String? = null,
         val localDataIsError: Boolean = false,

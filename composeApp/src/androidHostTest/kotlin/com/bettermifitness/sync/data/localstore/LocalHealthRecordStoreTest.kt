@@ -216,6 +216,33 @@ class LocalHealthRecordStoreTest {
         }
     }
 
+    @Test
+    fun databaseSizeBytesCountsUsedPagesAndShrinksAfterErase() = runBlocking {
+        withStore { store ->
+            val emptySize = store.databaseSizeBytes()
+            assertTrue(emptySize > 0L)
+
+            val records = (1..200).map { i ->
+                record(fingerprint = "hr-$i", timestamp = 1_700_000_000L + i)
+                    .copy(payloadJson = "x".repeat(2_048))
+            }
+            store.upsert("account-a", records)
+            val filledSize = store.databaseSizeBytes()
+            assertTrue(filledSize > emptySize + 200_000L)
+
+            // Freed pages move to the freelist, so the logical used size
+            // drops even though the file itself is not vacuumed.
+            store.clearAccount("account-a")
+            assertTrue(store.databaseSizeBytes() < filledSize)
+        }
+    }
+
+    @Test
+    fun usedBytesExcludesFreelist() {
+        assertEquals(90_000L, LocalHealthRecordStore.usedBytes(100L, 1_000L, 10L))
+        assertEquals(0L, LocalHealthRecordStore.usedBytes(5L, 1_000L, 10L))
+    }
+
     private fun record(
         fingerprint: String,
         metric: String = "heart_rate",
@@ -237,7 +264,7 @@ class LocalHealthRecordStoreTest {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         try {
             HealthRecordDatabase.Schema.create(driver)
-            block(LocalHealthRecordStore(HealthRecordDatabase(driver)))
+            block(LocalHealthRecordStore(HealthRecordDatabase(driver), driver))
         } finally {
             driver.close()
         }

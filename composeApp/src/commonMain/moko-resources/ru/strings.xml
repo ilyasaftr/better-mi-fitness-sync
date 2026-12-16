@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">Последняя фоновая синхронизация</string>
     <string name="settings_shortcuts_help">Используйте App Intent «Sync Better Mi Fitness» или Быстрые команды для ручного фонового запуска.</string>
     <string name="settings_log_out">Выйти</string>
-    <string name="settings_log_out_confirm">Для синхронизации потребуется войти снова. Синхронизированные данные о здоровье останутся на месте.</string>
+    <string name="settings_log_out_confirm">Для синхронизации потребуется войти снова. Локальные записи и синхронизированные данные о здоровье останутся на этом устройстве.</string>
+    <string name="settings_log_out_failed">Не удалось выйти — попробуйте ещё раз</string>
     <string name="settings_section_local_data">Локальные данные</string>
-    <string name="settings_local_records">%d записей хранится на этом устройстве</string>
+    <string name="settings_local_records">%1$s записей · %2$s</string>
     <string name="settings_erase_local_data">Удалить локальные данные</string>
     <string name="settings_erase_local_data_confirm">Удаляет только локальную копию этого приложения. Данные в %s и Mi Fitness остаются. Записи вне диапазона вернутся, только когда этот период синхронизируется снова.</string>
     <string name="settings_local_data_erased">Локальные данные удалены</string>

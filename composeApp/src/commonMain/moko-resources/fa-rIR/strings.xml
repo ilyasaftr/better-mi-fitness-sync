@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">آخرین همگام‌سازی پس‌زمینه</string>
     <string name="settings_shortcuts_help">از "Sync Better Mi Fitness" App Intent یا Shortcuts برای اجرای دستی پس‌زمینه استفاده کنید.</string>
     <string name="settings_log_out">خروج</string>
-    <string name="settings_log_out_confirm">برای همگام‌سازی باید دوباره وارد شوید. داده‌های سلامت همگام‌سازی‌شده سر جای خود می‌مانند.</string>
+    <string name="settings_log_out_confirm">برای همگام‌سازی باید دوباره وارد شوید. رکوردهای محلی و داده‌های سلامت همگام‌سازی‌شده شما روی این دستگاه می‌مانند.</string>
+    <string name="settings_log_out_failed">خروج ناموفق بود — دوباره تلاش کنید</string>
     <string name="settings_section_local_data">داده‌های محلی</string>
-    <string name="settings_local_records">%d رکورد در این دستگاه ذخیره شده است</string>
+    <string name="settings_local_records">%1$s رکورد · %2$s</string>
     <string name="settings_erase_local_data">پاک کردن داده‌های محلی</string>
     <string name="settings_erase_local_data_confirm">فقط نسخه محلی این برنامه را حذف می‌کند. داده‌های %s و Mi Fitness می‌مانند. رکوردهای خارج از بازه همگام‌سازی فقط وقتی برمی‌گردند که آن دوره دوباره همگام شود.</string>
     <string name="settings_local_data_erased">داده‌های محلی پاک شد</string>

@@ -497,9 +497,7 @@ private fun LocalDataCard(
     }
     SettingsGroup(title = L10n.string(L10n.settingsSectionLocalData)) {
         Text(
-            text = state.localRecordCount?.let { count ->
-                L10n.stringFmt(L10n.settingsLocalRecords, count)
-            } ?: L10n.string(L10n.healthChecking),
+            text = state.localDataLabel ?: L10n.string(L10n.healthChecking),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">Son arka plan senkronizasyonu</string>
     <string name="settings_shortcuts_help">Manuel arka plan çalıştırmaları için "Sync Better Mi Fitness" App Intent\'ini veya Shortcuts\'u kullanın.</string>
     <string name="settings_log_out">Çıkış yap</string>
-    <string name="settings_log_out_confirm">Senkronize etmek için tekrar giriş yapmanız gerekecek. Senkronize edilen sağlık verileriniz yerinde kalacak.</string>
+    <string name="settings_log_out_confirm">Senkronize etmek için tekrar giriş yapmanız gerekecek. Yerel kayıtlarınız ve senkronize edilen sağlık verileriniz bu cihazda kalacak.</string>
+    <string name="settings_log_out_failed">Çıkış yapılamadı — tekrar deneyin</string>
     <string name="settings_section_local_data">Yerel veriler</string>
-    <string name="settings_local_records">Bu cihazda %d kayıt saklanıyor</string>
+    <string name="settings_local_records">%1$s kayıt · %2$s</string>
     <string name="settings_erase_local_data">Yerel verileri sil</string>
     <string name="settings_erase_local_data_confirm">Yalnızca bu uygulamanın yerel kopyasını siler. %s ve Mi Fitness verileri kalır. Senkron aralığı dışındaki kayıtlar yalnızca o dönem yeniden senkronize edildiğinde döner.</string>
     <string name="settings_local_data_erased">Yerel veriler silindi</string>

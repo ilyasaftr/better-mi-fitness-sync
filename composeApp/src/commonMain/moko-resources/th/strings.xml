@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">ซิงค์พื้นหลังล่าสุด</string>
     <string name="settings_shortcuts_help">ใช้ App Intent "Sync Better Mi Fitness" หรือ Shortcuts เพื่อรันการซิงค์พื้นหลังด้วยตนเอง</string>
     <string name="settings_log_out">ออกจากระบบ</string>
-    <string name="settings_log_out_confirm">คุณจะต้องลงชื่อเข้าใช้อีกครั้งเพื่อซิงค์ ข้อมูลสุขภาพที่ซิงค์แล้วจะยังคงอยู่</string>
+    <string name="settings_log_out_confirm">คุณจะต้องลงชื่อเข้าใช้อีกครั้งเพื่อซิงค์ บันทึกในเครื่องและข้อมูลสุขภาพที่ซิงค์แล้วจะยังคงอยู่ในอุปกรณ์นี้</string>
+    <string name="settings_log_out_failed">ออกจากระบบไม่สำเร็จ — ลองอีกครั้ง</string>
     <string name="settings_section_local_data">ข้อมูลในเครื่อง</string>
-    <string name="settings_local_records">บันทึก %d รายการที่เก็บไว้ในอุปกรณ์นี้</string>
+    <string name="settings_local_records">บันทึก %1$s รายการ · %2$s</string>
     <string name="settings_erase_local_data">ลบข้อมูลในเครื่อง</string>
     <string name="settings_erase_local_data_confirm">ลบเฉพาะสำเนาในเครื่องของแอปนี้ ข้อมูลใน %s และ Mi Fitness ยังอยู่ บันทึกนอกช่วงซิงค์จะกลับมาเมื่อซิงค์ช่วงนั้นอีกครั้งเท่านั้น</string>
     <string name="settings_local_data_erased">ลบข้อมูลในเครื่องแล้ว</string>

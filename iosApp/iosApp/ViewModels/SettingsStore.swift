@@ -33,6 +33,7 @@ final class SettingsStore: ObservableObject {
         var loggedOut: Bool = false
         var logoutError: String?
         var localRecordCount: Int64?
+        var localDataLabel: String?
         var erasingLocalData: Bool = false
         var localDataMessage: String?
         var localDataIsError: Bool = false
@@ -91,6 +92,7 @@ final class SettingsStore: ObservableObject {
         snap.loggedOut = s.loggedOut
         snap.logoutError = s.logoutError
         snap.localRecordCount = s.localRecordCount?.int64Value
+        snap.localDataLabel = s.localDataLabel
         snap.erasingLocalData = s.erasingLocalData
         snap.localDataMessage = s.localDataMessage
         snap.localDataIsError = s.localDataIsError

@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">Ultima sincronizzazione in background</string>
     <string name="settings_shortcuts_help">Usa l\'App Intent "Sync Better Mi Fitness" o Shortcuts per esecuzioni manuali in background.</string>
     <string name="settings_log_out">Esci</string>
-    <string name="settings_log_out_confirm">Dovrai accedere di nuovo per sincronizzare. I dati sanitari sincronizzati resteranno al loro posto.</string>
+    <string name="settings_log_out_confirm">Dovrai accedere di nuovo per sincronizzare. I tuoi record locali e i dati sanitari sincronizzati resteranno su questo dispositivo.</string>
+    <string name="settings_log_out_failed">Disconnessione non riuscita — riprova</string>
     <string name="settings_section_local_data">Dati locali</string>
-    <string name="settings_local_records">%d record salvati su questo dispositivo</string>
+    <string name="settings_local_records">%1$s record · %2$s</string>
     <string name="settings_erase_local_data">Cancella dati locali</string>
     <string name="settings_erase_local_data_confirm">Elimina solo la copia locale di questa app. I dati di %s e Mi Fitness restano. I record fuori dal tuo intervallo tornano solo quando quel periodo viene risincronizzato.</string>
     <string name="settings_local_data_erased">Dati locali cancellati</string>

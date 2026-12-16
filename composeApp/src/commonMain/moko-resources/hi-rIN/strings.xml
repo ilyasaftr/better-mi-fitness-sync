@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">अंतिम बैकग्राउंड सिंक</string>
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App Intent या Shortcuts का उपयोग मैन्युअल बैकग्राउंड रन के लिए करें।</string>
     <string name="settings_log_out">लॉग आउट</string>
-    <string name="settings_log_out_confirm">सिंक करने के लिए आपको फिर से साइन इन करना होगा। सिंक किया गया स्वास्थ्य डेटा वैसा ही रहेगा।</string>
+    <string name="settings_log_out_confirm">सिंक करने के लिए आपको फिर से साइन इन करना होगा। आपके स्थानीय रिकॉर्ड और सिंक किया गया स्वास्थ्य डेटा इसी डिवाइस पर रहेगा।</string>
+    <string name="settings_log_out_failed">लॉग आउट विफल रहा — फिर से प्रयास करें</string>
     <string name="settings_section_local_data">स्थानीय डेटा</string>
-    <string name="settings_local_records">इस डिवाइस पर %d रिकॉर्ड संग्रहीत हैं</string>
+    <string name="settings_local_records">%1$s रिकॉर्ड · %2$s</string>
     <string name="settings_erase_local_data">स्थानीय डेटा मिटाएं</string>
     <string name="settings_erase_local_data_confirm">केवल इस ऐप की स्थानीय कॉपी हटाता है। %s और Mi Fitness का डेटा रहता है। सिंक रेंज से बाहर के रिकॉर्ड तभी लौटेंगे जब वह पीरियड फिर सिंक होगा।</string>
     <string name="settings_local_data_erased">स्थानीय डेटा मिटा दिया गया</string>

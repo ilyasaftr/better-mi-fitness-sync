@@ -4,6 +4,7 @@ import ComposeApp
 struct SettingsView: View {
     @StateObject private var store = SettingsStore()
     @State private var showEraseConfirm = false
+    @State private var showLogoutConfirm = false
     /// Called after logout so RootView can return to login.
     var onLogout: (() -> Void)? = nil
     var onOpenSync: (() -> Void)? = nil
@@ -111,8 +112,8 @@ struct SettingsView: View {
             }
 
             Section(L10n.settingsSectionLocalData) {
-                if let count = store.state.localRecordCount {
-                    Text(L10n.settingsLocalRecords(count))
+                if let label = store.state.localDataLabel {
+                    Text(label)
                         .foregroundStyle(Brand.secondaryLabel)
                 } else {
                     ProgressView()
@@ -150,7 +151,22 @@ struct SettingsView: View {
 
             Section(L10n.settingsSectionAccount) {
                 Button(L10n.settingsLogOut, role: .destructive) {
-                    store.logout()
+                    showLogoutConfirm = true
+                }
+                // Anchored to the Log out row itself, like Erase above:
+                // attaching this to the whole List made iOS present it
+                // as a detached popover at the top of the screen.
+                .confirmationDialog(
+                    L10n.settingsLogOut,
+                    isPresented: $showLogoutConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button(L10n.settingsLogOut, role: .destructive) {
+                        store.logout()
+                    }
+                    Button(L10n.commonCancel, role: .cancel) {}
+                } message: {
+                    Text(L10n.settingsLogOutConfirm)
                 }
                 if let logoutError = store.state.logoutError {
                     Text(logoutError)

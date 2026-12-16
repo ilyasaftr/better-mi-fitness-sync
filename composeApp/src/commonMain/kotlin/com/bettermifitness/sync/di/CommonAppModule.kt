@@ -81,7 +81,7 @@ fun commonAppModule(): Module = module {
     // Local-first record store. Cloud sync ingests into it and Health
     // is written from it by the destination writer (PR B).
     single { HealthRecordDatabase(get()) }
-    single { LocalHealthRecordStore(get()) }
+    single { LocalHealthRecordStore(get(), get()) }
 
     single { HealthRepository(get(), get<HealthStore>(), get<SyncPreferences>(), get()) }
     single<HealthSyncRunner> { get<HealthRepository>() }

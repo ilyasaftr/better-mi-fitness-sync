@@ -1,5 +1,7 @@
 package com.bettermifitness.sync.data.localstore
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
 import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.data.localstore.db.Health_record
 import com.bettermifitness.sync.sync.SyncMethod
@@ -23,6 +25,7 @@ import kotlinx.coroutines.sync.withLock
  */
 class LocalHealthRecordStore(
     private val database: HealthRecordDatabase,
+    private val driver: SqlDriver,
 ) {
     private val queries = database.healthRecordQueries
     private val mutex = Mutex()
@@ -330,6 +333,33 @@ class LocalHealthRecordStore(
         queries.getRecordCount(accountId).executeAsOne()
     }
 
+    /**
+     * Logical size of the whole database in used pages,
+     * `(page_count - freelist_count) * page_size`. Not the file size:
+     * freed pages stay in the file until VACUUM, and the WAL sidecar
+     * would make a file reading jump around. Whole-database, not
+     * per-account, so callers must not label it as one account's size.
+     */
+    suspend fun databaseSizeBytes(): Long = mutex.withLock {
+        usedBytes(
+            pageCount = pragmaLong("page_count"),
+            pageSize = pragmaLong("page_size"),
+            freelistCount = pragmaLong("freelist_count"),
+        )
+    }
+
+    private fun pragmaLong(name: String): Long =
+        driver.executeQuery(
+            identifier = null,
+            sql = "PRAGMA $name",
+            mapper = { cursor ->
+                QueryResult.Value(
+                    if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L,
+                )
+            },
+            parameters = 0,
+        ).value
+
     suspend fun pendingCount(
         accountId: String,
         destination: RecordDestination = RecordDestination.HEALTH,
@@ -396,6 +426,9 @@ class LocalHealthRecordStore(
 
     companion object {
         const val DEFAULT_PENDING_LIMIT = 1_000
+
+        internal fun usedBytes(pageCount: Long, pageSize: Long, freelistCount: Long): Long =
+            (pageCount - freelistCount).coerceAtLeast(0L) * pageSize.coerceAtLeast(0L)
     }
 }
 

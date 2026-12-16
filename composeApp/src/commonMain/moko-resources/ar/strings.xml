@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">آخر مزامنة في الخلفية</string>
     <string name="settings_shortcuts_help">استخدم App Intent "Sync Better Mi Fitness" أو Shortcuts لتشغيل المزامنة في الخلفية يدوياً.</string>
     <string name="settings_log_out">تسجيل الخروج</string>
-    <string name="settings_log_out_confirm">ستحتاج إلى تسجيل الدخول مرة أخرى للمزامنة. ستبقى بياناتك الصحية التي تمت مزامنتها كما هي.</string>
+    <string name="settings_log_out_confirm">ستحتاج إلى تسجيل الدخول مرة أخرى للمزامنة. تبقى سجلاتك المحلية وبياناتك الصحية التي تمت مزامنتها على هذا الجهاز.</string>
+    <string name="settings_log_out_failed">فشل تسجيل الخروج — حاول مرة أخرى</string>
     <string name="settings_section_local_data">البيانات المحلية</string>
-    <string name="settings_local_records">%d سجل محفوظ على هذا الجهاز</string>
+    <string name="settings_local_records">%1$s سجلات · %2$s</string>
     <string name="settings_erase_local_data">حذف البيانات المحلية</string>
     <string name="settings_erase_local_data_confirm">يحذف النسخة المحلية في هذا التطبيق فقط. تبقى بيانات %s وMi Fitness. تعود السجلات خارج نطاق المزامنة فقط عند مزامنة تلك الفترة مجددًا.</string>
     <string name="settings_local_data_erased">تم حذف البيانات المحلية</string>

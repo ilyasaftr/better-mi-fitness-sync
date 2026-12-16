@@ -226,6 +226,7 @@ object L10n {
     val settingsShortcutsHelp get() = MR.strings.settings_shortcuts_help
     val settingsLogOut get() = MR.strings.settings_log_out
     val settingsLogOutConfirm get() = MR.strings.settings_log_out_confirm
+    val settingsLogOutFailed get() = MR.strings.settings_log_out_failed
     val settingsSectionLocalData get() = MR.strings.settings_section_local_data
     val settingsLocalRecords get() = MR.strings.settings_local_records
     val settingsEraseLocalData get() = MR.strings.settings_erase_local_data

@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.bettermifitness.sync.data.preferences.AvatarStore
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.sync.SyncOutcome
 import kotlinx.coroutines.launch
@@ -250,7 +251,10 @@ private fun AccountHero(name: String, subtitle: String, isError: Boolean, avatar
             .fillMaxWidth()
             .padding(vertical = 8.dp),
     ) {
-        AvatarImage(avatarImageBase64) ?: LetterAvatar(letter)
+        var avatarFailed by remember(avatarImageBase64) { mutableStateOf(false) }
+        if (avatarFailed || AvatarImage(avatarImageBase64) { avatarFailed = true } == null) {
+            LetterAvatar(letter)
+        }
         Text(
             name,
             style = MaterialTheme.typography.titleLarge,
@@ -273,17 +277,25 @@ private fun AccountHero(name: String, subtitle: String, isError: Boolean, avatar
     }
 }
 
-/** Cached avatar image, or null to fall back to the letter avatar. */
+/**
+ * Cached avatar image, or null to fall back to the letter avatar. Bytes
+ * that are not a supported image never reach Coil, and a Coil decode
+ * error reports through [onError] so the caller swaps in the letter
+ * instead of leaving a blank circle.
+ */
 @Composable
-private fun AvatarImage(imageBase64: String?): Unit? {
+private fun AvatarImage(imageBase64: String?, onError: () -> Unit): Unit? {
     val bytes = remember(imageBase64) {
-        imageBase64?.let { runCatching { kotlin.io.encoding.Base64.decode(it) }.getOrNull() }
+        imageBase64
+            ?.let { runCatching { kotlin.io.encoding.Base64.decode(it) }.getOrNull() }
+            ?.takeIf { AvatarStore.isSupportedImage(it) }
     } ?: return null
     coil3.compose.AsyncImage(
         model = bytes,
         contentDescription = null,
         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
         modifier = Modifier.size(72.dp).clip(CircleShape),
+        onError = { onError() },
     )
     return Unit
 }

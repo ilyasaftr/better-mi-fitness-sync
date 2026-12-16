@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">Letzte Hintergrundsynchronisierung</string>
     <string name="settings_shortcuts_help">Nutze den App Intent „Sync Better Mi Fitness" oder Shortcuts für manuelle Hintergrundausführungen.</string>
     <string name="settings_log_out">Abmelden</string>
-    <string name="settings_log_out_confirm">Zum Synchronisieren ist eine erneute Anmeldung erforderlich. Die synchronisierten Gesundheitsdaten bleiben erhalten.</string>
+    <string name="settings_log_out_confirm">Zum Synchronisieren ist eine erneute Anmeldung erforderlich. Ihre lokalen Datensätze und synchronisierten Gesundheitsdaten bleiben auf diesem Gerät.</string>
+    <string name="settings_log_out_failed">Abmeldung fehlgeschlagen — bitte erneut versuchen</string>
     <string name="settings_section_local_data">Lokale Daten</string>
-    <string name="settings_local_records">%d Datensätze auf diesem Gerät gespeichert</string>
+    <string name="settings_local_records">%1$s Datensätze · %2$s</string>
     <string name="settings_erase_local_data">Lokale Daten löschen</string>
     <string name="settings_erase_local_data_confirm">Löscht nur die lokale Kopie dieser App. Daten in %s und Mi Fitness bleiben. Einträge außerhalb des Sync-Bereichs kommen erst zurück, wenn dieser Zeitraum erneut synchronisiert wird.</string>
     <string name="settings_local_data_erased">Lokale Daten gelöscht</string>

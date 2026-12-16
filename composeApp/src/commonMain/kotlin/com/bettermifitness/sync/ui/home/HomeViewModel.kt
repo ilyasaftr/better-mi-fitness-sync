@@ -216,27 +216,59 @@ class HomeViewModel(
 
     /**
      * Avatar from cache first; the mi-img CDN is only requested when the
-     * cached image is missing or older than a week. Any failure keeps the
-     * letter avatar.
+     * cached image is missing or older than a week. An empty icon or a
+     * failed fetch is negative-cached for a day so accounts without an
+     * avatar do not re-mint passport tokens on every launch. Any failure
+     * keeps the letter avatar (or the stale cached image, if one exists).
      */
     fun loadAvatar() {
         viewModelScope.launch {
+            val userId = session.activeUserIdOrNull ?: return@launch
+            val now = kotlin.time.Clock.System.now().epochSeconds
             try {
-                val userId = session.activeUserIdOrNull ?: return@launch
-                val now = kotlin.time.Clock.System.now().epochSeconds
                 val cached = avatarStore.load()?.takeIf { it.userId == userId }
                 if (cached != null) avatarState.value = cached.imageBase64
                 if (cached != null && cached.isFresh(now)) return@launch
-                val iconUrl = session.fetchAvatarIconUrl() ?: return@launch
+                val negative = avatarStore.loadNegative()?.takeIf { it.userId == userId }
+                if (negative != null && negative.isFresh(now)) return@launch
+                val iconUrl = session.fetchAvatarIconUrl()
+                if (iconUrl == null) {
+                    avatarStore.saveNegativeIfActive(userId, now) {
+                        session.activeUserIdOrNull
+                    }
+                    return@launch
+                }
                 if (session.activeUserIdOrNull != userId) return@launch
-                val bytes = downloadAvatar(iconUrl) ?: return@launch
+                val bytes = downloadAvatar(iconUrl)
+                if (bytes == null || !AvatarStore.isSupportedImage(bytes)) {
+                    // Not an image (CDN error page, truncated body): never
+                    // cache it as the avatar; retry tomorrow at earliest.
+                    avatarStore.saveNegativeIfActive(userId, now) {
+                        session.activeUserIdOrNull
+                    }
+                    return@launch
+                }
                 val encoded = kotlin.io.encoding.Base64.encode(bytes)
-                avatarStore.save(AvatarStore.Cached(userId, iconUrl, encoded, now))
-                if (session.activeUserIdOrNull == userId) avatarState.value = encoded
+                // Re-check the account immediately before saving: a logout
+                // or account switch during the download discards the image.
+                val saved = avatarStore.saveIfActive(
+                    AvatarStore.Cached(userId, iconUrl, encoded, now),
+                ) { session.activeUserIdOrNull }
+                if (saved && session.activeUserIdOrNull == userId) {
+                    avatarState.value = encoded
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Letter avatar fallback.
+                // Letter avatar fallback; negative-cache so a persistently
+                // failing fetch is retried at most daily.
+                try {
+                    avatarStore.saveNegativeIfActive(userId, now) {
+                        session.activeUserIdOrNull
+                    }
+                } catch (_: Exception) {
+                    // Best effort only; the letter avatar already shows.
+                }
             }
         }
     }
@@ -322,7 +354,7 @@ class HomeViewModel(
                 // Stored credentials are still restorable: stay signed in
                 // and let the user retry instead of reporting a logout
                 // that a later restore would silently undo.
-                profileErrorState.value = "Logout failed — try again"
+                profileErrorState.value = L10n.text(L10n.settingsLogOutFailed)
             }
         }
     }

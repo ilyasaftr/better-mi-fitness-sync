@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">上次后台同步</string>
     <string name="settings_shortcuts_help">使用"Sync Better Mi Fitness"App Intent 或快捷指令进行手动后台运行。</string>
     <string name="settings_log_out">退出登录</string>
-    <string name="settings_log_out_confirm">同步时需要重新登录。已同步的健康数据会保留。</string>
+    <string name="settings_log_out_confirm">同步时需要重新登录。您的本地记录和已同步的健康数据会保留在此设备上。</string>
+    <string name="settings_log_out_failed">退出登录失败 — 请重试</string>
     <string name="settings_section_local_data">本地数据</string>
-    <string name="settings_local_records">此设备上存储了 %d 条记录</string>
+    <string name="settings_local_records">%1$s 条记录 · %2$s</string>
     <string name="settings_erase_local_data">清除本地数据</string>
     <string name="settings_erase_local_data_confirm">仅删除此应用的本地副本。%s 和 Mi Fitness 中的数据保留。同步范围外的记录只有在该周期再次同步时才会回来。</string>
     <string name="settings_local_data_erased">本地数据已清除</string>

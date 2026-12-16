@@ -336,7 +336,7 @@ class HealthDestinationWriterTest {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         try {
             HealthRecordDatabase.Schema.create(driver)
-            block(LocalHealthRecordStore(HealthRecordDatabase(driver)))
+            block(LocalHealthRecordStore(HealthRecordDatabase(driver), driver))
         } finally {
             driver.close()
         }

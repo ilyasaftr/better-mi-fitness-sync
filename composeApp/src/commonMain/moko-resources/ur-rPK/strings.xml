@@ -198,9 +198,10 @@
     <string name="settings_last_background_sync">آخری بیک گراؤنڈ سنک</string>
     <string name="settings_shortcuts_help">"Sync Better Mi Fitness" App Intent یا Shortcuts کو دستی بیک گراؤنڈ رن کے لیے استعمال کریں۔</string>
     <string name="settings_log_out">لاگ آؤٹ</string>
-    <string name="settings_log_out_confirm">سنک کرنے کے لیے آپ کو دوبارہ سائن ان کرنا ہوگا۔ سنک شدہ صحت کا ڈیٹا اپنی جگہ رہے گا۔</string>
+    <string name="settings_log_out_confirm">سنک کرنے کے لیے آپ کو دوبارہ سائن ان کرنا ہوگا۔ آپ کے مقامی ریکارڈ اور سنک شدہ صحت کا ڈیٹا اسی ڈیوائس پر رہے گا۔</string>
+    <string name="settings_log_out_failed">لاگ آؤٹ ناکام رہا — دوبارہ کوشش کریں</string>
     <string name="settings_section_local_data">مقامی ڈیٹا</string>
-    <string name="settings_local_records">اس ڈیوائس پر %d ریکارڈ محفوظ ہیں</string>
+    <string name="settings_local_records">%1$s ریکارڈ · %2$s</string>
     <string name="settings_erase_local_data">مقامی ڈیٹا مٹائیں</string>
     <string name="settings_erase_local_data_confirm">صرف اس ایپ کی مقامی کاپی حذف کرتا ہے۔ %s اور Mi Fitness کا ڈیٹا رہتا ہے۔ سنک رینج سے باہر کے ریکارڈ صرف اس پیریڈ کے دوبارہ سنک ہونے پر واپس آئیں گے۔</string>
     <string name="settings_local_data_erased">مقامی ڈیٹا مٹا دیا گیا</string>
