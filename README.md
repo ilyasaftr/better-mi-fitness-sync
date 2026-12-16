@@ -9,6 +9,7 @@ Sync your **Mi Fitness** data to **Health Connect** (Android) or **Apple Health*
 [![Download Android APK](https://img.shields.io/github/v/release/ilyasaftr/better-mi-fitness-sync?label=Download%20APK&logo=android&color=3DDC84)](https://github.com/ilyasaftr/better-mi-fitness-sync/releases/latest/download/BetterMiFitnessSync.apk)
 [![Download iOS IPA](https://img.shields.io/github/v/release/ilyasaftr/better-mi-fitness-sync?label=Download%20IPA&logo=apple&color=000000)](https://github.com/ilyasaftr/better-mi-fitness-sync/releases/latest/download/BetterMiFitnessSync.ipa)
 [![Get it on Obtainium](https://img.shields.io/badge/Obtainium-Add%20app-blue)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ilyasaftr/better-mi-fitness-sync)
+[![Get it on Uptodown](https://img.shields.io/badge/Uptodown-Get%20app-00a6c8)](https://better-mi-fitness-sync.en.uptodown.com/android)
 [![All releases](https://img.shields.io/github/v/release/ilyasaftr/better-mi-fitness-sync?label=All%20releases&logo=github)](https://github.com/ilyasaftr/better-mi-fitness-sync/releases/latest)
 
 | | Latest build |
