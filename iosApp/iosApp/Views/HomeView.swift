@@ -332,7 +332,7 @@ struct HomeView: View {
                     value: lastSyncValue,
                     valueColor: lastSyncColor
                 )
-                if !store.state.history.isIdle {
+                if store.state.history.needsAttention {
                     Divider().padding(.leading, 14)
                     HistoryActionRow(history: store.state.history) { onSync() }
                 }

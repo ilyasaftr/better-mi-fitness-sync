@@ -30,6 +30,9 @@ data class HistoryUiState(
             status == HistorySyncStatus.FAILED.name
     val isCompleted: Boolean get() = status == HistorySyncStatus.COMPLETED.name
     val isIdle: Boolean get() = status == HistorySyncStatus.IDLE.name
+    /** Home shows the history row only in these states; idle and
+     * completed stay hidden so Activity remains a clean status card. */
+    val needsAttention: Boolean get() = isRunning || canResume
 }
 
 fun HistorySyncState.toUiState(): HistoryUiState = HistoryUiState(

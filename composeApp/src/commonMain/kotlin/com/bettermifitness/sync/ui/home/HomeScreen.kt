@@ -546,7 +546,7 @@ private fun ActivitySection(state: HomeUiState, onHistoryClick: () -> Unit = {})
                     value = lastSyncValue(state),
                     valueColor = lastSyncColor(state),
                 )
-                if (!state.history.isIdle) {
+                if (state.history.needsAttention) {
                     HorizontalDivider(Modifier.padding(start = 14.dp))
                     HistoryActionRow(history = state.history, onClick = onHistoryClick)
                 }

@@ -23,6 +23,9 @@ struct HistorySnapshot {
     var canResume: Bool { status == "STOPPED" || status == "FAILED" }
     var isCompleted: Bool { status == "COMPLETED" }
     var isIdle: Bool { status == "IDLE" }
+    /// Home shows the history row only in these states; idle and
+    /// completed stay hidden so Activity remains a clean status card.
+    var needsAttention: Bool { isRunning || canResume }
 
     init() {}
 
