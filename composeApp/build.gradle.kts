@@ -82,6 +82,8 @@ kotlin {
             implementation(libs.kotlinx.datetime)
 
             implementation(libs.koin.core)
+            // viewModelOf DSL for shared ViewModels (was transitive via koin-compose)
+            implementation(libs.koin.core.viewmodel)
 
             implementation(libs.datastore.preferences.core)
             implementation(libs.sqldelight.runtime)
