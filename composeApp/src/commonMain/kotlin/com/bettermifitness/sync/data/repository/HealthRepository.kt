@@ -72,43 +72,14 @@ class HealthRepository(
 ) : HealthSyncRunner {
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
-    private var boundApi: MiDirectApi? = null
-    private var boundUserId: String? = null
-    // Resolve per access so a same-account refresh (which replaces the
-    // client) is picked up by retries; on account mismatch keep the
-    // captured client rather than falling back to the successor account.
-    private val api
-        get() = boundUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
+    // Serializes syncProgress updates from parallel metrics.
+    private val progressMutex = Mutex()
 
-    private var sawAuthFailure = false
-    private var sawRateLimitFailure = false
-    private var rateLimitRetryAfterSeconds: Long? = null
-    private var lastRefreshUserMessage: String? = null
-    private var lastRefreshRetryable: Boolean = false
-    private val retryableFailures = mutableListOf<Boolean>()
-    private val stateMutex = Mutex()
-    private val sharedRefresh = SharedAuthRefresh {
-        // Never refresh a successor account on behalf of a bound run.
-        if (boundUserId != null && session.activeUserIdOrNull != boundUserId) {
-            SessionRefreshResult.NeedsReLogin("Account changed during sync")
-        } else {
-            session.refreshSessionDetailed()
-        }
-    }
-    // Bound concurrent Mi requests so parallel metrics cannot trigger rate limits.
+    // Bound concurrent Mi requests so parallel metrics cannot trigger rate
+    // limits. Process-global on purpose: the cap is about the Mi account's
+    // request rate, so every run (and the history probe) shares one budget
+    // instead of each run getting its own.
     private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCHES)
-
-    /** Ingest counters for the active sync run, for the sync-run log row. */
-    private class RunContext(val id: String, val accountId: String, val startedAtSeconds: Long) {
-        val mutex = Mutex()
-        var inserted = 0
-        var duplicates = 0
-        var corrected = 0
-        var written = 0
-        var failed = 0
-    }
-
-    private var runContext: RunContext? = null
 
     private fun newRunId(): String =
         "run-" + HealthTimePolicy.nowEpochSeconds() + "-" +
@@ -130,10 +101,11 @@ class HealthRepository(
         // workouts. Binding both to the account active at start
         // keeps snapshot and data source on the same session.
         val runUserId = expectedUserId ?: session.activeUserIdOrNull
-        if (runUserId != null) {
-            boundApi = session.apiFor(runUserId)
+        val boundApi = if (runUserId != null) {
+            session.apiFor(runUserId)
                 ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
-            boundUserId = runUserId
+        } else {
+            null
         }
         // Bind the synced-workout marks to the account generation
         // before any fetch starts, alongside the account client:
@@ -147,26 +119,42 @@ class HealthRepository(
         } else {
             null
         }
-        try {
-            return syncAllBound(from, to, enabled, syncedState, windowBound)
-        } finally {
-            boundApi = null
-            boundUserId = null
-        }
+        // Fresh per-run state, created only after binding and the mark
+        // capture above: the early return for a missing client and a
+        // capture cancellation both leave progress untouched, exactly
+        // as the old hand-reset fields did. The refresh closure captures
+        // runUserId by value, so it can never refresh a successor
+        // account on behalf of this bound run.
+        val run = SyncRunState(
+            boundUserId = runUserId,
+            boundApi = boundApi,
+            resolveApi = {
+                runUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
+            },
+            sharedRefresh = SharedAuthRefresh {
+                if (runUserId != null && session.activeUserIdOrNull != runUserId) {
+                    SessionRefreshResult.NeedsReLogin("Account changed during sync")
+                } else {
+                    session.refreshSessionDetailed()
+                }
+            },
+        )
+        return syncAllBound(run, from, to, enabled, syncedState, windowBound)
     }
 
     private suspend fun syncAllBound(
+        run: SyncRunState,
         from: String,
         to: String,
         enabled: Set<String>,
         syncedState: Result<BoundSyncedWorkoutState>?,
         windowBound: Boolean = false,
     ): SyncRunResult {
-        val accountId = boundUserId ?: session.activeUserIdOrNull
+        val accountId = run.boundUserId ?: session.activeUserIdOrNull
         val context = accountId?.let {
-            RunContext(newRunId(), it, HealthTimePolicy.nowEpochSeconds())
+            RunLogContext(newRunId(), it, HealthTimePolicy.nowEpochSeconds())
         }
-        runContext = context
+        run.logContext = context
         if (context != null) {
             try {
                 localStore.startSyncRun(
@@ -184,9 +172,9 @@ class HealthRepository(
             }
         }
         try {
-            return syncAllBoundInner(from, to, enabled, syncedState, context, windowBound)
+            return syncAllBoundInner(run, from, to, enabled, syncedState, context, windowBound)
         } finally {
-            runContext = null
+            run.logContext = null
         }
     }
 
@@ -203,37 +191,33 @@ class HealthRepository(
         }
 
     private suspend fun syncAllBoundInner(
+        run: SyncRunState,
         from: String,
         to: String,
         enabled: Set<String>,
         syncedState: Result<BoundSyncedWorkoutState>?,
-        context: RunContext?,
+        context: RunLogContext?,
         windowBound: Boolean = false,
     ): SyncRunResult {
-        sharedRefresh.reset()
-        sawAuthFailure = false
-        sawRateLimitFailure = false
-        rateLimitRetryAfterSeconds = null
-        lastRefreshUserMessage = null
-        lastRefreshRetryable = false
-        retryableFailures.clear()
+        // Failure/refresh state is fresh with the run; only the shared
+        // progress observable resets here, after binding and capture.
         syncProgress.value = SyncProgress()
 
         supervisorScope {
             val resting = if ("resting_heart_rate" in enabled) {
-                async { syncRestingHeartRate(from, to, windowBound) }
+                async { syncRestingHeartRate(run, from, to, windowBound) }
             } else null
             // Sleep rows are fetched once and shared with HRV (derived from sleep payloads).
             // SharedFetch caches success (and non-auth failure) but not AuthExpired, so
             // executeWithAuthRetry's post-refresh retry performs a fresh fetch instead of
             // re-awaiting a failed Deferred.
             val sleepRows = if ("sleep" in enabled || "hrv" in enabled) {
-                SharedFetch { fetchSemaphore.withPermit { fetchSleepRows(from, to, windowBound) } }
+                SharedFetch { fetchSemaphore.withPermit { fetchSleepRows(run, from, to, windowBound) } }
             } else null
             // Steps rows are fetched once and shared with distance (same minute stream).
             val stepsRows = if ("steps" in enabled || "distance" in enabled) {
                 async {
-                    fetchSemaphore.withPermit { fetchAllByTime("steps", from, to) }
+                    fetchSemaphore.withPermit { fetchAllByTime(run, "steps", from, to) }
                 }
             } else null
             // Sport records fetched once, shared by the steps/distance/calories
@@ -244,7 +228,7 @@ class HealthRepository(
             val sportWorkouts = if ("workouts" in enabled) {
                 SharedFetch {
                     fetchSemaphore.withPermit {
-                        MiFitnessParsers.parseWorkouts(api.getSportRecordsByTime(activityFrom(from), to))
+                        MiFitnessParsers.parseWorkouts(run.api.getSportRecordsByTime(activityFrom(from), to))
                     }
                 }
             } else null
@@ -258,7 +242,7 @@ class HealthRepository(
                 async {
                     fetchSemaphore.withPermit {
                         try {
-                            fetchAllByTime("heart_rate", from, to)
+                            fetchAllByTime(run, "heart_rate", from, to)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
@@ -271,7 +255,7 @@ class HealthRepository(
                 async {
                     fetchSemaphore.withPermit {
                         try {
-                            fetchAllByTime("single_heart_rate", from, to)
+                            fetchAllByTime(run, "single_heart_rate", from, to)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
@@ -287,7 +271,7 @@ class HealthRepository(
                     } else {
                         try {
                             fetchSemaphore.withPermit {
-                                api.getLatest("single_heart_rate", limit = 30)
+                                run.api.getLatest("single_heart_rate", limit = 30)
                             }.result?.dataList.orEmpty()
                         } catch (e: CancellationException) {
                             throw e
@@ -298,41 +282,41 @@ class HealthRepository(
                 }
             } else null
             val heartRate = if ("heart_rate" in enabled) {
-                async { syncHeartRate(hrRows!!, hrManualRows!!, hrManualLatest!!) }
+                async { syncHeartRate(run, hrRows!!, hrManualRows!!, hrManualLatest!!) }
             } else null
             val sleep = if ("sleep" in enabled) {
-                async { syncSleep(sleepRows!!) }
+                async { syncSleep(run, sleepRows!!) }
             } else null
             // HRV is derived from sleep payloads (no separate Mi key); empty = non-capable device.
             val hrv = if ("hrv" in enabled) {
-                async { syncHrv(sleepRows!!) }
+                async { syncHrv(run, sleepRows!!) }
             } else null
             val steps = if ("steps" in enabled) {
-                async { syncSteps(stepsRows!!, overlapWorkouts) }
+                async { syncSteps(run, stepsRows!!, overlapWorkouts) }
             } else null
             val distance = if ("distance" in enabled) {
-                async { syncDistance(stepsRows!!, overlapWorkouts) }
+                async { syncDistance(run, stepsRows!!, overlapWorkouts) }
             } else null
             val calories = if ("active_calories" in enabled) {
-                async { syncActiveCalories(from, to, overlapWorkouts) }
+                async { syncActiveCalories(run, from, to, overlapWorkouts) }
             } else null
             val spo2 = if ("spo2" in enabled) {
-                async { syncSpO2(from, to, windowBound) }
+                async { syncSpO2(run, from, to, windowBound) }
             } else null
             val weight = if ("weight" in enabled) {
-                async { if (windowBound) syncWeightWindow(from, to) else syncWeightBidirectional() }
+                async { if (windowBound) syncWeightWindow(run, from, to) else syncWeightBidirectional(run) }
             } else null
             val workouts = if ("workouts" in enabled) {
-                async { syncWorkouts(sportWorkouts!!, hrRows!!, hrManualRows!!, syncedState!!) }
+                async { syncWorkouts(run, sportWorkouts!!, hrRows!!, hrManualRows!!, syncedState!!) }
             } else null
             val bloodPressure = if ("blood_pressure" in enabled) {
-                async { syncBloodPressure(from, to, windowBound) }
+                async { syncBloodPressure(run, from, to, windowBound) }
             } else null
             val temperature = if ("temperature" in enabled) {
-                async { syncTemperature(from, to, windowBound) }
+                async { syncTemperature(run, from, to, windowBound) }
             } else null
             val vo2Max = if ("vo2_max" in enabled) {
-                async { syncVo2Max(from, to, windowBound) }
+                async { syncVo2Max(run, from, to, windowBound) }
             } else null
             listOfNotNull(
                 resting,
@@ -391,13 +375,14 @@ class HealthRepository(
             }
         }
 
+        val failures = run.failures.snapshot()
         val result = SyncRunResult.from(
             progress = syncProgress.value,
             metricKeys = enabled,
-            retryableFlags = retryableFailures.toList(),
-            authFailure = sawAuthFailure,
-            rateLimitFailure = sawRateLimitFailure,
-            rateLimitRetryAfterSeconds = rateLimitRetryAfterSeconds,
+            retryableFlags = failures.retryableFlags,
+            authFailure = failures.authFailure,
+            rateLimitFailure = failures.rateLimitFailure,
+            rateLimitRetryAfterSeconds = failures.rateLimitRetryAfterSeconds,
         )
         if (context != null) {
             try {
@@ -438,13 +423,14 @@ class HealthRepository(
      * FAILED in the store for the next sync.
      */
     private suspend fun ingestAndDestinationWrite(
+        run: SyncRunState,
         metricKey: String,
         fetchedCount: Int,
         records: List<LocalHealthRecord>,
     ) {
-        val accountId = boundUserId ?: session.activeUserIdOrNull
+        val accountId = run.boundUserId ?: session.activeUserIdOrNull
             ?: throw IllegalStateException("Not logged in — call activate() first")
-        val context = runContext?.takeIf { it.accountId == accountId }
+        val context = run.logContext?.takeIf { it.accountId == accountId }
         val runId = context?.id ?: newRunId()
         val startedAt = HealthTimePolicy.nowEpochSeconds()
         if (context == null) {
@@ -503,7 +489,7 @@ class HealthRepository(
     }
 
     private suspend fun recordRunCounts(
-        context: RunContext?,
+        context: RunLogContext?,
         runId: String,
         accountId: String,
         startedAtSeconds: Long,
@@ -547,23 +533,23 @@ class HealthRepository(
 
     private fun observedAt(): Long = HealthTimePolicy.nowEpochSeconds()
 
-    suspend fun syncRestingHeartRate(from: String, to: String, windowBound: Boolean = false) {
-        runMetric("restingHeartRate") {
+    private suspend fun syncRestingHeartRate(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "restingHeartRate") {
             // Regular sync uses latest (daily values, sparse). History
             // periods must stay inside their window, so fetch by time.
             // Either way records ingest into the local store and Health
             // is written from the store, never directly.
             val rows = if (windowBound) {
-                fetchSemaphore.withPermit { fetchAllByTime("resting_heart_rate", from, to) }
+                fetchSemaphore.withPermit { fetchAllByTime(run, "resting_heart_rate", from, to) }
                     .map { it.toRaw() }
             } else {
                 val response = fetchSemaphore.withPermit {
-                    api.getLatest("resting_heart_rate", limit = 30)
+                    run.api.getLatest("resting_heart_rate", limit = 30)
                 }
                 response.result?.dataList.orEmpty().map { it.toRaw() }
             }
             val samples = MiFitnessParsers.parseRestingHeartRateSamples(rows)
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_RESTING_HEART_RATE,
                 samples.size,
                 CloudRecordMapper.restingHeartRate(samples, observedAt(), null),
@@ -571,45 +557,19 @@ class HealthRepository(
             samples.size
         }
     }
-
-    suspend fun syncHeartRate(from: String, to: String) {
-        runMetric("heartRate") {
-            // Continuous stream plus manual spot checks (APK ManualHr = single_heart_rate,
-            // same HrItem shape, merged in FitnessSummaryConnector.TABLE_HEART_RATE).
-            val byTime = fetchAllByTime("heart_rate", from, to).map { it.toRaw() }
-            val manualByTime = try {
-                fetchAllByTime("single_heart_rate", from, to).map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val manualLatest = try {
-                api.getLatest("single_heart_rate", limit = 30).result?.dataList.orEmpty()
-                    .map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val samples = MiFitnessParsers.parseHeartRateSamples(byTime + manualByTime + manualLatest)
-            ingestAndDestinationWrite(
-                CloudRecordMapper.METRIC_HEART_RATE,
-                samples.size,
-                CloudRecordMapper.heartRate(samples, observedAt(), null),
-            )
-            samples.size
-        }
-    }
-
     private suspend fun syncHeartRate(
+        run: SyncRunState,
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualLatest: kotlinx.coroutines.Deferred<List<SleepEntry>>,
     ) {
-        runMetric("heartRate") {
+        runMetric(run, "heartRate") {
             val samples = MiFitnessParsers.parseHeartRateSamples(
                 hrRows.await().map { it.toRaw() } +
                     hrManualRows.await().map { it.toRaw() } +
                     hrManualLatest.await().map { it.toRaw() },
             )
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_HEART_RATE,
                 samples.size,
                 CloudRecordMapper.heartRate(samples, observedAt(), null),
@@ -617,25 +577,13 @@ class HealthRepository(
             samples.size
         }
     }
-
-    suspend fun syncSleep(from: String, to: String) {
-        runMetric("sleep") {
-            val sessions = MiFitnessParsers.parseSleepSessions(fetchSleepRows(from, to))
-            ingestAndDestinationWrite(
-                CloudRecordMapper.METRIC_SLEEP,
-                sessions.size,
-                CloudRecordMapper.sleep(sessions, observedAt(), null),
-            )
-            sessions.size
-        }
-    }
-
     private suspend fun syncSleep(
+        run: SyncRunState,
         sleepRows: SharedFetch<List<RawFitnessEntry>>,
     ) {
-        runMetric("sleep") {
+        runMetric(run, "sleep") {
             val sessions = MiFitnessParsers.parseSleepSessions(sleepRows.get())
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_SLEEP,
                 sessions.size,
                 CloudRecordMapper.sleep(sessions, observedAt(), null),
@@ -661,6 +609,7 @@ class HealthRepository(
      * or empty it, and that must not fail the whole sleep metric.
      */
     private suspend fun fetchSleepRows(
+        run: SyncRunState,
         from: String,
         to: String,
         windowBound: Boolean = false,
@@ -670,16 +619,16 @@ class HealthRepository(
         val latest = if (windowBound) {
             emptyList()
         } else {
-            api.getLatest("sleep,watch_night_sleep,watch_daytime_sleep", limit = 30)
+            run.api.getLatest("sleep,watch_night_sleep,watch_daytime_sleep", limit = 30)
                 .result?.dataList.orEmpty().map { it.toRaw() }
         }
-        val byTime = fetchAllByTime("sleep", from, to).map { it.toRaw() }
+        val byTime = fetchAllByTime(run, "sleep", from, to).map { it.toRaw() }
         // Legacy watch keys only came from latest, which history periods
         // skip; fetch them by time so older watch sleep is not missed.
         val watchByTime = if (windowBound) {
             listOf("watch_night_sleep", "watch_daytime_sleep").flatMap { key ->
                 try {
-                    fetchAllByTime(key, from, to).map { it.toRaw() }
+                    fetchAllByTime(run, key, from, to).map { it.toRaw() }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -715,11 +664,11 @@ class HealthRepository(
             emptyList()
         } else {
             guardedOpen {
-                api.getLatest(MiFitnessParsers.OPEN_SLEEP_KEY, limit = 30)
+                run.api.getLatest(MiFitnessParsers.OPEN_SLEEP_KEY, limit = 30)
                     .result?.dataList.orEmpty().map { it.toRaw() }
             }
         }) + guardedOpen {
-            fetchAllByTime(MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
+            fetchAllByTime(run, MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
         }
         val rows = latest + byTime + watchByTime + open
         if (openFailure != null) {
@@ -738,24 +687,13 @@ class HealthRepository(
      * Overnight HRV from sleep JSON (`avg_hrv`). Queries the same merged sleep
      * keys — devices without HRV simply yield 0 samples (success).
      */
-    suspend fun syncHrv(from: String, to: String) {
-        runMetric("hrv") {
-            val samples = MiFitnessParsers.parseHrvSamples(fetchSleepRows(from, to))
-            ingestAndDestinationWrite(
-                CloudRecordMapper.METRIC_HRV,
-                samples.size,
-                CloudRecordMapper.hrv(samples, observedAt(), null),
-            )
-            samples.size
-        }
-    }
-
     private suspend fun syncHrv(
+        run: SyncRunState,
         sleepRows: SharedFetch<List<RawFitnessEntry>>,
     ) {
-        runMetric("hrv") {
+        runMetric(run, "hrv") {
             val samples = MiFitnessParsers.parseHrvSamples(sleepRows.get())
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_HRV,
                 samples.size,
                 CloudRecordMapper.hrv(samples, observedAt(), null),
@@ -763,26 +701,12 @@ class HealthRepository(
             samples.size
         }
     }
-
-    suspend fun syncSteps(from: String, to: String) {
-        runMetric("steps") {
-            val records = MiFitnessParsers.parseHourlySteps(
-                fetchAllByTime("steps", from, to).map { it.toRaw() },
-            )
-            ingestAndDestinationWrite(
-                CloudRecordMapper.METRIC_STEPS,
-                records.size,
-                CloudRecordMapper.steps(records, observedAt(), null),
-            )
-            records.size
-        }
-    }
-
     private suspend fun syncSteps(
+        run: SyncRunState,
         stepsRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
     ) {
-        runMetric("steps") {
+        runMetric(run, "steps") {
             val records = MiFitnessParsers.parseHourlySteps(
                 stepsRows.await().map { it.toRaw() },
             )
@@ -792,7 +716,7 @@ class HealthRepository(
                 records,
                 overlapWorkouts?.await().orEmpty(),
             )
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_STEPS,
                 adjusted.size,
                 CloudRecordMapper.steps(adjusted, observedAt(), null),
@@ -800,27 +724,12 @@ class HealthRepository(
             adjusted.size
         }
     }
-
-    suspend fun syncDistance(from: String, to: String) {
-        runMetric("distance") {
-            // Distance is embedded on the steps minute stream (bridge parity).
-            val samples = MiFitnessParsers.parseHourlyDistanceFromSteps(
-                fetchAllByTime("steps", from, to).map { it.toRaw() },
-            )
-            ingestAndDestinationWrite(
-                CloudRecordMapper.METRIC_DISTANCE,
-                samples.size,
-                CloudRecordMapper.distance(samples, observedAt(), null),
-            )
-            samples.size
-        }
-    }
-
     private suspend fun syncDistance(
+        run: SyncRunState,
         stepsRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
     ) {
-        runMetric("distance") {
+        runMetric(run, "distance") {
             // Distance is embedded on the steps minute stream (bridge parity).
             val samples = MiFitnessParsers.parseHourlyDistanceFromSteps(
                 stepsRows.await().map { it.toRaw() },
@@ -829,7 +738,7 @@ class HealthRepository(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_DISTANCE,
                 adjusted.size,
                 CloudRecordMapper.distance(adjusted, observedAt(), null),
@@ -839,20 +748,21 @@ class HealthRepository(
     }
 
     private suspend fun syncActiveCalories(
+        run: SyncRunState,
         from: String,
         to: String,
         overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
     ) {
-        runMetric("activeCalories") {
+        runMetric(run, "activeCalories") {
             val samples = MiFitnessParsers.parseHourlyActiveCalories(
-                fetchSemaphore.withPermit { fetchAllByTime("calories", from, to) }
+                fetchSemaphore.withPermit { fetchAllByTime(run, "calories", from, to) }
                     .map { it.toRaw() },
             )
             val adjusted = HealthDataNormalizer.subtractWorkoutCalories(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_ACTIVE_CALORIES,
                 adjusted.size,
                 CloudRecordMapper.activeCalories(adjusted, observedAt(), null),
@@ -861,13 +771,13 @@ class HealthRepository(
         }
     }
 
-    suspend fun syncSpO2(from: String, to: String, windowBound: Boolean = false) {
-        runMetric("spo2") {
+    private suspend fun syncSpO2(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "spo2") {
             // Continuous stream plus legacy manual spot checks (APK ManualSpo2).
-            val byTime = fetchSemaphore.withPermit { fetchAllByTime("spo2", from, to) }
+            val byTime = fetchSemaphore.withPermit { fetchAllByTime(run, "spo2", from, to) }
                 .map { it.toRaw() }
             val manualByTime = try {
-                fetchSemaphore.withPermit { fetchAllByTime("single_spo2", from, to) }
+                fetchSemaphore.withPermit { fetchAllByTime(run, "single_spo2", from, to) }
                     .map { it.toRaw() }
             } catch (_: Exception) {
                 emptyList()
@@ -876,7 +786,7 @@ class HealthRepository(
                 emptyList()
             } else {
                 try {
-                    fetchSemaphore.withPermit { api.getLatest("single_spo2", limit = 30) }
+                    fetchSemaphore.withPermit { run.api.getLatest("single_spo2", limit = 30) }
                         .result?.dataList.orEmpty().map { it.toRaw() }
                 } catch (e: CancellationException) {
                     throw e
@@ -885,7 +795,7 @@ class HealthRepository(
                 }
             }
             val samples = MiFitnessParsers.parseSpO2Samples(byTime + manualByTime + manualLatest)
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_SPO2,
                 samples.size,
                 CloudRecordMapper.spo2(samples, observedAt(), null),
@@ -900,14 +810,14 @@ class HealthRepository(
      * sync; running it per history period would repeat the same latest
      * measurement and could upload during a backfill.
      */
-    private suspend fun syncWeightWindow(from: String, to: String) {
-        runMetric("weight") {
-            val rows = fetchSemaphore.withPermit { fetchAllByTime("weight", from, to) }
+    private suspend fun syncWeightWindow(run: SyncRunState, from: String, to: String) {
+        runMetric(run, "weight") {
+            val rows = fetchSemaphore.withPermit { fetchAllByTime(run, "weight", from, to) }
                 .map { it.toRaw() }
             val measurements = HealthDataNormalizer.normalizeWeight(
                 MiFitnessParsers.parseWeightMeasurements(rows),
             )
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_WEIGHT,
                 measurements.size,
                 CloudRecordMapper.weight(measurements, observedAt(), null),
@@ -916,9 +826,9 @@ class HealthRepository(
         }
     }
 
-    private suspend fun syncWeightBidirectional() {
-        runMetric("weight") {
-            val miLatest = getMiLatestWeight()
+    private suspend fun syncWeightBidirectional(run: SyncRunState) {
+        runMetric(run, "weight") {
+            val miLatest = getMiLatestWeight(run)
             val hcLatest = try {
                 healthWeightReader.readLatestWeight()
             } catch (e: CancellationException) {
@@ -937,7 +847,7 @@ class HealthRepository(
                     // No new measurement to ingest, but a pending
                     // weight record from an earlier failed write still
                     // retries from the store.
-                    ingestAndDestinationWrite(
+                    ingestAndDestinationWrite(run,
                         CloudRecordMapper.METRIC_WEIGHT,
                         fetchedCount = 0,
                         records = emptyList(),
@@ -948,7 +858,7 @@ class HealthRepository(
                     // Only the Mi-to-Health direction ingests: a
                     // Health-originated measurement uploaded to Mi is
                     // already in Health and is not cloud data.
-                    ingestAndDestinationWrite(
+                    ingestAndDestinationWrite(run,
                         CloudRecordMapper.METRIC_WEIGHT,
                         fetchedCount = 1,
                         records = CloudRecordMapper.weight(
@@ -969,7 +879,7 @@ class HealthRepository(
                     } else {
                         healthMeasurement
                     }
-                    when (val result = api.uploadWeight(upload)) {
+                    when (val result = run.api.uploadWeight(upload)) {
                         WeightUploadResult.Accepted -> 1
                         is WeightUploadResult.AcceptedWithoutComposition -> {
                             // Weight is stored; surface the composition
@@ -993,13 +903,10 @@ class HealthRepository(
         }
     }
 
-    /** Legacy window-based weight (kept for tests); now delegates to bidirectional. */
-    suspend fun syncWeight(from: String, to: String) { syncWeightBidirectional() }
-
-    private suspend fun getMiLatestWeight(): WeightMeasurement? {
+    private suspend fun getMiLatestWeight(run: SyncRunState): WeightMeasurement? {
         // Primary: getLatest (server-side latest regardless of time)
         val latestViaLatest = try {
-            val res = fetchSemaphore.withPermit { api.getLatest("weight", limit = 5) }
+            val res = fetchSemaphore.withPermit { run.api.getLatest("weight", limit = 5) }
             val list = MiFitnessParsers.parseWeightMeasurements(res.result?.dataList.orEmpty().map { it.toRaw() })
             HealthDataNormalizer.normalizeWeight(list).maxByOrNull { it.timestamp }
         } catch (_: Exception) { null }
@@ -1010,48 +917,25 @@ class HealthRepository(
             val from = "1970-01-01T00:00:00Z"
             val to = Clock.System.now().toString()
             val list = MiFitnessParsers.parseWeightMeasurements(
-                fetchSemaphore.withPermit { fetchAllByTime("weight", from, to) }.map { it.toRaw() },
+                fetchSemaphore.withPermit { fetchAllByTime(run, "weight", from, to) }.map { it.toRaw() },
             )
             HealthDataNormalizer.normalizeWeight(list).maxByOrNull { it.timestamp }
         } catch (_: Exception) { null }
     }
-
-    suspend fun syncWorkouts(from: String, to: String) {
-        runMetric("workouts") {
-            val syncedState = captureSyncedWorkoutState(session.activeUserIdOrNull)
-            val parsed = MiFitnessParsers.parseWorkouts(
-                api.getSportRecordsByTime(activityFrom(from), to),
-            )
-            // HR samples in range — attach as series when FDS record is sparse.
-            // Include manual spot checks (single_heart_rate) like the main HR sync.
-            val hrRaw = try {
-                fetchAllByTime("heart_rate", from, to).map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val hrManualRaw = try {
-                fetchAllByTime("single_heart_rate", from, to).map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val hrSamples = MiFitnessParsers.parseHeartRateSamples(hrRaw + hrManualRaw)
-            processWorkouts(parsed, hrSamples, syncedState)
-        }
-    }
-
     private suspend fun syncWorkouts(
+        run: SyncRunState,
         sportWorkouts: SharedFetch<List<WorkoutSession>>,
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         syncedState: Result<BoundSyncedWorkoutState>,
     ) {
-        runMetric("workouts") {
+        runMetric(run, "workouts") {
             val parsed = sportWorkouts.get()
             // Shared HR rows including manual spot checks — attach when FDS is sparse.
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(
                 hrRows.await().map { it.toRaw() } + hrManualRows.await().map { it.toRaw() },
             )
-            processWorkouts(parsed, hrSamples, syncedState)
+            processWorkouts(run, parsed, hrSamples, syncedState)
         }
     }
 
@@ -1105,6 +989,7 @@ class HealthRepository(
      * Returns the number of workouts in range.
      */
     private suspend fun processWorkouts(
+        run: SyncRunState,
         parsed: List<WorkoutSession>,
         hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
         syncedState: Result<BoundSyncedWorkoutState>,
@@ -1147,7 +1032,7 @@ class HealthRepository(
         // Attach cloud HR next: it is part of the fingerprint.
         val withCloud = WorkoutWritePlanner.dedupeByDestination(parsed)
             .map { attachCloudHeartRate(it, hrSamples) }
-        val accountId = boundUserId ?: session.activeUserIdOrNull
+        val accountId = run.boundUserId ?: session.activeUserIdOrNull
             ?: throw IllegalStateException("Not logged in — call activate() first")
         // Skip-unchanged: synced marks from before the local store, or a
         // WRITTEN store record whose summary fingerprint still matches
@@ -1179,8 +1064,8 @@ class HealthRepository(
             syncedWorkouts.removeSyncedWorkouts(staleIds, storedState.generation)
         }
 
-        val enriched = enrichWorkouts(pending, hrSamples)
-        val context = runContext?.takeIf { it.accountId == accountId }
+        val enriched = enrichWorkouts(run, pending, hrSamples)
+        val context = run.logContext?.takeIf { it.accountId == accountId }
         val runId = context?.id ?: newRunId()
         val runStartedAt = HealthTimePolicy.nowEpochSeconds()
         if (context == null) {
@@ -1326,14 +1211,15 @@ class HealthRepository(
      * processWorkouts relies on to pair enrichment with its pending workout.
      */
     private suspend fun enrichWorkouts(
+        run: SyncRunState,
         sessions: List<WorkoutSession>,
         hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
     ): List<MiDirectApi.WorkoutEnrichment> {
         if (sessions.isEmpty()) return emptyList()
-        val fds = com.mifitness.miclient.fds.FdsClient(api.dataClient())
+        val fds = com.mifitness.miclient.fds.FdsClient(run.api.dataClient())
         try {
             return sessions.mapConcurrent(fetchSemaphore) { session ->
-                enrichOneWorkout(session, hrSamples, fds)
+                enrichOneWorkout(run, session, hrSamples, fds)
             }
         } finally {
             fds.close()
@@ -1357,6 +1243,7 @@ class HealthRepository(
     }
 
     private suspend fun enrichOneWorkout(
+        run: SyncRunState,
         session: WorkoutSession,
         hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
         fds: com.mifitness.miclient.fds.FdsClient,
@@ -1376,7 +1263,7 @@ class HealthRepository(
         var complete = true
         if (!session.gpsDeviceSid.isNullOrBlank()) {
             try {
-                val enrichment = api.enrichWorkoutDetails(out, fds, closeFds = false)
+                val enrichment = run.api.enrichWorkoutDetails(out, fds, closeFds = false)
                 out = enrichment.session
                 complete = enrichment.complete
             } catch (e: CancellationException) {
@@ -1392,16 +1279,16 @@ class HealthRepository(
         return MiDirectApi.WorkoutEnrichment(out, complete)
     }
 
-    suspend fun syncBloodPressure(from: String, to: String, windowBound: Boolean = false) {
-        runMetric("bloodPressure") {
+    private suspend fun syncBloodPressure(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "bloodPressure") {
             // Fitness key plus medical key (APK BloodPressureBiz merges both; medical rows
             // live behind get_medical_data_by_time / get_latest_medical_data, same
             // BloodPressureItem shape). Medical endpoints may 404 for regions/users
             // without medical data — fall back to fitness-only.
-            val fitness = fetchSemaphore.withPermit { fetchAllByTime("blood_pressure", from, to) }
+            val fitness = fetchSemaphore.withPermit { fetchAllByTime(run, "blood_pressure", from, to) }
                 .map { it.toRaw() }
             val medicalByTime = try {
-                fetchSemaphore.withPermit { fetchAllMedicalByTime("mc_blood_pressure", from, to) }
+                fetchSemaphore.withPermit { fetchAllMedicalByTime(run, "mc_blood_pressure", from, to) }
                     .map { it.toRaw() }
             } catch (_: Exception) {
                 emptyList()
@@ -1411,7 +1298,7 @@ class HealthRepository(
             } else {
                 try {
                     fetchSemaphore.withPermit {
-                        api.getLatestMedical("mc_blood_pressure", limit = 30)
+                        run.api.getLatestMedical("mc_blood_pressure", limit = 30)
                     }.result?.dataList.orEmpty().map { it.toRaw() }
                 } catch (e: CancellationException) {
                     throw e
@@ -1420,7 +1307,7 @@ class HealthRepository(
                 }
             }
             val samples = MiFitnessParsers.parseBloodPressureSamples(fitness + medicalByTime + medicalLatest)
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_BLOOD_PRESSURE,
                 samples.size,
                 CloudRecordMapper.bloodPressure(samples, observedAt(), null),
@@ -1429,20 +1316,20 @@ class HealthRepository(
         }
     }
 
-    suspend fun syncTemperature(from: String, to: String, windowBound: Boolean = false) {
-        runMetric("temperature") {
+    private suspend fun syncTemperature(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "temperature") {
             // Prefer by-time series; also merge manual single_temperature latest if present.
             val byTime = fetchSemaphore.withPermit {
-                fetchAllByTime("temperature_characteristic", from, to)
+                fetchAllByTime(run, "temperature_characteristic", from, to)
             }.map { it.toRaw() }
             // Manual spot checks by time in history windows (latest
             // would only return recent rows and miss older ones).
             val manual: List<RawFitnessEntry> = try {
                 fetchSemaphore.withPermit {
                     if (windowBound) {
-                        fetchAllByTime("single_temperature", from, to).map { it.toRaw() }
+                        fetchAllByTime(run, "single_temperature", from, to).map { it.toRaw() }
                     } else {
-                        api.getLatest("single_temperature", limit = 30)
+                        run.api.getLatest("single_temperature", limit = 30)
                             .result?.dataList.orEmpty().map { it.toRaw() }
                     }
                 }
@@ -1452,7 +1339,7 @@ class HealthRepository(
                 emptyList()
             }
             val samples = MiFitnessParsers.parseTemperatureSamples(byTime + manual)
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_TEMPERATURE,
                 samples.size,
                 CloudRecordMapper.temperature(samples, observedAt(), null),
@@ -1461,17 +1348,17 @@ class HealthRepository(
         }
     }
 
-    suspend fun syncVo2Max(from: String, to: String, windowBound: Boolean = false) {
-        runMetric("vo2Max") {
+    private suspend fun syncVo2Max(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "vo2Max") {
             val byTime = fetchSemaphore.withPermit {
-                fetchAllByTime("vo2_max", from, to)
+                fetchAllByTime(run, "vo2_max", from, to)
             }.map { it.toRaw() }
             val latest = if (windowBound) {
                 emptyList()
             } else {
                 try {
                     fetchSemaphore.withPermit {
-                        api.getLatest("vo2_max", limit = 30)
+                        run.api.getLatest("vo2_max", limit = 30)
                     }.result?.dataList.orEmpty().map { it.toRaw() }
                 } catch (e: CancellationException) {
                     throw e
@@ -1480,7 +1367,7 @@ class HealthRepository(
                 }
             }
             val samples = MiFitnessParsers.parseVo2MaxSamples(byTime + latest)
-            ingestAndDestinationWrite(
+            ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_VO2_MAX,
                 samples.size,
                 CloudRecordMapper.vo2Max(samples, observedAt(), null),
@@ -1494,6 +1381,7 @@ class HealthRepository(
     }
 
     private suspend fun fetchAllByTime(
+        run: SyncRunState,
         key: String,
         from: String,
         to: String,
@@ -1508,7 +1396,7 @@ class HealthRepository(
         // loop so a misbehaving server cannot spin forever; activity
         // data treats that as incomplete instead of silently truncating.
         while (true) {
-            val res = api.getDataByTime(key, queryFrom, to, next).result
+            val res = run.api.getDataByTime(key, queryFrom, to, next).result
             if (res == null) {
                 check(!activity) { "Missing $key data page" }
                 return all
@@ -1529,6 +1417,7 @@ class HealthRepository(
     }
 
     private suspend fun fetchAllMedicalByTime(
+        run: SyncRunState,
         key: String,
         from: String,
         to: String,
@@ -1536,7 +1425,7 @@ class HealthRepository(
         val all = mutableListOf<HeartRateEntry>()
         var next: String? = null
         while (true) {
-            val res = api.getMedicalDataByTime(key, from, to, next).result ?: break
+            val res = run.api.getMedicalDataByTime(key, from, to, next).result ?: break
             all += res.dataList
             if (!res.hasMore || res.nextKey.isNullOrEmpty() || res.nextKey == next) break
             next = res.nextKey
@@ -1578,22 +1467,22 @@ class HealthRepository(
         val probes = mutableListOf<HistoryProbeSpec>()
         for (key in fitnessKeys) {
             probes += HistoryProbeSpec(key, optional = false) {
-                api.hasFitnessDataBefore(key, endEpochSeconds)
+                session.api.hasFitnessDataBefore(key, endEpochSeconds)
             }
         }
         if ("sleep" in enabled || "hrv" in enabled) {
             probes += HistoryProbeSpec(MiFitnessParsers.OPEN_SLEEP_KEY, optional = true) {
-                api.hasFitnessDataBefore(MiFitnessParsers.OPEN_SLEEP_KEY, endEpochSeconds)
+                session.api.hasFitnessDataBefore(MiFitnessParsers.OPEN_SLEEP_KEY, endEpochSeconds)
             }
         }
         if ("blood_pressure" in enabled) {
             probes += HistoryProbeSpec("mc_blood_pressure", optional = true) {
-                api.hasMedicalDataBefore("mc_blood_pressure", endEpochSeconds)
+                session.api.hasMedicalDataBefore("mc_blood_pressure", endEpochSeconds)
             }
         }
         if ("workouts" in enabled) {
             probes += HistoryProbeSpec("sport_records", optional = false) {
-                api.hasSportRecordsBefore(endEpochSeconds)
+                session.api.hasSportRecordsBefore(endEpochSeconds)
             }
         }
 
@@ -1658,108 +1547,19 @@ class HealthRepository(
         return outcome
     }
 
-    private suspend fun runMetric(metric: String, block: suspend () -> Int) {
+    private suspend fun runMetric(run: SyncRunState, metric: String, block: suspend () -> Int) {
         setState(metric, SyncState.InProgress)
         try {
-            setState(metric, SyncState.Success(executeWithAuthRetry(block)))
+            setState(metric, SyncState.Success(run.authRetry.execute(block)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            recordFailure(e)
-            setState(metric, SyncState.Error(friendlyMessage(e)))
+            run.failures.recordFailure(e)
+            setState(metric, SyncState.Error(run.failures.friendlyMessage(e)))
         }
     }
-
-    /**
-     * Runs [block], healing an expired session once per sync run.
-     *
-     * Every metric that observes [MiApiException.AuthExpired] joins the same shared
-     * refresh: on success each of them retries once against the renewed session instead
-     * of only the first failure recovering while the rest report auth errors.
-     */
-    private suspend fun executeWithAuthRetry(block: suspend () -> Int): Int {
-        return try {
-            block()
-        } catch (e: MiApiException.AuthExpired) {
-            // Do not mark sawAuthFailure yet: if refresh succeeds and the
-            // retry fails for a retryable reason, the run must stay
-            // retryable. recordFailure marks terminal auth failures.
-            when (val refresh = sharedRefresh.refreshOnce()) {
-                SessionRefreshResult.Success -> {
-                    stateMutex.withLock {
-                        lastRefreshUserMessage = null
-                        lastRefreshRetryable = false
-                    }
-                    return block()
-                }
-                else -> {
-                    noteRefreshOutcome(refresh)
-                    throw e
-                }
-            }
-        }
-    }
-
-    private suspend fun noteRefreshOutcome(refresh: SessionRefreshResult) {
-        val message = if (refresh is SessionRefreshResult.NeedsVerification) {
-            // Include verification URL so UI can open Xiaomi WebView directly,
-            // matching Mi Fitness behavior where 70016 shows “Verify” link.
-            val url = refresh.notificationUrl?.takeIf { it.isNotBlank() }
-            if (url != null) "${refresh.reason} — Verify at: $url" else refresh.userMessage
-        } else {
-            refresh.userMessage
-        }
-        val retryable = refresh is SessionRefreshResult.TransientFailure
-        stateMutex.withLock {
-            lastRefreshUserMessage = message
-            lastRefreshRetryable = retryable
-        }
-    }
-
-    private suspend fun recordFailure(e: Exception) {
-        stateMutex.withLock {
-            when (e) {
-                is MiApiException.AuthExpired -> {
-                    sawAuthFailure = true
-                    retryableFailures += lastRefreshRetryable
-                }
-                is MiApiException.RateLimited -> {
-                    sawRateLimitFailure = true
-                    val retryAfter = e.retryAfterSeconds
-                    if (retryAfter != null) {
-                        rateLimitRetryAfterSeconds = maxOf(
-                            rateLimitRetryAfterSeconds ?: 0L,
-                            retryAfter,
-                        )
-                    }
-                    retryableFailures += true
-                }
-                is MiApiException -> retryableFailures += e.isRetryable
-                else -> retryableFailures += true
-            }
-        }
-    }
-
-    private fun friendlyMessage(e: Exception): String {
-        return when (e) {
-            is MiApiException.AuthExpired ->
-                lastRefreshUserMessage
-                    ?: e.message?.takeIf { it.isNotBlank() }
-                    ?: "Session expired — sign in again"
-            is MiApiException.Network ->
-                e.message?.takeIf { it.isNotBlank() } ?: "Network error"
-            is MiApiException.RateLimited ->
-                "Mi cloud rate limited — try again later"
-            is MiApiException.Server ->
-                e.message?.takeIf { it.isNotBlank() } ?: "Mi cloud error (${e.httpOrBusinessCode})"
-            is MiApiException.Unexpected ->
-                e.message?.takeIf { it.isNotBlank() } ?: "Unexpected Mi API error"
-            else -> e.message ?: e::class.simpleName ?: "Unknown error"
-        }
-    }
-
     private suspend fun setState(metric: String, state: SyncState) {
-        stateMutex.withLock {
+        progressMutex.withLock {
             syncProgress.value = syncProgress.value.withMetric(metric, state)
         }
     }
