@@ -1,24 +1,17 @@
 package com.bettermifitness.sync.i18n
 
-import androidx.compose.runtime.Composable
 import com.bettermifitness.sync.MR
 // moko-resources 0.27 generates string accessors as extension vals in one
 // package (see detekt.yml WildcardImport exclusion); explicit imports churn.
 import com.bettermifitness.sync.*
 import dev.icerock.moko.resources.StringResource
-import dev.icerock.moko.resources.compose.stringResource
 
 /**
- * Single localization surface for Compose, shared Kotlin state, and native SwiftUI.
+ * Single localization surface for shared Kotlin state and native SwiftUI.
+ * Android Compose helpers live in androidMain (L10nCompose.kt).
  * The catalog lives in moko-resources and follows the system language.
  */
 object L10n {
-    @Composable
-    fun string(res: StringResource): String = stringResource(res)
-
-    @Composable
-    fun stringFmt(res: StringResource, vararg args: Any): String = stringResource(res, *args)
-
     /** Non-Compose access for ViewModels and shared platform bridges. */
     fun text(res: StringResource): String = L10nPlatform.text(res)
 

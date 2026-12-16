@@ -33,7 +33,7 @@ import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
-import org.jetbrains.compose.resources.DrawableResource
+import androidx.annotation.DrawableRes
 
 @Composable
 fun statusToneColors(tone: StatusTone): ToneColors {
@@ -101,7 +101,7 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     loading: Boolean = false,
-    icon: DrawableResource? = AppIcons.Sync,
+    @DrawableRes icon: Int? = AppIcons.Sync,
 ) {
     Button(
         onClick = onClick,
@@ -209,7 +209,7 @@ fun ScreenColumn(
 
 @Composable
 fun IconWell(
-    icon: DrawableResource,
+    @DrawableRes icon: Int,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {

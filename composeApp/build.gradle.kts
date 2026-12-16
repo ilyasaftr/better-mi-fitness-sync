@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -8,6 +9,12 @@ plugins {
     alias(libs.plugins.sqldelight)
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.mokoResources)
+}
+
+// Compose UI is Android-only (iOS is native SwiftUI), so the Compose
+// compiler must not run on the iOS targets, which have no Compose runtime.
+composeCompiler {
+    targetKotlinPlatforms.set(setOf(KotlinPlatformType.androidJvm))
 }
 
 kotlin {
@@ -25,7 +32,7 @@ kotlin {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
-        // Required so composeResources pack into the Android library for the app module.
+        // Required so androidMain/res drawables pack into the Android library.
         androidResources {
             enable = true
         }
@@ -63,18 +70,13 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // Explicit Compose coordinates (compose.* aliases deprecated since CMP 1.10)
-            implementation(libs.compose.runtime)
-            implementation(libs.compose.foundation)
-            implementation(libs.compose.ui)
-            implementation(libs.compose.material3)
-            implementation(libs.compose.components.resources)
-            implementation(libs.jetbrains.navigation.compose)
+            // Shared logic only: no Compose here. Android UI lives in
+            // androidMain, iOS UI is native SwiftUI, so the iOS framework
+            // carries no Compose dependencies.
             implementation(project(":miclient"))
 
             // Shared i18n SSOT (system locale on Android + iOS)
             api(libs.moko.resources)
-            api(libs.moko.resources.compose)
 
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.content.negotiation)
@@ -87,20 +89,31 @@ kotlin {
             implementation(libs.kotlinx.datetime)
 
             implementation(libs.koin.core)
-            implementation(libs.koin.compose)
-            implementation(libs.koin.compose.viewmodel)
-            implementation(libs.koin.compose.viewmodel.navigation)
+            // viewModelOf DSL for shared ViewModels (was transitive via koin-compose)
+            implementation(libs.koin.core.viewmodel)
 
             implementation(libs.datastore.preferences.core)
             implementation(libs.sqldelight.runtime)
-            implementation(libs.coil.compose)
-            implementation(libs.coil.network.ktor3)
 
             implementation(libs.androidx.lifecycle.viewmodel)
-            implementation(libs.androidx.lifecycle.runtime.compose)
         }
 
         androidMain.dependencies {
+            // Android-only Compose UI (explicit coordinates; compose.*
+            // aliases deprecated since CMP 1.10)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.ui)
+            implementation(libs.compose.material3)
+            implementation(libs.jetbrains.navigation.compose)
+            implementation(libs.moko.resources.compose)
+            implementation(libs.koin.compose)
+            implementation(libs.koin.compose.viewmodel)
+            implementation(libs.koin.compose.viewmodel.navigation)
+            implementation(libs.coil.compose)
+            implementation(libs.coil.network.ktor3)
+            implementation(libs.androidx.lifecycle.runtime.compose)
+
             implementation(libs.ktor.client.okhttp)
             implementation(libs.androidx.activity.compose)
             implementation(libs.health.connect)

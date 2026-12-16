@@ -11,20 +11,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import com.bettermifitness.sync.di.androidAppContext
 
-actual fun supportsDynamicColor(): Boolean =
+fun supportsDynamicColor(): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
 @Composable
-actual fun dynamicColorSchemeOrNull(darkTheme: Boolean): ColorScheme? {
+fun dynamicColorSchemeOrNull(darkTheme: Boolean): ColorScheme? {
     if (!supportsDynamicColor()) return null
     val context = LocalContext.current
     return if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 }
 
-actual fun supportsPerAppLanguage(): Boolean =
+fun supportsPerAppLanguage(): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-actual fun openPerAppLanguageSettings() {
+fun openPerAppLanguageSettings() {
     if (!supportsPerAppLanguage()) return
     val context = androidAppContext()
     try {

@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.i18n.string
+import com.bettermifitness.sync.i18n.stringFmt
 import com.bettermifitness.sync.data.repository.SyncState
 import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.HistoryPrimaryAction
