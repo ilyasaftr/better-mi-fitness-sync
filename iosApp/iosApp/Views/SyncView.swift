@@ -1,4 +1,5 @@
 import SwiftUI
+import ComposeApp
 
 /// Compact single-column metric list + sticky bottom Sync CTA (consistent row height).
 struct SyncView: View {
@@ -14,20 +15,11 @@ struct SyncView: View {
     // standard range.
     @State private var sawHistoryRunning = false
 
-    private var history: HistorySnapshot { store.state.history }
+    private var history: HistoryUiState { store.state.history }
 
     private var subtitle: String {
         if history.showsHistorySubtitle(completedThisSession: historyCompletedThisSession) {
-            switch history.choice {
-            case "DAYS_90": return L10n.historyLast90
-            case "YEAR_1": return L10n.historyLastYear
-            case "CUSTOM":
-                return L10n.historyRangeLabel(
-                    HistoryDateLabel.date(history.startEpochSeconds),
-                    HistoryDateLabel.date(history.endEpochSeconds)
-                )
-            default: return L10n.historyEntire
-            }
+            return history.choiceLabel
         }
         return L10n.syncLast(Int(store.state.rangeDays))
     }
@@ -96,24 +88,26 @@ struct SyncView: View {
 
             // Sticky primary — same chrome as Home (`StickyPrimaryBar`).
             StickyPrimaryBar(
-                primaryEnabled: history.isRunning
-                    || (!store.state.isSyncing && store.state.healthAvailable),
-                secondary: history.isRunning,
+                primaryEnabled: history.primaryEnabled(
+                    standardSyncing: store.state.isSyncing,
+                    healthAvailable: store.state.healthAvailable,
+                    hasMetrics: !store.state.metrics.isEmpty
+                ),
+                secondary: history.primaryAction.name == "STOP",
                 primaryAction: {
-                    if history.isRunning {
-                        store.stopHistory()
-                    } else if history.canResume {
-                        store.resumeHistory()
-                    } else {
-                        store.startSync()
+                    switch history.primaryAction.name {
+                    case "STOP": store.stopHistory()
+                    case "RESUME", "RETRY": store.resumeHistory()
+                    default: store.startSync()
                     }
                 },
                 label: {
-                    if history.isRunning {
+                    if history.primaryAction.name == "STOP" {
                         Text(L10n.historyStop)
-                    } else if history.canResume {
+                    } else if history.primaryAction.name == "RESUME"
+                        || history.primaryAction.name == "RETRY" {
                         Label(
-                            history.failedCount > 0
+                            history.primaryAction.name == "RETRY"
                                 ? L10n.historyRetryRemaining
                                 : L10n.historyResume,
                             systemImage: "arrow.triangle.2.circlepath"

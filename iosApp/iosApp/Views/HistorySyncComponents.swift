@@ -5,116 +5,7 @@ import ComposeApp
 /// `HistorySyncComponents` one-to-one: same row, sheet, option rows and
 /// progress card on both platforms, fed by the shared history state.
 
-struct HistorySnapshot {
-    var status: String = "IDLE"
-    var choice: String = "ENTIRE"
-    var periodsDone: Int = 0
-    var totalPeriods: Int = 0
-    var currentPeriodStartEpochSeconds: Int64 = 0
-    var cursorEpochSeconds: Int64 = 0
-    var startEpochSeconds: Int64 = 0
-    var endEpochSeconds: Int64 = 0
-    var completedAtEpochSeconds: Int64 = 0
-    var foundData: Bool = false
-    var failedCount: Int = 0
-    var message: String?
-
-    var isRunning: Bool { status == "RUNNING" }
-    var canResume: Bool { status == "STOPPED" || status == "FAILED" }
-    var isCompleted: Bool { status == "COMPLETED" }
-    var isIdle: Bool { status == "IDLE" }
-    /// Home shows the history row only in these states; idle and
-    /// completed stay hidden so Activity remains a clean status card.
-    var needsAttention: Bool { isRunning || canResume }
-    /// Persisted signal that an older-history run finished, any range.
-    var hasCompletedHistoryRun: Bool { isCompleted }
-
-    /// History card only in history mode; a completed result shows
-    /// only transiently in the session where that run finished.
-    func showsProgressCard(standardSyncing: Bool, completedThisSession: Bool) -> Bool {
-        needsAttention || (isCompleted && completedThisSession && !standardSyncing)
-    }
-
-    func showsHistorySubtitle(completedThisSession: Bool) -> Bool {
-        needsAttention || (isCompleted && completedThisSession)
-    }
-
-    /// Completion wording names the scope actually synced: only an
-    /// entire-history run may claim history as a whole or say no
-    /// older history exists.
-    var completionWording: HistoryCompletionWording {
-        switch (choice, foundData) {
-        case ("ENTIRE", true): return .entireSynced
-        case ("ENTIRE", false): return .noOlderHistory
-        case (_, true): return .finished
-        case (_, false): return .noNewDataInRange
-        }
-    }
-
-    /// Settings row subtitle selection; title is always the feature.
-    var rowDetail: HistoryRowDetail {
-        switch status {
-        case "RUNNING": return .running
-        case "STOPPED": return .stopped
-        case "FAILED": return failedCount > 0 ? .failedRetry : .failed
-        case "COMPLETED":
-            if choice == "ENTIRE" {
-                return foundData ? .completedEntire : .completedNoOlder
-            }
-            return choice == "CUSTOM" ? .completedCustom : .completedBounded
-        default: return .neverRun
-        }
-    }
-
-    /// Only after a standard sync finishes all-done, never in history
-    /// mode, and never again after any older-history run completes.
-    func showsNeedOlderEntry(
-        standardSyncing: Bool,
-        standardSyncDone: Bool,
-        hasMetrics: Bool
-    ) -> Bool {
-        !needsAttention && !standardSyncing && standardSyncDone && hasMetrics
-            && !hasCompletedHistoryRun
-    }
-
-    init() {}
-
-    init(_ s: HistoryUiState) {
-        status = s.status
-        choice = s.choice
-        periodsDone = Int(s.periodsDone)
-        totalPeriods = Int(s.totalPeriods)
-        currentPeriodStartEpochSeconds = s.currentPeriodStartEpochSeconds
-        cursorEpochSeconds = s.cursorEpochSeconds
-        startEpochSeconds = s.startEpochSeconds
-        endEpochSeconds = s.endEpochSeconds
-        completedAtEpochSeconds = s.completedAtEpochSeconds
-        foundData = s.foundData
-        failedCount = Int(s.failedCount)
-        message = s.message
-    }
-}
-
-enum HistoryCompletionWording {
-    case entireSynced
-    case noOlderHistory
-    case finished
-    case noNewDataInRange
-}
-
-enum HistoryRowDetail {
-    case neverRun
-    case running
-    case stopped
-    case failedRetry
-    case failed
-    case completedEntire
-    case completedNoOlder
-    case completedCustom
-    case completedBounded
-}
-
-extension HistorySnapshot {
+extension HistoryUiState {
     /// Localized label naming the range a history run covered.
     var choiceLabel: String {
         switch choice {
@@ -184,7 +75,7 @@ enum HistoryDateLabel {
 }
 
 struct HistoryActionRow: View {
-    let history: HistorySnapshot
+    let history: HistoryUiState
     var action: () -> Void
 
     var body: some View {
@@ -228,42 +119,42 @@ struct HistoryActionRow: View {
     private var title: String { L10n.historySyncOlder }
 
     private var detail: String {
-        switch history.rowDetail {
-        case .running:
+        switch history.rowDetail.name {
+        case "RUNNING":
             return L10n.historyRunningDetail(
                 HistoryDateLabel.period(history.currentPeriodStartEpochSeconds)
             )
-        case .stopped:
+        case "STOPPED":
             return L10n.historyStoppedDetail(HistoryDateLabel.period(history.cursorEpochSeconds))
-        case .failedRetry:
-            return L10n.historyFailedDetail(history.failedCount)
-        case .failed:
+        case "FAILED_RETRY":
+            return L10n.historyFailedDetail(Int(history.failedCount))
+        case "FAILED":
             return history.message ?? L10n.historyFailedTitle
-        case .completedEntire:
+        case "COMPLETED_ENTIRE":
             return L10n.historyEntireSyncedDetail(
                 HistoryDateLabel.shortDate(history.completedAtEpochSeconds)
             )
-        case .completedNoOlder:
+        case "COMPLETED_NO_OLDER":
             return L10n.historyNoOlderTitle
-        case .completedCustom:
+        case "COMPLETED_CUSTOM":
             return L10n.historySyncedRangeDetail(
                 HistoryDateLabel.compactRange(
                     history.startEpochSeconds, history.endEpochSeconds
                 )
             )
-        case .completedBounded:
+        case "COMPLETED_BOUNDED":
             return L10n.historyScopedSyncedDetail(
                 history.choiceLabel,
                 HistoryDateLabel.shortDate(history.completedAtEpochSeconds)
             )
-        case .neverRun:
+        default:
             return L10n.historySyncOlderDetail
         }
     }
 }
 
 struct HistoryProgressCard: View {
-    let history: HistorySnapshot
+    let history: HistoryUiState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -316,11 +207,11 @@ struct HistoryProgressCard: View {
         case "RUNNING": return L10n.historySyncing
         case "FAILED": return L10n.historyFailedTitle
         case "COMPLETED":
-            switch history.completionWording {
-            case .entireSynced: return L10n.historyEntireSyncedTitle
-            case .noOlderHistory: return L10n.historyNoOlderTitle
-            case .finished: return L10n.historyFinishedTitle
-            case .noNewDataInRange: return L10n.historyNoNewDataTitle
+            switch history.completionWording.name {
+            case "ENTIRE_SYNCED": return L10n.historyEntireSyncedTitle
+            case "NO_OLDER_HISTORY": return L10n.historyNoOlderTitle
+            case "FINISHED": return L10n.historyFinishedTitle
+            default: return L10n.historyNoNewDataTitle
             }
         default: return L10n.historyResume
         }
@@ -328,16 +219,16 @@ struct HistoryProgressCard: View {
 
     private var completedDetail: String? {
         guard history.isCompleted else { return nil }
-        switch history.completionWording {
-        case .entireSynced:
+        switch history.completionWording.name {
+        case "ENTIRE_SYNCED":
             return L10n.historyFinishedDetail(
                 HistoryDateLabel.date(history.completedAtEpochSeconds)
             )
-        case .noOlderHistory:
+        case "NO_OLDER_HISTORY":
             return L10n.historyNoOlderDetail
-        case .finished:
+        case "FINISHED":
             return history.choiceLabel
-        case .noNewDataInRange:
+        default:
             return L10n.historyNoNewDataDetail
         }
     }
@@ -349,15 +240,17 @@ struct HistoryProgressCard: View {
             )
         }
         if history.status == "FAILED" && history.failedCount > 0 {
-            return L10n.historyFailedDetail(history.failedCount)
+            return L10n.historyFailedDetail(Int(history.failedCount))
         }
         return L10n.historyStoppedDetail(HistoryDateLabel.period(history.cursorEpochSeconds))
     }
 
     private var periodsLabel: String {
         history.totalPeriods > 0
-            ? L10n.historyPeriodsDoneTotal(history.periodsDone, history.totalPeriods)
-            : L10n.historyPeriodsDone(history.periodsDone)
+            ? L10n.historyPeriodsDoneTotal(
+                Int(history.periodsDone), Int(history.totalPeriods)
+            )
+            : L10n.historyPeriodsDone(Int(history.periodsDone))
     }
 }
 

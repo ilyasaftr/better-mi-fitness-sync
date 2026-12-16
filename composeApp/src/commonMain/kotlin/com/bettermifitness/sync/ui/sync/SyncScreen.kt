@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.data.repository.SyncState
 import com.bettermifitness.sync.theme.BrandSpacing
+import com.bettermifitness.sync.ui.HistoryPrimaryAction
 import com.bettermifitness.sync.ui.SyncMetric
 import com.bettermifitness.sync.ui.components.HistoryProgressCard
 import com.bettermifitness.sync.ui.components.HistoryRangeSheet
@@ -164,32 +165,32 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
         bottomBar = {
             StickyCtaBar(modifier = Modifier.navigationBarsPadding()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when {
-                        history.isRunning -> SecondaryButton(
+                    val primaryEnabled = history.primaryEnabled(
+                        state.isSyncing, state.healthAvailable, metrics.isNotEmpty(),
+                    )
+                    when (history.primaryAction) {
+                        HistoryPrimaryAction.STOP -> SecondaryButton(
                             text = L10n.string(L10n.historyStop),
                             onClick = viewModel::stopHistorySync,
+                            enabled = primaryEnabled,
                         )
-                        history.canResume -> PrimaryButton(
+                        HistoryPrimaryAction.RESUME,
+                        HistoryPrimaryAction.RETRY -> PrimaryButton(
                             text = L10n.string(
-                                if (history.failedCount > 0) {
+                                if (history.primaryAction == HistoryPrimaryAction.RETRY) {
                                     L10n.historyRetryRemaining
-                                } else {
-                                    L10n.historyResume
-                                },
+                                } else L10n.historyResume,
                             ),
                             onClick = viewModel::resumeHistorySync,
-                            enabled = state.healthAvailable && metrics.isNotEmpty(),
+                            enabled = primaryEnabled,
                             icon = AppIcons.Sync,
                         )
-                        else -> PrimaryButton(
-                            text = if (state.isSyncing) {
-                                L10n.string(L10n.homeSyncing)
-                            } else {
-                                L10n.string(L10n.syncNow)
-                            },
+                        HistoryPrimaryAction.SYNC -> PrimaryButton(
+                            text = L10n.string(
+                                if (state.isSyncing) L10n.homeSyncing else L10n.syncNow,
+                            ),
                             onClick = viewModel::startSync,
-                            enabled = state.healthAvailable &&
-                                metrics.isNotEmpty() && !state.isSyncing,
+                            enabled = primaryEnabled,
                             loading = state.isSyncing,
                             icon = AppIcons.Sync,
                         )

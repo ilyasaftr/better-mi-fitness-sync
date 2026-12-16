@@ -173,6 +173,57 @@ class HistoryUiStateTest {
     }
 
     @Test
+    fun primaryActionByState() {
+        fun action(status: HistorySyncStatus, failed: Int = 0) =
+            HistoryUiState(status = status.name, failedCount = failed).primaryAction
+        assertEquals(HistoryPrimaryAction.STOP, action(HistorySyncStatus.RUNNING))
+        assertEquals(HistoryPrimaryAction.STOP, action(HistorySyncStatus.RUNNING, failed = 2))
+        assertEquals(HistoryPrimaryAction.RESUME, action(HistorySyncStatus.STOPPED))
+        assertEquals(HistoryPrimaryAction.RETRY, action(HistorySyncStatus.STOPPED, failed = 1))
+        assertEquals(HistoryPrimaryAction.RESUME, action(HistorySyncStatus.FAILED))
+        assertEquals(HistoryPrimaryAction.RETRY, action(HistorySyncStatus.FAILED, failed = 3))
+        assertEquals(HistoryPrimaryAction.SYNC, action(HistorySyncStatus.IDLE))
+        assertEquals(HistoryPrimaryAction.SYNC, action(HistorySyncStatus.COMPLETED))
+        assertEquals(HistoryPrimaryAction.SYNC, HistoryUiStates.idle.primaryAction)
+    }
+
+    @Test
+    fun primaryEnabledMatrix() {
+        fun enabled(
+            state: HistoryUiState,
+            syncing: Boolean,
+            health: Boolean,
+            metrics: Boolean,
+        ) = state.primaryEnabled(
+            standardSyncing = syncing,
+            healthAvailable = health,
+            hasMetrics = metrics,
+        )
+        val running = HistoryUiState(status = HistorySyncStatus.RUNNING.name)
+        val resume = HistoryUiState(status = HistorySyncStatus.STOPPED.name)
+        val retry = HistoryUiState(
+            status = HistorySyncStatus.FAILED.name, failedCount = 1,
+        )
+        val sync = HistoryUiState()
+        for (syncing in listOf(false, true)) {
+            for (health in listOf(false, true)) {
+                for (metrics in listOf(false, true)) {
+                    // Stop is always tappable.
+                    assertTrue(enabled(running, syncing, health, metrics))
+                    // Resume/retry need health + metrics, ignore standard sync.
+                    assertEquals(health && metrics, enabled(resume, syncing, health, metrics))
+                    assertEquals(health && metrics, enabled(retry, syncing, health, metrics))
+                    // Standard sync additionally needs no run in flight.
+                    assertEquals(
+                        health && metrics && !syncing,
+                        enabled(sync, syncing, health, metrics),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
     fun compactRangeLabelBySpan() {
         assertEquals(
             "1–16 Dec 2026",

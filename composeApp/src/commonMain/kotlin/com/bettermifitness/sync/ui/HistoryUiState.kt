@@ -30,7 +30,32 @@ data class HistoryUiState(
         get() = status == HistorySyncStatus.STOPPED.name ||
             status == HistorySyncStatus.FAILED.name
     val isCompleted: Boolean get() = status == HistorySyncStatus.COMPLETED.name
-    val isIdle: Boolean get() = status == HistorySyncStatus.IDLE.name
+
+    /** The one primary CTA decision both platforms render. */
+    val primaryAction: HistoryPrimaryAction
+        get() = when {
+            isRunning -> HistoryPrimaryAction.STOP
+            canResume && failedCount > 0 -> HistoryPrimaryAction.RETRY
+            canResume -> HistoryPrimaryAction.RESUME
+            else -> HistoryPrimaryAction.SYNC
+        }
+
+    /**
+     * Whether the primary CTA is enabled. Stopping is always allowed;
+     * resume/retry ignore a standard sync (history owns the CTA then);
+     * a standard sync needs health, metrics and no run in flight.
+     */
+    fun primaryEnabled(
+        standardSyncing: Boolean,
+        healthAvailable: Boolean,
+        hasMetrics: Boolean,
+    ): Boolean = when (primaryAction) {
+        HistoryPrimaryAction.STOP -> true
+        HistoryPrimaryAction.RESUME,
+        HistoryPrimaryAction.RETRY -> healthAvailable && hasMetrics
+        HistoryPrimaryAction.SYNC ->
+            healthAvailable && hasMetrics && !standardSyncing
+    }
     /** Home shows the history row only in these states; idle and
      * completed stay hidden so Activity remains a clean status card. */
     val needsAttention: Boolean get() = isRunning || canResume
@@ -57,12 +82,6 @@ data class HistoryUiState(
     fun showsHistorySubtitle(completedThisSession: Boolean): Boolean =
         needsAttention || (isCompleted && completedThisSession)
 
-    /**
-     * "Need older data" prompt: only once a standard sync has finished
-     * with every metric done, never before or during it, never in
-     * history mode, and never again after any older-history run has
-     * completed. The Sync options entry stays available regardless.
-     */
     /**
      * Completion wording must name the scope actually synced: only an
      * entire-history run may claim history as a whole, and only it may
@@ -98,12 +117,30 @@ data class HistoryUiState(
             else -> HistoryRowDetail.NEVER_RUN
         }
 
+    /**
+     * "Need older data" prompt: only once a standard sync has finished
+     * with every metric done, never before or during it, never in
+     * history mode, and never again after any older-history run has
+     * completed. The Sync options entry stays available regardless.
+     */
     fun showsNeedOlderEntry(
         standardSyncing: Boolean,
         standardSyncDone: Boolean,
         hasMetrics: Boolean,
     ): Boolean = !needsAttention && !standardSyncing && standardSyncDone &&
         hasMetrics && !hasCompletedHistoryRun
+}
+
+enum class HistoryPrimaryAction {
+    STOP,
+    RESUME,
+    RETRY,
+    SYNC,
+}
+
+/** Shared starting values; iOS reads [idle] instead of constructing. */
+object HistoryUiStates {
+    val idle = HistoryUiState()
 }
 
 fun HistorySyncState.toUiState(): HistoryUiState = HistoryUiState(

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ComposeApp
 
 /// Account + bridge hub. No health metric values — data lives in Apple Health.
 struct HomeView: View {

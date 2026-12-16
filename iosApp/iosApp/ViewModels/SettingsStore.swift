@@ -37,7 +37,7 @@ final class SettingsStore: ObservableObject {
         var erasingLocalData: Bool = false
         var localDataMessage: String?
         var localDataIsError: Bool = false
-        var history = HistorySnapshot()
+        var history: HistoryUiState = HistoryUiStates.shared.idle
     }
 
     let metricKeys: [String]
@@ -96,7 +96,7 @@ final class SettingsStore: ObservableObject {
         snap.erasingLocalData = s.erasingLocalData
         snap.localDataMessage = s.localDataMessage
         snap.localDataIsError = s.localDataIsError
-        snap.history = HistorySnapshot(s.history)
+        snap.history = s.history
         state = snap
     }
 
