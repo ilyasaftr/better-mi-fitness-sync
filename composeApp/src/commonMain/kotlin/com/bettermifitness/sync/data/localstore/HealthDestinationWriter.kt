@@ -117,35 +117,68 @@ class HealthDestinationWriter(
         family: String,
         pending: List<PendingDestinationRecord>,
     ): DestinationWriteResult {
+        var writable = pending
+        var unreadableResult = DestinationWriteResult()
         return try {
-            deleteCorrections(pending)
             val records = withSiblings(accountId, family, pending)
-            writeFamily(family, records)
+            // Records that cannot produce a Health sample (undecodable
+            // payload, missing sibling/value) fail on their own; they
+            // are never marked WRITTEN and never block the rest of the
+            // batch. Their old Health copy is not deleted either.
+            val reasons = CloudRecordMapper.unreadableReasons(
+                family,
+                pending.map { it.record },
+                records,
+            )
+            if (reasons.isNotEmpty()) {
+                val unreadable = pending.filter { it.record.fingerprint in reasons }
+                writable = pending.filterNot { it.record.fingerprint in reasons }
+                for (item in unreadable) {
+                    val reason = reasons.getValue(item.record.fingerprint)
+                    store.markFailed(accountId, item.record.fingerprint, error = reason)
+                    LocalStoreLog.warn(
+                        "destination-write unreadable family=$family " +
+                            "metric=${item.record.metric} " +
+                            "fingerprint=${item.record.fingerprint} error=$reason",
+                    )
+                }
+                unreadableResult = DestinationWriteResult(
+                    failed = unreadable.size,
+                    failedFingerprints = unreadable.map { it.record.fingerprint }.toSet(),
+                    firstError = reasons.values.first(),
+                )
+            }
+            if (writable.isEmpty()) return unreadableResult
+            deleteCorrections(writable)
+            writeFamily(
+                family,
+                records.filterNot { it.fingerprint in reasons },
+            )
             store.markWrittenBatch(
                 accountId = accountId,
-                externalIdsByFingerprint = pending.associate {
+                externalIdsByFingerprint = writable.associate {
                     it.record.fingerprint to CloudRecordMapper.externalId(it.record)
                 },
                 writtenAtSeconds = HealthTimePolicy.nowEpochSeconds(),
             )
-            DestinationWriteResult(
-                written = pending.size,
-                writtenFingerprints = pending.map { it.record.fingerprint }.toSet(),
+            unreadableResult + DestinationWriteResult(
+                written = writable.size,
+                writtenFingerprints = writable.map { it.record.fingerprint }.toSet(),
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             store.markFailedBatch(
                 accountId = accountId,
-                fingerprints = pending.map { it.record.fingerprint },
+                fingerprints = writable.map { it.record.fingerprint },
                 error = e.message,
             )
             LocalStoreLog.warn(
-                "destination-write failed family=$family count=${pending.size} error=${e.message}",
+                "destination-write failed family=$family count=${writable.size} error=${e.message}",
             )
-            DestinationWriteResult(
-                failed = pending.size,
-                failedFingerprints = pending.map { it.record.fingerprint }.toSet(),
+            unreadableResult + DestinationWriteResult(
+                failed = writable.size,
+                failedFingerprints = writable.map { it.record.fingerprint }.toSet(),
                 firstError = e.message,
             )
         }

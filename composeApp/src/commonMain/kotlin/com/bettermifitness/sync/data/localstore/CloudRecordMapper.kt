@@ -15,8 +15,12 @@ import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthRecordIds
 import com.bettermifitness.sync.sync.SyncMethod
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Maps parsed Mi Cloud records to local-store records and back.
@@ -228,7 +232,7 @@ object CloudRecordMapper {
             timezoneQuarterHours = session.tzIn15Min,
             value = (session.endTime - session.startTime) / 60.0,
             source = SyncMethod.MI_CLOUD,
-            payloadJson = json.encodeToString(SleepSession.serializer(), session),
+            payloadJson = encodePayload(SleepSession.serializer(), session),
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
         )
@@ -258,7 +262,7 @@ object CloudRecordMapper {
             timezoneQuarterHours = normalized.tzIn15Min,
             value = (normalized.endTime - normalized.startTime).toDouble(),
             source = SyncMethod.MI_CLOUD,
-            payloadJson = json.encodeToString(
+            payloadJson = encodePayload(
                 WorkoutPayload.serializer(),
                 WorkoutPayload(summaryFingerprint, complete, normalized),
             ),
@@ -431,14 +435,26 @@ object CloudRecordMapper {
     fun toSleepSessions(records: List<LocalHealthRecord>): List<SleepSession> =
         records.mapNotNull { record ->
             runCatching {
-                json.decodeFromString(SleepSession.serializer(), record.payloadJson)
+                decodePayload(SleepSession.serializer(), record.payloadJson)
             }.getOrNull()
         }.sortedBy { it.startTime }
 
     fun toWorkoutPayload(record: LocalHealthRecord): WorkoutPayload? =
         runCatching {
-            json.decodeFromString(WorkoutPayload.serializer(), record.payloadJson)
+            decodePayload(WorkoutPayload.serializer(), record.payloadJson)
         }.getOrNull()
+
+    fun unreadableReasons(
+        family: String,
+        pending: List<LocalHealthRecord>,
+        records: List<LocalHealthRecord>,
+    ): Map<String, String> = RecordPayloads.unreadableReasons(family, pending, records)
+
+    private fun <T> encodePayload(serializer: KSerializer<T>, value: T): String =
+        RecordPayloads.encodePayload(serializer, value)
+
+    private fun <T> decodePayload(serializer: KSerializer<T>, payloadJson: String): T =
+        RecordPayloads.decodePayload(serializer, payloadJson)
 
     /** Recombines weight-family siblings sharing a timestamp. */
     fun toWeightMeasurements(records: List<LocalHealthRecord>): List<WeightMeasurement> =

@@ -121,7 +121,7 @@ class CloudRecordMapperTest {
         )
         val records = CloudRecordMapper.sleep(listOf(session), now, null)
         assertEquals(1, records.size)
-        assertTrue(records.single().payloadJson.isNotEmpty())
+        assertTrue(records.single().payloadJson.contains("\"v\":1"))
         assertEquals(session, CloudRecordMapper.toSleepSessions(records).single())
         // Delete candidates cover the Android session record and the
         // iOS in-bed plus stage samples.
@@ -207,6 +207,80 @@ class CloudRecordMapperTest {
         assertNotEquals(
             RecordIdentity.identityHash("account-a", first),
             RecordIdentity.identityHash("account-b", first),
+        )
+    }
+
+    @Test
+    fun legacyUnversionedPayloadsStillDecode() {
+        val session = SleepSession(
+            startTime = t,
+            endTime = t + 28_800,
+            stages = listOf(SleepStage(t, t + 28_800, 3)),
+            tzIn15Min = 28,
+        )
+        val record = CloudRecordMapper.sleep(listOf(session), now, null).single()
+        val legacy = record.copy(
+            payloadJson = """{"startTime":$t,"endTime":${t + 28_800},""" +
+                """"stages":[{"startTime":$t,"endTime":${t + 28_800},"stage":3}],"tzIn15Min":28}""",
+        )
+        assertEquals(session, CloudRecordMapper.toSleepSessions(listOf(legacy)).single())
+
+        val workout = WorkoutSession(
+            startTime = t,
+            endTime = t + 3600,
+            activityType = "running",
+            tzIn15Min = 28,
+        )
+        val workoutRecord =
+            CloudRecordMapper.workout(workout, 7L, complete = true, now, null)!!
+        assertTrue(workoutRecord.payloadJson.contains("\"v\":1"))
+        val legacyWorkout = workoutRecord.copy(
+            payloadJson = """{"summaryFingerprint":7,"complete":true,"session":""" +
+                """{"startTime":$t,"endTime":${t + 3600},""" +
+                """"activityType":"running","tzIn15Min":28}}""",
+        )
+        assertEquals(7L, CloudRecordMapper.toWorkoutPayload(legacyWorkout)?.summaryFingerprint)
+    }
+
+    @Test
+    fun unknownPayloadVersionIsUnreadableNotDropped() {
+        val session = SleepSession(startTime = t, endTime = t + 28_800, stages = listOf(SleepStage(t, t + 28_800, 3)))
+        val record = CloudRecordMapper.sleep(listOf(session), now, null).single()
+            .copy(payloadJson = """{"v":99,"data":{"startTime":$t,"endTime":${t + 28_800}}}""")
+        assertTrue(CloudRecordMapper.toSleepSessions(listOf(record)).isEmpty())
+        val reasons = CloudRecordMapper.unreadableReasons("sleep", listOf(record), listOf(record))
+        assertTrue(reasons.getValue(record.fingerprint).contains("Unsupported payload version"))
+    }
+
+    @Test
+    fun siblingMissingWeightAndBpAreUnreadable() {
+        val weightRecords = CloudRecordMapper.weight(
+            listOf(WeightMeasurement(t, 70.0, bodyFatPercent = 18.5)),
+            now,
+            null,
+        )
+        val companionOnly = weightRecords.filter { it.metric != "weight" }
+        assertEquals(
+            companionOnly.map { it.fingerprint }.toSet(),
+            CloudRecordMapper.unreadableReasons("weight", companionOnly, companionOnly).keys,
+        )
+        assertTrue(
+            CloudRecordMapper.unreadableReasons("weight", weightRecords, weightRecords).isEmpty(),
+        )
+
+        val bpRecords = CloudRecordMapper.bloodPressure(
+            listOf(BloodPressureSample(t, 120, 80, pulseBpm = 62)),
+            now,
+            null,
+        )
+        val noDiastolic = bpRecords.filter { it.metric != "blood_pressure_diastolic" }
+        assertEquals(
+            noDiastolic.map { it.fingerprint }.toSet(),
+            CloudRecordMapper.unreadableReasons(
+                "blood_pressure",
+                noDiastolic,
+                noDiastolic,
+            ).keys,
         )
     }
 }

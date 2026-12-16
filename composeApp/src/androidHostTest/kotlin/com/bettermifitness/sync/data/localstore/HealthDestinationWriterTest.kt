@@ -7,6 +7,7 @@ import com.bettermifitness.sync.data.api.DistanceSample
 import com.bettermifitness.sync.data.api.HeartRateSample
 import com.bettermifitness.sync.data.api.HrvSample
 import com.bettermifitness.sync.data.api.SleepSession
+import com.bettermifitness.sync.data.api.SleepStage
 import com.bettermifitness.sync.data.api.SpO2Sample
 import com.bettermifitness.sync.data.api.StepsRecord
 import com.bettermifitness.sync.data.api.TemperatureSample
@@ -31,6 +32,7 @@ class HealthDestinationWriterTest {
         val heartRateWrites = mutableListOf<List<HeartRateSample>>()
         val stepsWrites = mutableListOf<List<StepsRecord>>()
         val weightWrites = mutableListOf<List<WeightMeasurement>>()
+        val sleepWrites = mutableListOf<List<SleepSession>>()
         val workoutWrites = mutableListOf<List<WorkoutSession>>()
         var workoutComplete = true
         val deletedRefs = mutableListOf<HealthRecordRef>()
@@ -48,7 +50,10 @@ class HealthDestinationWriterTest {
         }
 
         override suspend fun writeRestingHeartRate(samples: List<HeartRateSample>) = maybeFail()
-        override suspend fun writeSleep(sessions: List<SleepSession>) = maybeFail()
+        override suspend fun writeSleep(sessions: List<SleepSession>) {
+            maybeFail()
+            sleepWrites += sessions
+        }
         override suspend fun writeSteps(records: List<StepsRecord>) {
             maybeFail()
             stepsWrites += records
@@ -324,6 +329,68 @@ class HealthDestinationWriterTest {
             assertEquals(stepsWrites, fake.stepsWrites.size)
             assertEquals(weightWrites, fake.weightWrites.size)
             assertEquals(4L, store.recordCount("account-a"))
+        }
+    }
+
+    @Test
+    fun undecodableSleepFailsWithoutBlockingBatch() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val good = CloudRecordMapper.sleep(
+                listOf(
+                    SleepSession(
+                        startTime = t,
+                        endTime = t + 28_800,
+                        stages = listOf(SleepStage(t, t + 28_800, 3)),
+                    ),
+                ),
+                now,
+                null,
+            ).single()
+            val corrupt = CloudRecordMapper.sleep(
+                listOf(
+                    SleepSession(
+                        startTime = t + 86_400,
+                        endTime = t + 115_200,
+                        stages = listOf(SleepStage(t + 86_400, t + 115_200, 3)),
+                    ),
+                ),
+                now,
+                null,
+            ).single().copy(payloadJson = "{not json")
+            store.upsert("account-a", listOf(good, corrupt))
+
+            val result = writer.writePending("account-a", setOf("sleep"))
+            assertEquals(1, result.written)
+            assertEquals(1, result.failed)
+            assertEquals(setOf(corrupt.fingerprint), result.failedFingerprints)
+            assertEquals(1, fake.sleepWrites.single().size)
+            // Corrupt record stays pending for retry, never WRITTEN.
+            assertEquals(1L, store.pendingCount("account-a"))
+        }
+    }
+
+    @Test
+    fun siblingMissingWeightFailsInsteadOfMarkingWritten() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val companionOnly = CloudRecordMapper.weight(
+                listOf(WeightMeasurement(t, 70.0, bodyFatPercent = 18.5)),
+                now,
+                null,
+            ).filter { it.metric != "weight" }
+            store.upsert("account-a", companionOnly)
+
+            val result = writer.writePending(
+                "account-a",
+                CloudRecordMapper.familyMetrics("weight"),
+            )
+            assertEquals(0, result.written)
+            assertEquals(companionOnly.size, result.failed)
+            assertTrue(fake.weightWrites.isEmpty())
+            assertEquals(companionOnly.size.toLong(), store.pendingCount("account-a"))
         }
     }
 
