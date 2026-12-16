@@ -1,0 +1,148 @@
+package com.bettermifitness.sync.data.repository
+
+import com.bettermifitness.sync.data.localstore.CloudIngestor
+import com.bettermifitness.sync.data.localstore.CloudRecordMapper
+import com.bettermifitness.sync.data.localstore.HealthDestinationWriter
+import com.bettermifitness.sync.data.localstore.LocalHealthRecord
+import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
+import com.bettermifitness.sync.data.localstore.LocalStoreLog
+import com.bettermifitness.sync.data.localstore.SyncRun
+import com.bettermifitness.sync.health.HealthTimePolicy
+import com.bettermifitness.sync.sync.SyncMethod
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Local-store ingest pipeline shared by every metric: parsed records
+ * are upserted into the store, then Health is written from the store
+ * by the destination writer, with sync-run log counts recorded either
+ * into the run's [RunLogContext] or as a standalone run row when the
+ * metric runs outside a logged run. Stateless apart from its ports;
+ * per-run state arrives as [SyncRunState].
+ */
+internal class IngestPipeline(
+    private val localStore: LocalHealthRecordStore,
+    private val ingestor: CloudIngestor,
+    private val destinationWriter: HealthDestinationWriter,
+    private val activeUserId: () -> String?,
+) {
+    fun newRunId(): String =
+        "run-" + HealthTimePolicy.nowEpochSeconds() + "-" +
+            kotlin.random.Random.nextLong().toULong().toString(16)
+
+    /**
+     * Ingest one metric into the local store, then write Health from the
+     * store via the destination writer. Pending records from earlier
+     * failed writes ride along, so they retry without refetching. A
+     * destination failure fails the metric and leaves the records
+     * FAILED in the store for the next sync.
+     */
+    suspend fun ingestAndDestinationWrite(
+        run: SyncRunState,
+        metricKey: String,
+        fetchedCount: Int,
+        records: List<LocalHealthRecord>,
+    ) {
+        val accountId = run.boundUserId ?: activeUserId()
+            ?: throw IllegalStateException("Not logged in — call activate() first")
+        val context = run.logContext?.takeIf { it.accountId == accountId }
+        val runId = context?.id ?: newRunId()
+        val startedAt = HealthTimePolicy.nowEpochSeconds()
+        if (context == null) {
+            localStore.startSyncRun(
+                SyncRun(runId, accountId, SyncMethod.MI_CLOUD, startedAt),
+            )
+        }
+        var inserted = 0
+        var duplicates = 0
+        var corrected = 0
+        var written = 0
+        var failed = 0
+        var error: String? = null
+        try {
+            val result = ingestor.ingest(
+                accountId = accountId,
+                metricKey = metricKey,
+                fetchedCount = fetchedCount,
+                records = records.map { it.copy(ingestRunId = runId) },
+            )
+            inserted = result.inserted
+            duplicates = result.duplicatesSkipped
+            corrected = result.corrected
+            val destination = destinationWriter.writePending(
+                accountId = accountId,
+                familyMetrics = CloudRecordMapper.familyMetrics(metricKey),
+            )
+            written = destination.written
+            failed = destination.failed
+            LocalStoreLog.info(
+                "destination metric=$metricKey mapped=${records.size} " +
+                    "healthWritten=$written healthFailed=$failed",
+            )
+            if (destination.failed > 0) {
+                throw IllegalStateException(
+                    destination.firstError ?: "Health write failed for $metricKey",
+                )
+            }
+        } catch (e: CancellationException) {
+            error = e.message
+            throw e
+        } catch (e: Exception) {
+            if (failed == 0 && written == 0) failed = records.size
+            error = e.message
+            LocalStoreLog.warn(
+                "destination metric=$metricKey mapped=${records.size} " +
+                    "healthWritten=$written healthFailed=$failed error=${e.message}",
+            )
+            throw e
+        } finally {
+            recordRunCounts(
+                context, runId, accountId, startedAt,
+                inserted, duplicates, corrected, written, failed, error,
+            )
+        }
+    }
+
+    suspend fun recordRunCounts(
+        context: RunLogContext?,
+        runId: String,
+        accountId: String,
+        startedAtSeconds: Long,
+        inserted: Int,
+        duplicates: Int,
+        corrected: Int,
+        written: Int,
+        failed: Int,
+        error: String?,
+    ) {
+        if (context != null) {
+            context.mutex.withLock {
+                context.inserted += inserted
+                context.duplicates += duplicates
+                context.corrected += corrected
+                context.written += written
+                context.failed += failed
+            }
+        } else {
+            try {
+                localStore.finishSyncRun(
+                    SyncRun(
+                        id = runId,
+                        accountId = accountId,
+                        method = SyncMethod.MI_CLOUD,
+                        startedAtSeconds = startedAtSeconds,
+                        finishedAtSeconds = HealthTimePolicy.nowEpochSeconds(),
+                        insertedCount = inserted,
+                        duplicateCount = duplicates,
+                        correctedCount = corrected,
+                        writtenCount = written,
+                        failedCount = failed,
+                        error = error,
+                    ),
+                )
+            } catch (_: Exception) {
+                // The metric outcome is authoritative.
+            }
+        }
+    }
+}
