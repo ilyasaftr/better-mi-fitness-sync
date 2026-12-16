@@ -105,8 +105,22 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
         )
     }
     val history = state.history
+    // A completed history result is transient: it shows only when the
+    // run finishes while this screen is open, and a later standard
+    // sync clears it so it never leaks into standard sync.
+    var historyCompletedThisSession by remember { mutableStateOf(false) }
+    var previousHistoryStatus by remember { mutableStateOf(history.status) }
+    LaunchedEffect(history.status) {
+        if (previousHistoryStatus == "RUNNING" && history.isCompleted) {
+            historyCompletedThisSession = true
+        }
+        previousHistoryStatus = history.status
+    }
+    LaunchedEffect(state.isSyncing) {
+        if (state.isSyncing) historyCompletedThisSession = false
+    }
     val daysLabel = when {
-        history.isRunning || history.canResume || history.isCompleted ->
+        history.showsHistorySubtitle(historyCompletedThisSession) ->
             when (history.choice) {
             "DAYS_90" -> L10n.string(L10n.historyLast90)
             "YEAR_1" -> L10n.string(L10n.historyLastYear)
@@ -202,9 +216,7 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!history.isRunning && !history.canResume && !state.isSyncing &&
-                metrics.isNotEmpty()
-            ) {
+            if (history.showsNeedOlderEntry(state.isSyncing, metrics.isNotEmpty())) {
                 TextButton(
                     onClick = { showHistorySheet = true },
                     modifier = Modifier.fillMaxWidth(),
@@ -212,7 +224,7 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
                     Text(L10n.string(L10n.historyNeedOlder))
                 }
             }
-            if (!history.isIdle) {
+            if (history.showsProgressCard(state.isSyncing, historyCompletedThisSession)) {
                 HistoryProgressCard(history = history)
             }
 

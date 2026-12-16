@@ -256,7 +256,6 @@
     <string name="history_to">Hanggang</string>
     <string name="history_from_date">Start date</string>
     <string name="history_to_date">End date</string>
-    <string name="history_leave_note">Puwede mong iwan ang screen na ito. Mananatili ang progress sa Mga setting at sa Home.</string>
     <string name="history_pick_date">Start date</string>
     <string name="history_sheet_detail_android">Isang beses na sync ng lahat ng naka-enable na metric. Mananatili sa %d araw ang regular mong sync range. Puwede mong iwan ang app; makikita ang progress sa notification at puwede mong ituloy kung huminto ito.</string>
     <string name="history_notification_channel">History sync</string>

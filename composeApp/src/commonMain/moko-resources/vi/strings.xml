@@ -256,7 +256,6 @@
     <string name="history_to">Đến</string>
     <string name="history_from_date">Ngày bắt đầu</string>
     <string name="history_to_date">Ngày kết thúc</string>
-    <string name="history_leave_note">Bạn có thể rời màn hình này. Tiến trình vẫn ở trong Cài đặt và Trang chủ.</string>
     <string name="history_pick_date">Ngày bắt đầu</string>
     <string name="history_sheet_detail_android">Đồng bộ một lần tất cả chỉ số đã bật. Phạm vi đồng bộ thường của bạn vẫn là %d ngày. Bạn có thể rời ứng dụng; tiến trình hiển thị trong thông báo và bạn có thể tiếp tục nếu bị dừng.</string>
     <string name="history_notification_channel">Đồng bộ lịch sử</string>

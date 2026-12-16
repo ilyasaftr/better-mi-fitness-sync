@@ -228,13 +228,6 @@ fun HistoryProgressCard(
                     )
                 }
             }
-            if (history.isRunning) {
-                Text(
-                    L10n.string(L10n.historyLeaveNote),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             history.message?.takeIf { history.status == "FAILED" }?.let { message ->
                 Text(
                     message,

@@ -4,11 +4,16 @@ import SwiftUI
 struct SyncView: View {
     @StateObject private var store = SyncStore()
     @State private var showHistorySheet = false
+    // A completed history result is transient: it shows only when the
+    // run finishes while this screen is open, and a later standard
+    // sync clears it so it never leaks into standard sync.
+    @State private var historyCompletedThisSession = false
+    @State private var previousHistoryStatus = ""
 
     private var history: HistorySnapshot { store.state.history }
 
     private var subtitle: String {
-        if history.isRunning || history.canResume || history.isCompleted {
+        if history.showsHistorySubtitle(completedThisSession: historyCompletedThisSession) {
             switch history.choice {
             case "DAYS_90": return L10n.historyLast90
             case "YEAR_1": return L10n.historyLastYear
@@ -32,15 +37,20 @@ struct SyncView: View {
                         .foregroundStyle(Brand.secondaryLabel)
                         .padding(.horizontal, 4)
 
-                    if !history.isRunning && !history.canResume
-                        && !store.state.isSyncing && !store.state.metrics.isEmpty {
+                    if history.showsNeedOlderEntry(
+                        standardSyncing: store.state.isSyncing,
+                        hasMetrics: !store.state.metrics.isEmpty
+                    ) {
                         Button(L10n.historyNeedOlder) { showHistorySheet = true }
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Brand.primary)
                             .frame(maxWidth: .infinity)
                     }
 
-                    if !history.isIdle {
+                    if history.showsProgressCard(
+                        standardSyncing: store.state.isSyncing,
+                        completedThisSession: historyCompletedThisSession
+                    ) {
                         HistoryProgressCard(history: history)
                     }
 
@@ -128,6 +138,15 @@ struct SyncView: View {
                     customEndEpochSeconds: customEnd
                 )
             }
+        }
+        .onChange(of: history.status) { _, newStatus in
+            if previousHistoryStatus == "RUNNING" && history.isCompleted {
+                historyCompletedThisSession = true
+            }
+            previousHistoryStatus = newStatus
+        }
+        .onChange(of: store.state.isSyncing) { _, syncing in
+            if syncing { historyCompletedThisSession = false }
         }
         .background(Brand.pageBackground.ignoresSafeArea())
         .navigationTitle(L10n.syncTitle)

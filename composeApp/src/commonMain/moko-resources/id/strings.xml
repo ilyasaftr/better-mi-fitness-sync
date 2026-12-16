@@ -248,7 +248,6 @@
     <string name="history_to">Sampai</string>
     <string name="history_from_date">Tanggal mulai</string>
     <string name="history_to_date">Tanggal selesai</string>
-    <string name="history_leave_note">Kamu bisa meninggalkan layar ini. Progres tetap ada di Pengaturan dan Beranda.</string>
     <string name="history_pick_date">Tanggal mulai</string>
     <string name="history_sheet_detail_android">Sinkron satu kali semua metrik aktif. Rentang sinkron rutin tetap %d hari. Kamu bisa meninggalkan aplikasi, progres tampil di notifikasi dan bisa dilanjutkan jika berhenti.</string>
     <string name="history_notification_channel">Sinkron riwayat</string>

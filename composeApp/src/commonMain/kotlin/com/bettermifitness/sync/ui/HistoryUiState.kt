@@ -33,6 +33,38 @@ data class HistoryUiState(
     /** Home shows the history row only in these states; idle and
      * completed stay hidden so Activity remains a clean status card. */
     val needsAttention: Boolean get() = isRunning || canResume
+
+    /** Persisted signal that an entire-history run finished: completed
+     * status with the ENTIRE range choice. */
+    val entireHistoryCompleted: Boolean
+        get() = isCompleted && choice == "ENTIRE"
+
+    /**
+     * Sync screen history card: only in history mode. Running, stopped
+     * and failed always show; a completed result shows only transiently
+     * in the session where that run finished, never during or after a
+     * later standard sync.
+     */
+    fun showsProgressCard(
+        standardSyncing: Boolean,
+        completedThisSession: Boolean,
+    ): Boolean = needsAttention ||
+        (isCompleted && completedThisSession && !standardSyncing)
+
+    /** History range subtitle follows the same rule as the card. */
+    fun showsHistorySubtitle(completedThisSession: Boolean): Boolean =
+        needsAttention || (isCompleted && completedThisSession)
+
+    /**
+     * "Need older data" entry: idle standard Sync screen only, and
+     * suppressed once entire history has completed. The Sync options
+     * entry stays available regardless.
+     */
+    fun showsNeedOlderEntry(
+        standardSyncing: Boolean,
+        hasMetrics: Boolean,
+    ): Boolean = !isRunning && !canResume && !standardSyncing &&
+        hasMetrics && !entireHistoryCompleted
 }
 
 fun HistorySyncState.toUiState(): HistoryUiState = HistoryUiState(

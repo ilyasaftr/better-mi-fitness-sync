@@ -256,7 +256,6 @@
     <string name="history_to">Au</string>
     <string name="history_from_date">Date de début</string>
     <string name="history_to_date">Date de fin</string>
-    <string name="history_leave_note">Vous pouvez quitter cet écran. La progression reste dans Réglages et sur l'accueil.</string>
     <string name="history_pick_date">Date de début</string>
     <string name="history_sheet_detail_android">Synchronisation unique de toutes les mesures activées. Votre plage de synchronisation habituelle reste de %d jours. Vous pouvez quitter l'app ; la progression s'affiche dans une notification et vous pourrez reprendre si elle s'arrête.</string>
     <string name="history_notification_channel">Synchronisation de l'historique</string>

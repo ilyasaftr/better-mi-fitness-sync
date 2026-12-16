@@ -256,7 +256,6 @@
     <string name="history_to">終了</string>
     <string name="history_from_date">開始日</string>
     <string name="history_to_date">終了日</string>
-    <string name="history_leave_note">この画面を離れても大丈夫です。進行状況は設定とホームに残ります。</string>
     <string name="history_pick_date">開始日</string>
     <string name="history_sheet_detail_android">有効なすべての指標を1回だけ同期します。通常の同期範囲は%d日のままです。アプリを離れても、進行状況が通知に表示され、停止しても再開できます。</string>
     <string name="history_notification_channel">履歴の同期</string>

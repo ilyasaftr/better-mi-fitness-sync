@@ -256,7 +256,6 @@
     <string name="history_to">تک</string>
     <string name="history_from_date">آغاز کی تاریخ</string>
     <string name="history_to_date">اختتام کی تاریخ</string>
-    <string name="history_leave_note">آپ اس اسکرین سے جا سکتے ہیں۔ پیش رفت سیٹنگز اور ہوم پر رہے گی۔</string>
     <string name="history_pick_date">آغاز کی تاریخ</string>
     <string name="history_sheet_detail_android">تمام فعال میٹرکس کی ایک بار کی سنک۔ آپ کی معمول کی سنک رینج %d دن رہے گی۔ آپ ایپ سے جا سکتے ہیں؛ پیش رفت نوٹیفکیشن میں نظر آئے گی اور رکنے پر آپ جاری رکھ سکتے ہیں۔</string>
     <string name="history_notification_channel">ہسٹری سنک</string>

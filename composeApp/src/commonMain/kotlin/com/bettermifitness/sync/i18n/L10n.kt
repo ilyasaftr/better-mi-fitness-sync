@@ -284,7 +284,6 @@ object L10n {
     val historyTo get() = MR.strings.history_to
     val historyFromDate get() = MR.strings.history_from_date
     val historyToDate get() = MR.strings.history_to_date
-    val historyLeaveNote get() = MR.strings.history_leave_note
     val historyPickDate get() = MR.strings.history_pick_date
     val historySheetDetailAndroid get() = MR.strings.history_sheet_detail_android
     val historyNotificationChannel get() = MR.strings.history_notification_channel

@@ -256,7 +256,6 @@
     <string name="history_to">Eddig</string>
     <string name="history_from_date">Kezdődátum</string>
     <string name="history_to_date">Záródátum</string>
-    <string name="history_leave_note">Elhagyhatod ezt a képernyőt. A haladás a Beállításokban és a Kezdőlapon marad.</string>
     <string name="history_pick_date">Kezdődátum</string>
     <string name="history_sheet_detail_android">Az összes engedélyezett mérőszám egyszeri szinkronizálása. A szokásos szinkronizálási tartomány %d nap marad. Elhagyhatod az alkalmazást; a haladás értesítésben jelenik meg, és ha leáll, folytathatod.</string>
     <string name="history_notification_channel">Előzményszinkronizálás</string>

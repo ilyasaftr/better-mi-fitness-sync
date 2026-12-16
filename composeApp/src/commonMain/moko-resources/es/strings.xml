@@ -256,7 +256,6 @@
     <string name="history_to">Hasta</string>
     <string name="history_from_date">Fecha de inicio</string>
     <string name="history_to_date">Fecha de fin</string>
-    <string name="history_leave_note">Puedes salir de esta pantalla. El progreso permanece en Ajustes y en Inicio.</string>
     <string name="history_pick_date">Fecha de inicio</string>
     <string name="history_sheet_detail_android">Sincronización única de todas las métricas activadas. Tu rango de sincronización habitual sigue en %d días. Puedes salir de la app; el progreso se muestra en una notificación y puedes continuar si se detiene.</string>
     <string name="history_notification_channel">Sincronización del historial</string>

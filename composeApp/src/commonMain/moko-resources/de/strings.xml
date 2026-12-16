@@ -256,7 +256,6 @@
     <string name="history_to">Bis</string>
     <string name="history_from_date">Startdatum</string>
     <string name="history_to_date">Enddatum</string>
-    <string name="history_leave_note">Du kannst diesen Bildschirm verlassen. Der Fortschritt bleibt in den Einstellungen und auf der Startseite.</string>
     <string name="history_pick_date">Startdatum</string>
     <string name="history_sheet_detail_android">Einmalige Synchronisierung aller aktivierten Messwerte. Dein üblicher Synchronisierungszeitraum bleibt bei %d Tagen. Du kannst die App verlassen, der Fortschritt wird in einer Benachrichtigung angezeigt und du kannst fortsetzen, wenn sie stoppt.</string>
     <string name="history_notification_channel">Verlaufssynchronisierung</string>

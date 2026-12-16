@@ -192,6 +192,5 @@ enum L10n {
     static var historyTo: String { s(strings.history_to) }
     static var historyFromDate: String { s(strings.history_from_date) }
     static var historyToDate: String { s(strings.history_to_date) }
-    static var historyLeaveNote: String { s(strings.history_leave_note) }
     static var historyPickDate: String { s(strings.history_pick_date) }
 }

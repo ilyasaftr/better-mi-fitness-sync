@@ -256,7 +256,6 @@
     <string name="history_to">A</string>
     <string name="history_from_date">Data di inizio</string>
     <string name="history_to_date">Data di fine</string>
-    <string name="history_leave_note">Puoi lasciare questa schermata. L'avanzamento resta in Impostazioni e nella Home.</string>
     <string name="history_pick_date">Data di inizio</string>
     <string name="history_sheet_detail_android">Sincronizzazione una tantum di tutte le metriche attive. L'intervallo di sincronizzazione abituale resta di %d giorni. Puoi lasciare l'app; l'avanzamento viene mostrato in una notifica e puoi riprendere se si interrompe.</string>
     <string name="history_notification_channel">Sincronizzazione cronologia</string>

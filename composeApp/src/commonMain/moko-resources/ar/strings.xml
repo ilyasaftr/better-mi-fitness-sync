@@ -256,7 +256,6 @@
     <string name="history_to">إلى</string>
     <string name="history_from_date">تاريخ البدء</string>
     <string name="history_to_date">تاريخ الانتهاء</string>
-    <string name="history_leave_note">يمكنك مغادرة هذه الشاشة. يبقى التقدم في الإعدادات والرئيسية.</string>
     <string name="history_pick_date">تاريخ البدء</string>
     <string name="history_sheet_detail_android">مزامنة لمرة واحدة لجميع المقاييس المفعّلة. يبقى نطاق المزامنة المعتاد %d يومًا. يمكنك مغادرة التطبيق، ويظهر التقدم في إشعار ويمكنك الاستئناف إذا توقفت.</string>
     <string name="history_notification_channel">مزامنة السجل</string>

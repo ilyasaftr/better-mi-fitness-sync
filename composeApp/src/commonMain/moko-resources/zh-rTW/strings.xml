@@ -256,7 +256,6 @@
     <string name="history_to">至</string>
     <string name="history_from_date">開始日期</string>
     <string name="history_to_date">結束日期</string>
-    <string name="history_leave_note">您可以離開此畫面。進度會保留在「設定」和主畫面中。</string>
     <string name="history_pick_date">開始日期</string>
     <string name="history_sheet_detail_android">一次性同步所有已啟用的指標。您的一般同步範圍仍為 %d 天。您可以離開應用程式；進度會顯示在通知中，如果停止可以繼續。</string>
     <string name="history_notification_channel">歷史記錄同步</string>

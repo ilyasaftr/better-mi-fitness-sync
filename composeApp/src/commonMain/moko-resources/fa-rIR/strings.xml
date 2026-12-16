@@ -256,7 +256,6 @@
     <string name="history_to">تا</string>
     <string name="history_from_date">تاریخ شروع</string>
     <string name="history_to_date">تاریخ پایان</string>
-    <string name="history_leave_note">می‌توانید این صفحه را ترک کنید. پیشرفت در تنظیمات و خانه می‌ماند.</string>
     <string name="history_pick_date">تاریخ شروع</string>
     <string name="history_sheet_detail_android">همگام‌سازی یک‌باره همه معیارهای فعال. بازه همگام‌سازی معمول شما %d روز می‌ماند. می‌توانید برنامه را ترک کنید؛ پیشرفت در اعلان نشان داده می‌شود و اگر متوقف شد می‌توانید ادامه دهید.</string>
     <string name="history_notification_channel">همگام‌سازی سابقه</string>

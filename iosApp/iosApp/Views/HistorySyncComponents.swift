@@ -26,6 +26,25 @@ struct HistorySnapshot {
     /// Home shows the history row only in these states; idle and
     /// completed stay hidden so Activity remains a clean status card.
     var needsAttention: Bool { isRunning || canResume }
+    /// Persisted signal that an entire-history run finished.
+    var entireHistoryCompleted: Bool { isCompleted && choice == "ENTIRE" }
+
+    /// History card only in history mode; a completed result shows
+    /// only transiently in the session where that run finished.
+    func showsProgressCard(standardSyncing: Bool, completedThisSession: Bool) -> Bool {
+        needsAttention || (isCompleted && completedThisSession && !standardSyncing)
+    }
+
+    func showsHistorySubtitle(completedThisSession: Bool) -> Bool {
+        needsAttention || (isCompleted && completedThisSession)
+    }
+
+    /// Idle standard Sync screen only, suppressed after entire
+    /// history has completed.
+    func showsNeedOlderEntry(standardSyncing: Bool, hasMetrics: Bool) -> Bool {
+        !isRunning && !canResume && !standardSyncing && hasMetrics
+            && !entireHistoryCompleted
+    }
 
     init() {}
 
@@ -168,11 +187,6 @@ struct HistoryProgressCard: View {
                 }
             }
 
-            if history.isRunning {
-                Text(L10n.historyLeaveNote)
-                    .font(.caption)
-                    .foregroundStyle(Brand.secondaryLabel)
-            }
             if history.status == "FAILED", let message = history.message {
                 Text(message)
                     .font(.caption)

@@ -256,7 +256,6 @@
     <string name="history_to">Hingga</string>
     <string name="history_from_date">Tarikh mula</string>
     <string name="history_to_date">Tarikh tamat</string>
-    <string name="history_leave_note">Anda boleh tinggalkan skrin ini. Kemajuan kekal dalam Tetapan dan Laman Utama.</string>
     <string name="history_pick_date">Tarikh mula</string>
     <string name="history_sheet_detail_android">Sync sekali untuk semua metrik aktif. Julat sync biasa kekal %d hari. Anda boleh tinggalkan aplikasi; kemajuan dipaparkan dalam pemberitahuan dan anda boleh sambung semula jika ia berhenti.</string>
     <string name="history_notification_channel">Sync sejarah</string>

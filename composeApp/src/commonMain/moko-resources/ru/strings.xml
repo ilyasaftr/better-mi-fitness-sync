@@ -256,7 +256,6 @@
     <string name="history_to">По</string>
     <string name="history_from_date">Дата начала</string>
     <string name="history_to_date">Дата окончания</string>
-    <string name="history_leave_note">Можно уйти с этого экрана. Прогресс останется в Настройках и на главном экране.</string>
     <string name="history_pick_date">Дата начала</string>
     <string name="history_sheet_detail_android">Разовая синхронизация всех включённых показателей. Обычный диапазон синхронизации останется %d дн. Можно выйти из приложения; прогресс будет показан в уведомлении, а если синхронизация остановится, её можно продолжить.</string>
     <string name="history_notification_channel">Синхронизация истории</string>

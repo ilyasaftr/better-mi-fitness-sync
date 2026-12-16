@@ -256,7 +256,6 @@
     <string name="history_to">ถึง</string>
     <string name="history_from_date">วันเริ่มต้น</string>
     <string name="history_to_date">วันสิ้นสุด</string>
-    <string name="history_leave_note">คุณออกจากหน้าจอนี้ได้ ความคืบหน้าจะอยู่ใน การตั้งค่า และ หน้าแรก</string>
     <string name="history_pick_date">วันเริ่มต้น</string>
     <string name="history_sheet_detail_android">ซิงค์ครั้งเดียวสำหรับตัวชี้วัดที่เปิดใช้ทั้งหมด ช่วงซิงค์ปกติของคุณยังเป็น %d วัน คุณสามารถออกจากแอปได้ ความคืบหน้าจะแสดงในการแจ้งเตือน และทำต่อได้หากหยุด</string>
     <string name="history_notification_channel">ซิงค์ประวัติ</string>
