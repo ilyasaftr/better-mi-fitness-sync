@@ -12,6 +12,8 @@ import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.data.preferences.UserPrefsSnapshotPort
+import com.bettermifitness.sync.data.localstore.CloudIngestor
+import com.bettermifitness.sync.data.localstore.HealthDestinationWriter
 import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
 import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.data.preferences.AvatarStore
@@ -23,6 +25,7 @@ import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.health.HealthStore
+import com.bettermifitness.sync.health.HealthWeightReader
 import com.bettermifitness.sync.health.HealthWriter
 import com.bettermifitness.sync.data.preferences.HistorySyncStore
 import com.bettermifitness.sync.sync.HistorySyncEngine
@@ -79,7 +82,7 @@ fun commonAppModule(): Module = module {
     // Platform module registers HealthWriter; bind ISP ports to the same instance.
     single<HealthStore> { get<HealthWriter>() }
     single<HealthSampleWriter> { get<HealthWriter>() }
-    single<com.bettermifitness.sync.health.HealthWeightReader> { get<HealthWriter>() }
+    single<HealthWeightReader> { get<HealthWriter>() }
     single<HealthAvailability> { get<HealthWriter>() }
     single<HealthPermissionRequester> { get<HealthWriter>() }
     single<HealthRecordDeleter> { get<HealthWriter>() }
@@ -89,7 +92,25 @@ fun commonAppModule(): Module = module {
     single { HealthRecordDatabase(get()) }
     single { LocalHealthRecordStore(get(), get()) }
 
-    single { HealthRepository(get(), get<HealthStore>(), get<SyncedWorkoutStore>(), get()) }
+    // Stateless local-store pipeline stages, shared as singles.
+    single { CloudIngestor(get()) }
+    single {
+        HealthDestinationWriter(
+            store = get(),
+            healthWriter = get<HealthSampleWriter>(),
+            deleter = get<HealthRecordDeleter>(),
+        )
+    }
+    single {
+        HealthRepository(
+            session = get(),
+            healthWeightReader = get(),
+            syncedWorkouts = get<SyncedWorkoutStore>(),
+            localStore = get(),
+            ingestor = get(),
+            destinationWriter = get(),
+        )
+    }
     single<HealthSyncRunner> { get<HealthRepository>() }
     single {
         SyncCoordinator(

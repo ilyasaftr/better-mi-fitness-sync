@@ -23,7 +23,7 @@ import com.bettermifitness.sync.data.preferences.NoOpSyncedWorkoutStore
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutState
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.health.HealthDataNormalizer
-import com.bettermifitness.sync.health.HealthStore
+import com.bettermifitness.sync.health.HealthWeightReader
 import com.bettermifitness.sync.health.HealthTimePolicy
 import com.bettermifitness.sync.health.WeightCompositionSync
 import com.bettermifitness.sync.health.WeightSyncDirection
@@ -48,47 +48,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
-data class SyncProgress(
-    val heartRate: SyncState = SyncState.Idle,
-    val restingHeartRate: SyncState = SyncState.Idle,
-    val sleep: SyncState = SyncState.Idle,
-    val hrv: SyncState = SyncState.Idle,
-    val steps: SyncState = SyncState.Idle,
-    val distance: SyncState = SyncState.Idle,
-    val activeCalories: SyncState = SyncState.Idle,
-    val spo2: SyncState = SyncState.Idle,
-    val weight: SyncState = SyncState.Idle,
-    val workouts: SyncState = SyncState.Idle,
-    val bloodPressure: SyncState = SyncState.Idle,
-    val temperature: SyncState = SyncState.Idle,
-    val vo2Max: SyncState = SyncState.Idle,
-)
-
-sealed class SyncState {
-    data object Idle : SyncState()
-    data object InProgress : SyncState()
-    data class Progress(val done: Int, val total: Int) : SyncState()
-    data class Success(val count: Int) : SyncState()
-    data class Error(val message: String) : SyncState()
-}
-
-private fun SyncProgress.withMetric(metric: String, state: SyncState): SyncProgress = when (metric) {
-    "heartRate" -> copy(heartRate = state)
-    "restingHeartRate" -> copy(restingHeartRate = state)
-    "sleep" -> copy(sleep = state)
-    "hrv" -> copy(hrv = state)
-    "steps" -> copy(steps = state)
-    "distance" -> copy(distance = state)
-    "activeCalories" -> copy(activeCalories = state)
-    "spo2" -> copy(spo2 = state)
-    "weight" -> copy(weight = state)
-    "workouts" -> copy(workouts = state)
-    "bloodPressure" -> copy(bloodPressure = state)
-    "temperature" -> copy(temperature = state)
-    "vo2Max" -> copy(vo2Max = state)
-    else -> this
-}
-
 /**
  * Orchestrates Mi fetch → parse → local-store ingest → platform health write.
  * Each metric fails independently; one bad metric does not abort the rest.
@@ -105,16 +64,12 @@ private fun SyncProgress.withMetric(metric: String, state: SyncState): SyncProgr
  */
 class HealthRepository(
     private val session: MiSessionManager,
-    private val healthWriter: HealthStore,
+    private val healthWeightReader: HealthWeightReader,
     private val syncedWorkouts: SyncedWorkoutStore = NoOpSyncedWorkoutStore,
     private val localStore: LocalHealthRecordStore,
+    private val ingestor: CloudIngestor,
+    private val destinationWriter: HealthDestinationWriter,
 ) : HealthSyncRunner {
-    private val ingestor = CloudIngestor(localStore)
-    private val destinationWriter = HealthDestinationWriter(
-        store = localStore,
-        healthWriter = healthWriter,
-        deleter = healthWriter,
-    )
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
     private var boundApi: MiDirectApi? = null
@@ -965,7 +920,7 @@ class HealthRepository(
         runMetric("weight") {
             val miLatest = getMiLatestWeight()
             val hcLatest = try {
-                healthWriter.readLatestWeight()
+                healthWeightReader.readLatestWeight()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -975,7 +930,7 @@ class HealthRepository(
                 WeightCompositionSync.direction(
                     miLatest,
                     hcLatest,
-                    healthWriter.supportedWeightCompositionFields(),
+                    healthWeightReader.supportedWeightCompositionFields(),
                 )
             ) {
                 WeightSyncDirection.NONE -> {
@@ -1814,47 +1769,4 @@ class HealthRepository(
         const val MAX_CONCURRENT_FETCHES = 3
         private const val WORKOUT_WRITE_TIMEOUT_MS = 180_000L
     }
-}
-
-/**
- * Fetch-once sharing between metrics (sleep/HRV) with auth-retry semantics.
- *
- * A successful result is cached and shared. A non-auth failure is cached too,
- * so the second metric reports the same recorded failure without a duplicate
- * request. [MiApiException.AuthExpired] is deliberately not cached: after
- * `executeWithAuthRetry` refreshes the session, the retry must fetch again
- * rather than observe the pre-refresh failure.
- */
-internal class SharedFetch<T>(private val fetch: suspend () -> T) {
-    private val mutex = Mutex()
-    private var cached: T? = null
-    private var failure: Exception? = null
-
-    suspend fun get(): T = mutex.withLock {
-        cached?.let { return it }
-        failure?.let { throw it }
-        try {
-            fetch().also { cached = it }
-        } catch (e: MiApiException.AuthExpired) {
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            failure = e
-            throw e
-        }
-    }
-}
-
-/**
- * Order-preserving parallel map bounded by [semaphore]: at most as many
- * [transform] calls run at once as the semaphore has permits, results come
- * back in input order, and cancellation of the caller cancels in-flight and
- * queued work instead of being swallowed.
- */
-internal suspend fun <T, R> List<T>.mapConcurrent(
-    semaphore: Semaphore,
-    transform: suspend (T) -> R,
-): List<R> = coroutineScope {
-    map { item -> async { semaphore.withPermit { transform(item) } } }.awaitAll()
 }
