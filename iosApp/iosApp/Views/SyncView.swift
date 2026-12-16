@@ -139,13 +139,13 @@ struct SyncView: View {
                 )
             }
         }
-        .onChange(of: history.status) { _, newStatus in
+        .onChange(of: history.status) { newStatus in
             if previousHistoryStatus == "RUNNING" && history.isCompleted {
                 historyCompletedThisSession = true
             }
             previousHistoryStatus = newStatus
         }
-        .onChange(of: store.state.isSyncing) { _, syncing in
+        .onChange(of: store.state.isSyncing) { syncing in
             if syncing { historyCompletedThisSession = false }
         }
         .background(Brand.pageBackground.ignoresSafeArea())
