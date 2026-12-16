@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -47,10 +48,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.directble.rememberDirectBlePermissionRequest
+import com.bettermifitness.sync.data.preferences.DirectActivityAckPolicy
+import com.bettermifitness.sync.directble.directBleDebugLogFileContents
+import com.bettermifitness.sync.directble.directBleDebugLogFileName
+import com.bettermifitness.sync.directble.rememberDirectBleLogExportActions
 import com.bettermifitness.sync.platform.appVersionLabel
 import com.bettermifitness.sync.platform.openPerAppLanguageSettings
 import com.bettermifitness.sync.platform.supportsDynamicColor
@@ -159,6 +168,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                 dynamicColor = state.dynamicColor,
                 onDynamicColorChange = viewModel::setDynamicColor,
             )
+            DirectConnectionCard(state, viewModel)
             StatusCard(state)
 
             if (state.showShortcutsHelp) {
@@ -172,6 +182,731 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
         }
     }
 }
+
+@Composable
+private fun DirectConnectionCard(state: SettingsUiState, viewModel: SettingsViewModel) {
+    var pendingAction by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var pendingAutoSyncPermission by rememberSaveable { mutableStateOf(false) }
+    val requestConnection = rememberDirectBlePermissionRequest(
+        onGranted = {
+            if (pendingAutoSyncPermission) {
+                pendingAutoSyncPermission = false
+                viewModel.setDirectAutoSync(true)
+            } else {
+                pendingAction?.let { (deviceId, fetchActivity) ->
+                    if (fetchActivity) viewModel.fetchDirectActivityData(deviceId)
+                    else viewModel.connectDirectDevice(deviceId)
+                }
+            }
+        },
+        onDenied = {
+            pendingAutoSyncPermission = false
+            viewModel.directBluetoothPermissionDenied()
+        },
+    )
+    SettingsGroup(title = L10n.string(L10n.settingsDirectConnection)) {
+        Text(
+            L10n.string(L10n.settingsDirectDetail),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        )
+        Text(
+            L10n.string(L10n.settingsDirectPrivacy),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+        DirectAutoSyncControls(
+            state = state,
+            onAutoSyncChange = { enabled ->
+                if (enabled) {
+                    pendingAutoSyncPermission = true
+                    requestConnection()
+                } else {
+                    viewModel.setDirectAutoSync(false)
+                }
+            },
+            onAcknowledgementPolicyChange = viewModel::setDirectAcknowledgementPolicy,
+        )
+        DirectDevicesSection(
+            state = state,
+            onRefresh = viewModel::refreshDirectDevices,
+            onConnect = { deviceId ->
+                pendingAction = deviceId to false
+                requestConnection()
+            },
+            onFetch = { deviceId ->
+                pendingAction = deviceId to true
+                requestConnection()
+            },
+        )
+        DirectConnectionStatus(state)
+        DirectHistorySection(state)
+        DirectLiveStatsSection(
+            state = state,
+            onStart = viewModel::startDirectLiveStats,
+            onStop = viewModel::stopDirectLiveStats,
+            onDismissLowBatteryWarning = viewModel::dismissDirectLiveBatteryWarning,
+        )
+        DirectActivityHealthSection(state, viewModel::syncDirectActivityToHealth)
+        state.directError?.let { error ->
+            Text(
+                error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+        DirectDebugLogSection(state)
+    }
+}
+
+@Composable
+private fun DirectLiveStatsSection(
+    state: SettingsUiState,
+    onStart: (Boolean) -> Unit,
+    onStop: () -> Unit,
+    onDismissLowBatteryWarning: () -> Unit,
+) {
+    if (state.directConnectedDeviceId == null) return
+    HorizontalDivider(
+        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectLiveTitle),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectLiveDetail),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (state.directLiveActive) {
+            OutlinedButton(onClick = onStop, enabled = true) {
+                Text(L10n.string(L10n.settingsDirectLiveStop))
+            }
+        } else {
+            OutlinedButton(
+                onClick = { onStart(false) },
+                enabled = !state.directBusy,
+            ) {
+                if (state.directBusy) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(L10n.string(L10n.settingsDirectLiveStart))
+            }
+        }
+        Text(
+            L10n.stringFmt(
+                L10n.settingsDirectLiveSamples,
+                state.directLiveSampleCount,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    state.directLiveStatus?.let { status ->
+        Text(
+            status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveHeartRateBpm?.let { bpm ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveHeartRate, bpm),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveTimestamp?.let { timestamp ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveUpdated, timestamp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveStepsToday?.let { steps ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveSteps, steps),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveCaloriesToday?.let { calories ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveCalories, calories),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLiveStandingHours?.let { hours ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectLiveStandingHours, hours),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    if (state.directLiveWorkoutStatsReceived) {
+        Text(
+            L10n.string(L10n.settingsDirectLiveWorkoutStats),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+        state.directLiveWorkoutSteps?.let { steps ->
+            Text(
+                L10n.stringFmt(L10n.settingsDirectLiveWorkoutSteps, steps),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            )
+        }
+        state.directLiveWorkoutCalories?.let { calories ->
+            Text(
+                L10n.stringFmt(L10n.settingsDirectLiveWorkoutCalories, calories),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            )
+        }
+        state.directLiveWorkoutDistance?.let { distance ->
+            Text(
+                L10n.stringFmt(L10n.settingsDirectLiveWorkoutDistance, distance),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            )
+        }
+    }
+    if (state.directLiveLowBatteryWarning) {
+        AlertDialog(
+            onDismissRequest = onDismissLowBatteryWarning,
+            title = { Text(L10n.string(L10n.settingsDirectLiveLowBatteryTitle)) },
+            text = {
+                Text(
+                    L10n.stringFmt(
+                        L10n.settingsDirectLiveLowBattery,
+                        state.directBatteryLevel ?: 0,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onStart(true) }) {
+                    Text(L10n.string(L10n.settingsDirectLiveStartAnyway))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissLowBatteryWarning) {
+                    Text(L10n.string(L10n.commonCancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DirectAutoSyncControls(
+    state: SettingsUiState,
+    onAutoSyncChange: (Boolean) -> Unit,
+    onAcknowledgementPolicyChange: (DirectActivityAckPolicy) -> Unit,
+) {
+    var showAckWarning by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(L10n.string(L10n.settingsDirectAutoSync), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                L10n.string(L10n.settingsDirectAutoSyncDetail),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = state.directAutoSyncEnabled,
+            onCheckedChange = onAutoSyncChange,
+            enabled = !state.directBusy &&
+                (state.directSelectedDeviceId != null || state.directAutoSyncEnabled),
+        )
+    }
+    Text(
+        L10n.string(L10n.settingsDirectAutoSyncAndroidLimits),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(L10n.settingsDirectAutoSyncNextState, state.directAutoSyncNextState),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectAckPolicy),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+    )
+    listOf(
+        DirectActivityAckPolicy.NEVER,
+        DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE,
+    ).forEach { policy ->
+        val label = L10n.string(
+            if (policy == DirectActivityAckPolicy.NEVER) {
+                L10n.settingsDirectAckNever
+            } else {
+                L10n.settingsDirectAckAfterWrite
+            },
+        )
+        val selectPolicy = {
+            if (policy == DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE) {
+                showAckWarning = true
+            } else {
+                onAcknowledgementPolicyChange(policy)
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = selectPolicy)
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = state.directAcknowledgementPolicy == policy,
+                onClick = selectPolicy,
+            )
+            Text(label, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (state.directAcknowledgementPolicy == DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE) {
+        Text(
+            L10n.string(L10n.settingsDirectAckWarning),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
+    Text(
+        L10n.stringFmt(L10n.settingsDirectAutoSyncLastSync, state.directLastSyncLabel),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    state.directLastSyncStatus?.let { status ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectAutoSyncLastResult, status),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    state.directLastSyncSummary?.let { summary ->
+        Text(
+            summary,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+    }
+    if (state.directAutoSyncRunning) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(
+                state.directAutoSyncProgress ?: L10n.string(L10n.settingsDirectAutoSyncRunning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    if (showAckWarning) {
+        AlertDialog(
+            onDismissRequest = { showAckWarning = false },
+            title = { Text(L10n.string(L10n.settingsDirectAckPolicy)) },
+            text = { Text(L10n.string(L10n.settingsDirectAckWarning)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAckWarning = false
+                        onAcknowledgementPolicyChange(
+                            DirectActivityAckPolicy.AFTER_SUCCESSFUL_HEALTH_WRITE,
+                        )
+                    },
+                ) {
+                    Text(L10n.string(L10n.settingsDirectAckAfterWrite))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAckWarning = false }) {
+                    Text(L10n.string(L10n.commonCancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DirectDevicesSection(
+    state: SettingsUiState,
+    onRefresh: () -> Unit,
+    onConnect: (String) -> Unit,
+    onFetch: (String) -> Unit,
+) {
+    TextButton(
+        onClick = onRefresh,
+        enabled = !state.directDevicesLoading && !state.directBusy,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    ) {
+        if (state.directDevicesLoading) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.size(8.dp))
+        }
+        Text(L10n.string(L10n.settingsDirectRefresh))
+    }
+    when {
+        state.directDevicesLoading -> Unit
+        state.directDevices.isEmpty() && state.directError == null -> Text(
+            L10n.string(L10n.settingsDirectNoDevices),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+        else -> state.directDevices.forEachIndexed { index, device ->
+            if (index > 0) {
+                HorizontalDivider(
+                    Modifier.padding(start = 14.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(device.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        device.model,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    OutlinedButton(onClick = { onConnect(device.deviceId) }, enabled = !state.directBusy) {
+                        Text(L10n.string(L10n.settingsDirectConnect))
+                    }
+                    if (state.directConnectedDeviceId == device.deviceId) {
+                        TextButton(onClick = { onFetch(device.deviceId) }, enabled = !state.directBusy) {
+                            Text(L10n.string(L10n.settingsDirectFetchActivity))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectConnectionStatus(state: SettingsUiState) {
+    Text(
+        state.directStatusText,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+    )
+    state.directBatteryLevel?.let { battery ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectBattery, battery),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun DirectHistorySection(state: SettingsUiState) {
+    val history = state.directActivityHistory
+    val fallback = state.directHealthFallback
+    HorizontalDivider(
+        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectHistoryTitle),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryCounts,
+            history.recordCount,
+            history.pendingHealthWriteCount,
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryStepsToday,
+            history.todaySteps?.toString() ?: L10n.string(L10n.settingsDirectUnavailable),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryLatestHr,
+            history.latestHeartRateBpm?.let { "$it bpm" }
+                ?: L10n.string(L10n.settingsDirectUnavailable),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryLatestSpo2,
+            history.latestSpo2Percent?.let { "$it%" }
+                ?: L10n.string(L10n.settingsDirectUnavailable),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    Text(
+        L10n.stringFmt(
+            L10n.settingsDirectHistoryLatestSleep,
+            history.latestSleepMinutes?.let { "$it min" }
+                ?: L10n.string(L10n.settingsDirectUnavailable),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    history.recentSteps.forEach { day ->
+        Text(
+            L10n.stringFmt(L10n.settingsDirectHistoryDaySteps, day.date, day.steps),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 1.dp),
+        )
+    }
+    if (!fallback.isNullOrBlank()) {
+        Text(
+            L10n.stringFmt(
+                L10n.settingsDirectHistoryHealthFallback,
+                fallback,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    } else if (history.recordCount == 0) {
+        Text(
+            L10n.string(L10n.settingsDirectHistoryNoData),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun DirectActivityHealthSection(
+    state: SettingsUiState,
+    onSyncToHealth: () -> Unit,
+) {
+    val summary = state.directActivitySummary
+    if (summary == null && state.directActivityHistory.recordCount == 0 && state.directHealthSyncStatus == null) {
+        return
+    }
+    HorizontalDivider(
+        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectActivitySummary),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+    )
+    Text(
+        L10n.string(L10n.settingsDirectExperimental),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    summary?.let {
+        Text(
+            it,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+    }
+    Text(
+        L10n.string(L10n.settingsDirectHealthSyncManualOnly),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+    )
+    TextButton(onClick = onSyncToHealth, enabled = !state.directBusy) {
+        if (state.directBusy && state.directHealthSyncStatus != null) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.size(8.dp))
+        }
+        Text(L10n.string(L10n.settingsDirectSyncToHealth))
+    }
+    state.directHealthSyncStatus?.let { status ->
+        Text(
+            status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
+    state.directHealthSyncSummary?.let { result ->
+        Text(
+            result,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun DirectDebugLogSection(state: SettingsUiState) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var copied by rememberSaveable { mutableStateOf(false) }
+    val exportActions = rememberDirectBleLogExportActions()
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+    val enabled = state.directDebugLog.isNotEmpty()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "${L10n.string(L10n.settingsDirectDebugLog)} (${state.directDebugLog.size})",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(L10n.string(if (expanded) L10n.settingsDirectHideLog else L10n.settingsDirectShowLog))
+        }
+    }
+    if (expanded) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = {
+                    exportActions.save(
+                        directBleDebugLogFileName(),
+                        directBleDebugLogFileContents(
+                            state.directDebugLog,
+                            state.directActivitySummary ?: state.directLastSyncSummary,
+                            state.directAutoSyncEnabled,
+                            state.directAcknowledgementPolicy,
+                            state.directLastSyncStatus,
+                        ),
+                    )
+                },
+                enabled = enabled,
+            ) {
+                Text(L10n.string(L10n.settingsDirectSaveLog))
+            }
+            TextButton(
+                onClick = {
+                    exportActions.share(
+                        directBleDebugLogFileName(),
+                        directBleDebugLogFileContents(
+                            state.directDebugLog,
+                            state.directActivitySummary ?: state.directLastSyncSummary,
+                            state.directAutoSyncEnabled,
+                            state.directAcknowledgementPolicy,
+                            state.directLastSyncStatus,
+                        ),
+                    )
+                },
+                enabled = enabled,
+            ) {
+                Text(L10n.string(L10n.settingsDirectShareLog))
+            }
+            TextButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(state.directDebugLog.joinToString("\n")))
+                    copied = true
+                },
+                enabled = enabled,
+            ) {
+                Text(L10n.string(L10n.settingsDirectCopyLog))
+            }
+        }
+        if (copied) {
+            Text(
+                L10n.string(L10n.settingsDirectLogCopied),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 14.dp),
+            )
+        }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp),
+            ) {
+                Text(
+                    state.directDebugLog.takeLast(MAX_VISIBLE_DIRECT_LOG_ENTRIES)
+                        .joinToString("\n")
+                        .ifBlank { L10n.string(L10n.settingsDirectNoLog) },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private const val MAX_VISIBLE_DIRECT_LOG_ENTRIES = 80
 
 @Composable
 private fun StatusCard(state: SettingsUiState) {

@@ -4,9 +4,12 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.bettermifitness.sync.data.SilentRelogin
+import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
+import com.bettermifitness.sync.directble.DirectActivityStore
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 /**
  * Façade over [CredentialsStore] + [SyncPreferences] for call sites that need both
@@ -18,6 +21,8 @@ class TokenStore(
     val sync: SyncPreferences = SyncPreferences(dataStore),
     private val silentRelogin: SilentRelogin? = null,
     private val avatarStore: AvatarStore? = null,
+    private val directAuthKeys: DirectAuthKeyStore? = null,
+    private val directActivityStore: DirectActivityStore? = null,
 ) {
     val token: Flow<String?> get() = credentials.token
     val miUserId: Flow<String?> get() = credentials.miUserId
@@ -29,8 +34,16 @@ class TokenStore(
     val enabledMetrics: Flow<Set<String>> get() = sync.enabledMetrics
     val syncRangeDays: Flow<Int> get() = sync.syncRangeDays
 
-    suspend fun saveCredentials(c: MiCredentials) =
+    suspend fun saveCredentials(c: MiCredentials) {
+        val previousUserId = credentials.miUserId.first()
+        if (credentials.hasPendingLogout() ||
+            (previousUserId != null && previousUserId != c.userId)
+        ) {
+            directActivityStore?.clearAll()
+            directAuthKeys?.clearAll()
+        }
         credentials.saveCredentials(c) { with(sync) { removeSyncHistory() } }
+    }
 
     suspend fun loadCredentials(): MiCredentials? = credentials.loadCredentials()
 
@@ -81,6 +94,21 @@ class TokenStore(
             throw e
         } catch (_: Exception) {
             // Retried via the signed-out start; see above.
+        }
+        try {
+            directAuthKeys?.clearAll()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The signed-out bootstrap retries the encrypted index cleanup.
+        }
+        try {
+            directActivityStore?.clearAll()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the durable logout marker set until local activity is removed.
+            return false
         }
         // One transaction: an interrupted logout can never leave the device
         // signed out but still holding the previous account's sync history.

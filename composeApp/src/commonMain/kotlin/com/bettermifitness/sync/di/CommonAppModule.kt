@@ -12,12 +12,18 @@ import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
 import com.bettermifitness.sync.data.preferences.AvatarStore
 import com.bettermifitness.sync.data.preferences.TokenStore
+import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
+import com.bettermifitness.sync.directble.DirectBleConnector
+import com.bettermifitness.sync.directble.DirectAutoSyncRunner
+import com.bettermifitness.sync.directble.DirectActivityStore
+import com.bettermifitness.sync.directble.db.DirectActivityDatabase
 import com.bettermifitness.sync.data.repository.HealthRepository
 import com.bettermifitness.sync.data.repository.HealthSyncRunner
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.health.HealthStore
+import com.bettermifitness.sync.health.DirectHealthSnapshotReader
 import com.bettermifitness.sync.health.HealthWriter
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.ui.home.HomeViewModel
@@ -34,6 +40,8 @@ import org.koin.dsl.module
  * Platform-only factories (DataStore path, HealthWriter instance) live in [platformModule].
  */
 fun commonAppModule(): Module = module {
+    single { DirectActivityDatabase(get()) }
+    single { DirectActivityStore(get()) }
     single { CredentialsStore(get(), get()) }
     single<CredentialsPort> { get<CredentialsStore>() }
     single { SyncPreferences(get()) }
@@ -48,7 +56,19 @@ fun commonAppModule(): Module = module {
         )
     }
     single { AvatarStore(get()) }
-    single { TokenStore(get(), get(), get(), silentRelogin = get<SilentRelogin>(), avatarStore = get()) }
+    single { DirectAuthKeyStore(get()) }
+    single { DirectBleConnector() }
+    single {
+        TokenStore(
+            dataStore = get(),
+            credentials = get(),
+            sync = get(),
+            silentRelogin = get(),
+            avatarStore = get(),
+            directAuthKeys = get(),
+            directActivityStore = get(),
+        )
+    }
 
     single { MiAuth() }
     single {
@@ -71,6 +91,7 @@ fun commonAppModule(): Module = module {
     single<HealthStore> { get<HealthWriter>() }
     single<HealthSampleWriter> { get<HealthWriter>() }
     single<com.bettermifitness.sync.health.HealthWeightReader> { get<HealthWriter>() }
+    single<DirectHealthSnapshotReader> { get<HealthWriter>() }
     single<HealthAvailability> { get<HealthWriter>() }
     single<HealthPermissionRequester> { get<HealthWriter>() }
 
@@ -84,6 +105,18 @@ fun commonAppModule(): Module = module {
             healthAvailability = get<HealthAvailability>(),
             healthPermissions = get<HealthPermissionRequester>(),
             repository = get<HealthSyncRunner>(),
+        )
+    }
+    single {
+        DirectAutoSyncRunner(
+            session = get(),
+            tokenStore = get(),
+            preferences = get(),
+            directAuthKeys = get(),
+            connector = get(),
+            healthAvailability = get(),
+            healthWriter = get(),
+            activityStore = get(),
         )
     }
 

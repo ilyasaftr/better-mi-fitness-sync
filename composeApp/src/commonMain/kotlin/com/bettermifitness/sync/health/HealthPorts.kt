@@ -133,5 +133,22 @@ interface HealthWeightReader {
     fun supportedWeightCompositionFields(): Set<WeightCompositionField>
 }
 
-/** Full platform health façade (writes + availability + permissions + weight reads). */
-interface HealthStore : HealthSampleWriter, HealthWeightReader, HealthAvailability, HealthPermissionRequester
+/** Latest readable platform values used only as a disconnected-band display fallback. */
+data class DirectHealthLatestSnapshot(
+    val steps: Long? = null,
+    val heartRateBpm: Int? = null,
+    val spo2Percent: Int? = null,
+    val sleepMinutes: Int? = null,
+)
+
+interface DirectHealthSnapshotReader {
+    suspend fun readLatestDirectSnapshot(): DirectHealthLatestSnapshot
+}
+
+/** Full platform health façade (writes + availability + permissions + supported reads). */
+interface HealthStore :
+    HealthSampleWriter,
+    HealthWeightReader,
+    DirectHealthSnapshotReader,
+    HealthAvailability,
+    HealthPermissionRequester

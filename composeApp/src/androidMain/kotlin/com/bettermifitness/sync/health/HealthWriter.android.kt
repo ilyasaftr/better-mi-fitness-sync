@@ -6,6 +6,9 @@ import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BasalMetabolicRateRecord
 import androidx.health.connect.client.records.BloodPressureRecord
@@ -50,6 +53,8 @@ import com.bettermifitness.sync.data.api.Vo2MaxSample
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
 import java.time.Instant
+import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 actual class HealthWriter(private val context: Context) : HealthStore {
@@ -106,6 +111,11 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         HealthPermission.getReadPermission(BodyWaterMassRecord::class),
         HealthPermission.getReadPermission(BoneMassRecord::class),
         HealthPermission.getReadPermission(BasalMetabolicRateRecord::class),
+        HealthPermission.getReadPermission(HeartRateRecord::class),
+        HealthPermission.getReadPermission(RestingHeartRateRecord::class),
+        HealthPermission.getReadPermission(SleepSessionRecord::class),
+        HealthPermission.getReadPermission(HcStepsRecord::class),
+        HealthPermission.getReadPermission(OxygenSaturationRecord::class),
     )
 
     private fun availablePermissions(): Set<String> =
@@ -509,6 +519,83 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     actual override suspend fun readLatestWeight(): WeightMeasurement? {
         if (!isAvailable()) return null
         return weightHealthStore.readLatestWeight()
+    }
+
+    actual override suspend fun readLatestDirectSnapshot(): DirectHealthLatestSnapshot {
+        if (!isAvailable()) return DirectHealthLatestSnapshot()
+        val granted = runCatching { client.permissionController.getGrantedPermissions() }
+            .getOrDefault(emptySet())
+        val now = Instant.now()
+        val start = now.minus(7, ChronoUnit.DAYS)
+        val range = TimeRangeFilter.between(start, now)
+        val hasRead = { record: kotlin.reflect.KClass<out androidx.health.connect.client.records.Record> ->
+            HealthPermission.getReadPermission(record) in granted
+        }
+
+        val steps = if (hasRead(HcStepsRecord::class)) {
+            runCatching {
+                client.aggregate(
+                    AggregateRequest(
+                        metrics = setOf(HcStepsRecord.COUNT_TOTAL),
+                        timeRangeFilter = TimeRangeFilter.between(now.minus(1, ChronoUnit.DAYS), now),
+                    ),
+                )[HcStepsRecord.COUNT_TOTAL]
+            }.getOrNull()
+        } else {
+            null
+        }
+        val heartRate = if (hasRead(HeartRateRecord::class)) {
+            runCatching {
+                client.readRecords(
+                    ReadRecordsRequest(
+                        HeartRateRecord::class,
+                        timeRangeFilter = range,
+                    ),
+                ).records
+                    .flatMap { it.samples }
+                    .maxByOrNull { it.time }
+                    ?.beatsPerMinute
+                    ?.toInt()
+            }.getOrNull()
+        } else {
+            null
+        }
+        val spo2 = if (hasRead(OxygenSaturationRecord::class)) {
+            runCatching {
+                client.readRecords(
+                    ReadRecordsRequest(
+                        OxygenSaturationRecord::class,
+                        timeRangeFilter = range,
+                    ),
+                ).records
+                    .maxByOrNull { it.time }
+                    ?.percentage
+                    ?.value
+                    ?.roundToInt()
+            }.getOrNull()
+        } else {
+            null
+        }
+        val sleepMinutes = if (hasRead(SleepSessionRecord::class)) {
+            runCatching {
+                client.readRecords(
+                    ReadRecordsRequest(
+                        SleepSessionRecord::class,
+                        timeRangeFilter = range,
+                    ),
+                ).records
+                    .maxByOrNull { it.endTime }
+                    ?.let { ChronoUnit.MINUTES.between(it.startTime, it.endTime).toInt() }
+            }.getOrNull()
+        } else {
+            null
+        }
+        return DirectHealthLatestSnapshot(
+            steps = steps,
+            heartRateBpm = heartRate,
+            spo2Percent = spo2,
+            sleepMinutes = sleepMinutes,
+        )
     }
 
     actual override fun supportedWeightCompositionFields(): Set<WeightCompositionField> = setOf(

@@ -1,0 +1,213 @@
+CREATE TABLE direct_activity_record (
+    accountId TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    deviceId TEXT NOT NULL,
+    fileId TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    timestampSeconds INTEGER NOT NULL,
+    endTimestampSeconds INTEGER,
+    timezoneQuarterHours INTEGER,
+    value REAL,
+    source TEXT NOT NULL,
+    payloadJson TEXT NOT NULL,
+    observedAtSeconds INTEGER NOT NULL,
+    healthWritten INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (accountId, fingerprint)
+);
+
+CREATE INDEX direct_activity_record_account_metric_time
+    ON direct_activity_record(accountId, metric, timestampSeconds);
+
+CREATE INDEX direct_activity_record_account_pending
+    ON direct_activity_record(accountId, healthWritten, metric);
+
+CREATE TABLE direct_activity_file (
+    accountId TEXT NOT NULL,
+    deviceId TEXT NOT NULL,
+    fileId TEXT NOT NULL,
+    parsedRecordCount INTEGER NOT NULL,
+    parsedJson TEXT NOT NULL,
+    persistedRecordCount INTEGER NOT NULL,
+    unsupportedRecordCount INTEGER NOT NULL,
+    warningCount INTEGER NOT NULL,
+    healthWritten INTEGER NOT NULL DEFAULT 0,
+    ackDelivered INTEGER NOT NULL DEFAULT 0,
+    lastSeenAtSeconds INTEGER NOT NULL,
+    PRIMARY KEY (accountId, deviceId, fileId)
+);
+
+CREATE TABLE direct_device_profile (
+    accountId TEXT NOT NULL,
+    deviceId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    model TEXT NOT NULL,
+    bluetoothAddress TEXT NOT NULL,
+    region TEXT NOT NULL,
+    updatedAtSeconds INTEGER NOT NULL,
+    PRIMARY KEY (accountId, deviceId)
+);
+
+insertRecord:
+INSERT OR IGNORE INTO direct_activity_record (
+    accountId,
+    fingerprint,
+    deviceId,
+    fileId,
+    metric,
+    timestampSeconds,
+    endTimestampSeconds,
+    timezoneQuarterHours,
+    value,
+    source,
+    payloadJson,
+    observedAtSeconds,
+    healthWritten
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0);
+
+getAccountRecords:
+SELECT *
+FROM direct_activity_record
+WHERE accountId = ?
+ORDER BY observedAtSeconds DESC, timestampSeconds DESC;
+
+getPendingRecords:
+SELECT *
+FROM direct_activity_record
+WHERE accountId = ? AND healthWritten = 0
+ORDER BY observedAtSeconds, timestampSeconds;
+
+getAccountRecordCount:
+SELECT COUNT(*) AS count
+FROM direct_activity_record
+WHERE accountId = ?;
+
+getPendingRecordCount:
+SELECT COUNT(*) AS count
+FROM direct_activity_record
+WHERE accountId = ? AND healthWritten = 0;
+
+markRecordHealthWritten:
+UPDATE direct_activity_record
+SET healthWritten = 1
+WHERE accountId = ? AND fingerprint = ?;
+
+markRecordsAtTimeHealthWritten:
+UPDATE direct_activity_record
+SET healthWritten = 1
+WHERE accountId = ? AND metric = ? AND timestampSeconds = ?;
+
+upsertActivityFile:
+INSERT INTO direct_activity_file (
+    accountId,
+    deviceId,
+    fileId,
+    parsedRecordCount,
+    parsedJson,
+    persistedRecordCount,
+    unsupportedRecordCount,
+    warningCount,
+    healthWritten,
+    ackDelivered,
+    lastSeenAtSeconds
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+ON CONFLICT(accountId, deviceId, fileId) DO UPDATE SET
+    parsedRecordCount = excluded.parsedRecordCount,
+    parsedJson = excluded.parsedJson,
+    persistedRecordCount = excluded.persistedRecordCount,
+    unsupportedRecordCount = excluded.unsupportedRecordCount,
+    warningCount = excluded.warningCount,
+    healthWritten = 0,
+    lastSeenAtSeconds = excluded.lastSeenAtSeconds;
+
+getReadyToAcknowledgeFiles:
+SELECT *
+FROM direct_activity_file
+WHERE accountId = ?
+  AND healthWritten = 1
+  AND ackDelivered = 0
+  AND parsedRecordCount > 0
+  AND unsupportedRecordCount = 0
+  AND warningCount = 0
+  AND persistedRecordCount >= parsedRecordCount
+ORDER BY lastSeenAtSeconds;
+
+markFileHealthWritten:
+UPDATE direct_activity_file
+SET healthWritten = 1
+WHERE accountId = ? AND deviceId = ? AND fileId = ?
+  AND parsedRecordCount > 0
+  AND persistedRecordCount >= parsedRecordCount
+  AND unsupportedRecordCount = 0
+  AND warningCount = 0
+  AND EXISTS (
+      SELECT 1
+      FROM direct_activity_record
+      WHERE direct_activity_record.accountId = direct_activity_file.accountId
+        AND direct_activity_record.deviceId = direct_activity_file.deviceId
+        AND direct_activity_record.fileId = direct_activity_file.fileId
+  )
+  AND NOT EXISTS (
+      SELECT 1
+      FROM direct_activity_record
+      WHERE direct_activity_record.accountId = direct_activity_file.accountId
+        AND direct_activity_record.deviceId = direct_activity_file.deviceId
+        AND direct_activity_record.fileId = direct_activity_file.fileId
+        AND direct_activity_record.healthWritten = 0
+  );
+
+markFileAckDelivered:
+UPDATE direct_activity_file
+SET ackDelivered = 1
+WHERE accountId = ? AND deviceId = ? AND fileId = ?;
+
+getAccountFiles:
+SELECT *
+FROM direct_activity_file
+WHERE accountId = ?
+ORDER BY lastSeenAtSeconds DESC;
+
+upsertDeviceProfile:
+INSERT INTO direct_device_profile (
+    accountId,
+    deviceId,
+    name,
+    model,
+    bluetoothAddress,
+    region,
+    updatedAtSeconds
+) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(accountId, deviceId) DO UPDATE SET
+    name = excluded.name,
+    model = excluded.model,
+    bluetoothAddress = excluded.bluetoothAddress,
+    region = excluded.region,
+    updatedAtSeconds = excluded.updatedAtSeconds;
+
+getDeviceProfile:
+SELECT *
+FROM direct_device_profile
+WHERE accountId = ? AND deviceId = ?;
+
+getAccountDeviceProfiles:
+SELECT *
+FROM direct_device_profile
+WHERE accountId = ?
+ORDER BY updatedAtSeconds DESC;
+
+clearAccountRecords:
+DELETE FROM direct_activity_record WHERE accountId = ?;
+
+clearAccountFiles:
+DELETE FROM direct_activity_file WHERE accountId = ?;
+
+clearAccountDeviceProfile:
+DELETE FROM direct_device_profile WHERE accountId = ?;
+
+clearAllDirectData:
+DELETE FROM direct_activity_record;
+
+clearAllFiles:
+DELETE FROM direct_activity_file;
+
+clearAllDeviceProfiles:
+DELETE FROM direct_device_profile;

@@ -32,6 +32,41 @@ final class SettingsStore: ObservableObject {
         var healthNeedsAction: Bool = false
         var loggedOut: Bool = false
         var logoutError: String?
+        var directDevices: [DirectDeviceSummary] = []
+        var directDevicesLoading: Bool = false
+        var directBusy: Bool = false
+        var directStatusText: String = L10n.settingsDirectIdle
+        var directConnectedDeviceId: String?
+        var directBatteryLevel: Int32?
+        var directActivitySummary: String?
+        var directActivityHistory: DirectActivityHistory?
+        var directHealthFallback: String?
+        var directHealthSyncStatus: String?
+        var directHealthSyncSummary: String?
+        var directDebugLog: [String] = []
+        var directError: String?
+        var directAutoSyncEnabled: Bool = false
+        var directAcknowledgementPolicyKey: String = "never"
+        var directSelectedDeviceId: String?
+        var directLastSyncLabel: String = L10n.homeNever
+        var directLastSyncStatus: String?
+        var directLastSyncSummary: String?
+        var directAutoSyncRunning: Bool = false
+        var directAutoSyncProgress: String?
+        var directAutoSyncNextState: String = ""
+        var directLiveActive: Bool = false
+        var directLiveStatus: String?
+        var directLiveHeartRateBpm: Int32?
+        var directLiveTimestamp: String?
+        var directLiveStepsToday: String?
+        var directLiveCaloriesToday: String?
+        var directLiveStandingHours: String?
+        var directLiveWorkoutSteps: String?
+        var directLiveWorkoutCalories: String?
+        var directLiveWorkoutDistance: String?
+        var directLiveWorkoutStatsReceived: Bool = false
+        var directLiveSampleCount: Int32 = 0
+        var directLiveLowBatteryWarning: Bool = false
     }
 
     let metricKeys: [String]
@@ -85,6 +120,41 @@ final class SettingsStore: ObservableObject {
         snap.healthNeedsAction = s.healthNeedsAction
         snap.loggedOut = s.loggedOut
         snap.logoutError = s.logoutError
+        snap.directDevices = s.directDevices
+        snap.directDevicesLoading = s.directDevicesLoading
+        snap.directBusy = s.directBusy
+        snap.directStatusText = s.directStatusText
+        snap.directConnectedDeviceId = s.directConnectedDeviceId
+        snap.directBatteryLevel = s.directBatteryLevel?.int32Value
+        snap.directActivitySummary = s.directActivitySummary
+        snap.directActivityHistory = s.directActivityHistory
+        snap.directHealthFallback = s.directHealthFallback
+        snap.directHealthSyncStatus = s.directHealthSyncStatus
+        snap.directHealthSyncSummary = s.directHealthSyncSummary
+        snap.directDebugLog = s.directDebugLog as? [String] ?? []
+        snap.directError = s.directError
+        snap.directAutoSyncEnabled = s.directAutoSyncEnabled
+        snap.directAcknowledgementPolicyKey = s.directAcknowledgementPolicyKey
+        snap.directSelectedDeviceId = s.directSelectedDeviceId
+        snap.directLastSyncLabel = s.directLastSyncLabel
+        snap.directLastSyncStatus = s.directLastSyncStatus
+        snap.directLastSyncSummary = s.directLastSyncSummary
+        snap.directAutoSyncRunning = s.directAutoSyncRunning
+        snap.directAutoSyncProgress = s.directAutoSyncProgress
+        snap.directAutoSyncNextState = s.directAutoSyncNextState
+        snap.directLiveActive = s.directLiveActive
+        snap.directLiveStatus = s.directLiveStatus
+        snap.directLiveHeartRateBpm = s.directLiveHeartRateBpm?.int32Value
+        snap.directLiveTimestamp = s.directLiveTimestamp
+        snap.directLiveStepsToday = s.directLiveStepsToday
+        snap.directLiveCaloriesToday = s.directLiveCaloriesToday
+        snap.directLiveStandingHours = s.directLiveStandingHours
+        snap.directLiveWorkoutSteps = s.directLiveWorkoutSteps
+        snap.directLiveWorkoutCalories = s.directLiveWorkoutCalories
+        snap.directLiveWorkoutDistance = s.directLiveWorkoutDistance
+        snap.directLiveWorkoutStatsReceived = s.directLiveWorkoutStatsReceived
+        snap.directLiveSampleCount = s.directLiveSampleCount
+        snap.directLiveLowBatteryWarning = s.directLiveLowBatteryWarning
         state = snap
     }
 
@@ -101,6 +171,43 @@ final class SettingsStore: ObservableObject {
     }
 
     func refreshHealth() { vm.refreshHealth() }
+    func refreshDirectDevices() { vm.refreshDirectDevices() }
+    func connectDirect(_ deviceId: String) { vm.connectDirectDevice(deviceId: deviceId) }
+    func fetchDirectActivityData(_ deviceId: String) {
+        IosAppBridge.shared.fetchDirectActivityData(vm: vm, deviceId: deviceId)
+    }
+    func syncDirectActivityToHealth() {
+        IosAppBridge.shared.syncDirectActivityToHealth(vm: vm)
+    }
+    func startDirectLiveStats(allowLowBattery: Bool = false) {
+        IosAppBridge.shared.startDirectLiveStats(vm: vm, allowLowBattery: allowLowBattery)
+    }
+    func stopDirectLiveStats() {
+        IosAppBridge.shared.stopDirectLiveStats(vm: vm)
+    }
+    func dismissDirectLiveBatteryWarning() {
+        IosAppBridge.shared.dismissDirectLiveBatteryWarning(vm: vm)
+    }
+    func setDirectAutoSync(_ enabled: Bool) {
+        vm.setDirectAutoSync(enabled: enabled)
+    }
+    func setDirectAcknowledgementPolicy(_ key: String) {
+        vm.setDirectAcknowledgementPolicyKey(policyKey: key)
+    }
+    func createDirectDebugLogFile() throws -> URL {
+        guard let documentsDirectory = FileManager.default.urls(
+            for: .documentDirectory,
+            in: .userDomainMask
+        ).first else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let fileURL = documentsDirectory.appendingPathComponent(
+            IosAppBridge.shared.directDebugLogFileName()
+        )
+        try IosAppBridge.shared.directDebugLogFileContents(vm: vm)
+            .write(to: fileURL, atomically: true, encoding: .utf8)
+        return fileURL
+    }
     func openHealth() { vm.openHealthService() }
     func runBgTest() { vm.runBackgroundRefreshTest() }
     func logout() { vm.logout() }

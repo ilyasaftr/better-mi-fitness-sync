@@ -130,6 +130,155 @@ enum L10n {
     static var settingsSectionShortcuts: String { s(strings.settings_section_shortcuts) }
     static var settingsSectionAccount: String { s(strings.settings_section_account) }
     static var settingsSectionAbout: String { s(strings.settings_section_about) }
+    static var settingsDirectConnection: String { s(strings.settings_direct_connection) }
+    static var settingsDirectDetail: String { s(strings.settings_direct_detail) }
+    static var settingsDirectRefresh: String { s(strings.settings_direct_refresh) }
+    static var settingsDirectConnect: String { s(strings.settings_direct_connect) }
+    static var settingsDirectConnected: String { s(strings.settings_direct_connected) }
+    static var settingsDirectIdle: String { s(strings.settings_direct_idle) }
+    static var settingsDirectNoDevices: String { s(strings.settings_direct_no_devices) }
+    static var settingsDirectLoadFailed: String { s(strings.settings_direct_load_failed) }
+    static var settingsDirectConnectFailed: String { s(strings.settings_direct_connect_failed) }
+    static var settingsDirectPrivacy: String { s(strings.settings_direct_privacy) }
+    static var settingsDirectFetchActivity: String { s(strings.settings_direct_fetch_activity) }
+    static var settingsDirectActivitySummary: String { s(strings.settings_direct_activity_summary) }
+    static var settingsDirectDebugLog: String { s(strings.settings_direct_debug_log) }
+    static var settingsDirectCopyLog: String { s(strings.settings_direct_copy_log) }
+    static var settingsDirectLogCopied: String { s(strings.settings_direct_log_copied) }
+    static var settingsDirectSaveLog: String { s(strings.settings_direct_save_log) }
+    static var settingsDirectShareLog: String { s(strings.settings_direct_share_log) }
+    static var settingsDirectLogSaved: String { s(strings.settings_direct_log_saved) }
+    static var settingsDirectLogSaveFailed: String { s(strings.settings_direct_log_save_failed) }
+    static var settingsDirectLogShareFailed: String { s(strings.settings_direct_log_share_failed) }
+    static var settingsDirectLogFileLocation: String { s(strings.settings_direct_log_file_location) }
+    static var settingsDirectNoLog: String { s(strings.settings_direct_no_log) }
+    static var settingsDirectExperimental: String { s(strings.settings_direct_experimental) }
+    static var settingsDirectSyncToHealth: String { s(strings.settings_direct_sync_to_health) }
+    static var settingsDirectHealthSyncing: String { s(strings.settings_direct_health_syncing) }
+    static var settingsDirectHealthSyncComplete: String { s(strings.settings_direct_health_sync_complete) }
+    static var settingsDirectHealthSyncFailed: String { s(strings.settings_direct_health_sync_failed) }
+    static var settingsDirectHealthSyncManualOnly: String { s(strings.settings_direct_health_sync_manual_only) }
+    static var settingsDirectUnavailable: String { s(strings.settings_direct_unavailable) }
+    static var settingsDirectHistoryTitle: String { s(strings.settings_direct_history_title) }
+    static func settingsDirectHistoryCounts(_ records: Int, _ pending: Int) -> String {
+        f(strings.settings_direct_history_counts, [records, pending])
+    }
+    static func settingsDirectHistoryStepsToday(_ value: String) -> String {
+        f(strings.settings_direct_history_steps_today, [value])
+    }
+    static func settingsDirectHistoryLatestHr(_ value: String) -> String {
+        f(strings.settings_direct_history_latest_hr, [value])
+    }
+    static func settingsDirectHistoryLatestSpo2(_ value: String) -> String {
+        f(strings.settings_direct_history_latest_spo2, [value])
+    }
+    static func settingsDirectHistoryLatestSleep(_ value: String) -> String {
+        f(strings.settings_direct_history_latest_sleep, [value])
+    }
+    static func settingsDirectHistoryDaySteps(_ date: String, _ steps: Int) -> String {
+        f(strings.settings_direct_history_day_steps, [date, steps])
+    }
+    static func settingsDirectHistoryHealthFallback(_ value: String) -> String {
+        f(strings.settings_direct_history_health_fallback, [value])
+    }
+    static var settingsDirectHistoryNoData: String { s(strings.settings_direct_history_no_data) }
+    static var settingsDirectAutoSync: String { s(strings.settings_direct_auto_sync) }
+    static var settingsDirectAutoSyncDetail: String { s(strings.settings_direct_auto_sync_detail) }
+    static var settingsDirectAutoSyncIosLimits: String { s(strings.settings_direct_auto_sync_ios_limits) }
+    static var settingsDirectAutoSyncAndroidLimits: String { s(strings.settings_direct_auto_sync_android_limits) }
+    static func settingsDirectAutoSyncLastSync(_ value: String) -> String {
+        f(strings.settings_direct_auto_sync_last_sync, [value])
+    }
+    static func settingsDirectAutoSyncNextState(_ value: String) -> String {
+        f(strings.settings_direct_auto_sync_next_state, [value])
+    }
+    static var settingsDirectAckPolicy: String { s(strings.settings_direct_ack_policy) }
+    static var settingsDirectAckNever: String { s(strings.settings_direct_ack_never) }
+    static var settingsDirectAckAfterWrite: String { s(strings.settings_direct_ack_after_write) }
+    static var settingsDirectAckWarning: String { s(strings.settings_direct_ack_warning) }
+    static var settingsDirectAutoSyncSelectDevice: String { s(strings.settings_direct_auto_sync_select_device) }
+    static var settingsDirectAutoSyncNeedsBluetooth: String { s(strings.settings_direct_auto_sync_needs_bluetooth) }
+    static var settingsDirectAutoSyncAndroidArmed: String { s(strings.settings_direct_auto_sync_android_armed) }
+    static var settingsDirectAutoSyncIosArmed: String { s(strings.settings_direct_auto_sync_ios_armed) }
+    static var settingsDirectAutoSyncPaused: String { s(strings.settings_direct_auto_sync_paused) }
+    static var settingsDirectAutoSyncRunning: String { s(strings.settings_direct_auto_sync_running) }
+    static func settingsDirectAutoSyncLastResult(_ value: String) -> String {
+        f(strings.settings_direct_auto_sync_last_result, [value])
+    }
+    static var settingsDirectLiveTitle: String { s(strings.settings_direct_live_title) }
+    static var settingsDirectLiveDetail: String { s(strings.settings_direct_live_detail) }
+    static var settingsDirectLiveStart: String { s(strings.settings_direct_live_start) }
+    static var settingsDirectLiveStop: String { s(strings.settings_direct_live_stop) }
+    static var settingsDirectLiveStarting: String { s(strings.settings_direct_live_starting) }
+    static var settingsDirectLiveStreaming: String { s(strings.settings_direct_live_streaming) }
+    static var settingsDirectLiveReconnecting: String { s(strings.settings_direct_live_reconnecting) }
+    static var settingsDirectLiveStopping: String { s(strings.settings_direct_live_stopping) }
+    static var settingsDirectLiveStopped: String { s(strings.settings_direct_live_stopped) }
+    static func settingsDirectLiveComplete(_ count: Int) -> String {
+        f(strings.settings_direct_live_complete, [count])
+    }
+    static var settingsDirectLiveLowBatteryTitle: String {
+        s(strings.settings_direct_live_low_battery_title)
+    }
+    static func settingsDirectLiveLowBattery(_ level: Int) -> String {
+        f(strings.settings_direct_live_low_battery, [level])
+    }
+    static var settingsDirectLiveStartAnyway: String {
+        s(strings.settings_direct_live_start_anyway)
+    }
+    static func settingsDirectLiveSamples(_ count: Int) -> String {
+        f(strings.settings_direct_live_samples, [count])
+    }
+    static func settingsDirectLiveHeartRate(_ bpm: Int) -> String {
+        f(strings.settings_direct_live_heart_rate, [bpm])
+    }
+    static func settingsDirectLiveUpdated(_ timestamp: String) -> String {
+        f(strings.settings_direct_live_updated, [timestamp])
+    }
+    static func settingsDirectLiveSteps(_ count: String) -> String {
+        f(strings.settings_direct_live_steps, [count])
+    }
+    static func settingsDirectLiveCalories(_ count: String) -> String {
+        f(strings.settings_direct_live_calories, [count])
+    }
+    static func settingsDirectLiveStandingHours(_ count: String) -> String {
+        f(strings.settings_direct_live_standing_hours, [count])
+    }
+    static var settingsDirectLiveWorkoutStats: String {
+        s(strings.settings_direct_live_workout_stats)
+    }
+    static func settingsDirectLiveWorkoutSteps(_ count: String) -> String {
+        f(strings.settings_direct_live_workout_steps, [count])
+    }
+    static func settingsDirectLiveWorkoutCalories(_ count: String) -> String {
+        f(strings.settings_direct_live_workout_calories, [count])
+    }
+    static func settingsDirectLiveWorkoutDistance(_ count: String) -> String {
+        f(strings.settings_direct_live_workout_distance, [count])
+    }
+    static var settingsDirectLiveHealthWrite: String {
+        s(strings.settings_direct_live_health_write)
+    }
+    static var settingsDirectLiveHealthWriteDetail: String {
+        s(strings.settings_direct_live_health_write_detail)
+    }
+    static var settingsDirectLiveHealthWritePending: String {
+        s(strings.settings_direct_live_health_write_pending)
+    }
+    static var settingsDirectLivePreviewOnly: String {
+        s(strings.settings_direct_live_preview_only)
+    }
+    static func settingsDirectLiveHealthWritten(_ count: Int) -> String {
+        f(strings.settings_direct_live_health_written, [count])
+    }
+    static var settingsDirectLiveNoHealthSamples: String {
+        s(strings.settings_direct_live_no_health_samples)
+    }
+    static var settingsDirectLiveHealthWriteFailed: String {
+        s(strings.settings_direct_live_health_write_failed)
+    }
+    static var commonCancel: String { s(strings.common_cancel) }
+    static func settingsDirectBattery(_ level: Int) -> String { f(strings.settings_direct_battery, [level]) }
     static var settingsDaysPicker: String { s(strings.settings_days_picker) }
     static var settingsRange1Day: String { s(strings.settings_range_1_day) }
     static func settingsRangeNDays(_ n: Int) -> String { f(strings.settings_range_n_days, [n]) }

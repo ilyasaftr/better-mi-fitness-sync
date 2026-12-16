@@ -19,6 +19,8 @@ import UIKit
 enum BackgroundSyncManager {
     static let taskIdentifier = "com.bettermifitness.sync.refresh"
     static let processingIdentifier = "com.bettermifitness.sync.processing"
+    static let directTaskIdentifier = "com.bettermifitness.sync.direct.refresh"
+    static let directProcessingIdentifier = "com.bettermifitness.sync.direct.processing"
 
     /// Finishing assertion so an in-flight foreground sync gets ~30s grace
     /// when the app backgrounds instead of stopping mid-write.
@@ -39,6 +41,18 @@ enum BackgroundSyncManager {
         ) { task in
             handleProcessing(task: task as! BGProcessingTask)
         }
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: directTaskIdentifier,
+            using: nil
+        ) { task in
+            handleDirect(task: task as! BGAppRefreshTask)
+        }
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: directProcessingIdentifier,
+            using: nil
+        ) { task in
+            handleDirectProcessing(task: task as! BGProcessingTask)
+        }
 
         AutoSyncBridge.shared.setHandlers(
             onSchedule: { schedule() },
@@ -46,6 +60,11 @@ enum BackgroundSyncManager {
             onCancel: { cancel() },
             statusProvider: { backgroundRefreshStatusLabel() },
             supportsDebugTest: { KotlinBoolean(bool: isDebugRefreshEnabled) }
+        )
+        DirectAutoSyncBridge.shared.setHandlers(
+            onSchedule: { scheduleDirect() },
+            onCancel: { cancelDirect() },
+            statusProvider: { directBackgroundStatusLabel() }
         )
     }
 
@@ -95,6 +114,44 @@ enum BackgroundSyncManager {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: processingIdentifier)
         print("[BGSync] cancelled \(taskIdentifier) + \(processingIdentifier)")
+    }
+
+    /// Schedules only while the experimental Direct auto-sync toggle is enabled.
+    /// Both requests are opportunistic; iOS decides whether and when to run them.
+    static func scheduleDirect() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: directTaskIdentifier)
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: directProcessingIdentifier)
+        let refresh = BGAppRefreshTaskRequest(identifier: directTaskIdentifier)
+        refresh.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        do {
+            try BGTaskScheduler.shared.submit(refresh)
+            print("[DirectBLE] scheduled refresh")
+        } catch {
+            print("[DirectBLE] refresh schedule failed: \(error)")
+        }
+        let processing = BGProcessingTaskRequest(identifier: directProcessingIdentifier)
+        processing.requiresNetworkConnectivity = true
+        processing.requiresExternalPower = false
+        do {
+            try BGTaskScheduler.shared.submit(processing)
+            print("[DirectBLE] scheduled processing")
+        } catch {
+            print("[DirectBLE] processing schedule failed: \(error)")
+        }
+    }
+
+    static func cancelDirect() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: directTaskIdentifier)
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: directProcessingIdentifier)
+        print("[DirectBLE] cancelled background requests")
+    }
+
+    static func directBackgroundStatusLabel() -> String {
+        #if targetEnvironment(simulator)
+        return "Simulator background BLE is unavailable"
+        #else
+        return "CoreBluetooth restoration enabled; iOS scheduling is opportunistic"
+        #endif
     }
 
     /// Keeps a lightweight keepalive tick scheduled even when data sync is off.
@@ -263,6 +320,54 @@ enum BackgroundSyncManager {
                 finish(success: ok)
             }
             gate.unlock()
+        }
+    }
+
+    private static func handleDirect(task: BGAppRefreshTask) {
+        scheduleDirect()
+        handleDirectTask(task, label: "refresh")
+    }
+
+    private static func handleDirectProcessing(task: BGProcessingTask) {
+        scheduleDirect()
+        handleDirectTask(task, label: "processing")
+    }
+
+    private static func handleDirectTask(_ task: BGTask, label: String) {
+        let gate = NSRecursiveLock()
+        var finished = false
+        var directTaskId: Int32 = 0
+        func finish(success: Bool) {
+            gate.lock()
+            guard !finished else { gate.unlock(); return }
+            finished = true
+            gate.unlock()
+            task.setTaskCompleted(success: success)
+        }
+
+        task.expirationHandler = {
+            print("[DirectBLE] \(label) task expired; cancelling direct run")
+            gate.lock()
+            let alreadyFinished = finished
+            finished = true
+            if !alreadyFinished && directTaskId != 0 {
+                DirectAutoSyncBridge.shared.cancelBackground(taskId: directTaskId)
+            }
+            gate.unlock()
+            if !alreadyFinished { task.setTaskCompleted(success: false) }
+        }
+
+        directTaskId = DirectAutoSyncBridge.shared.runBackground { status in
+            let code = (status as? String) ?? "failed"
+            let succeeded = ![
+                "failed",
+                "timeout",
+                "device_not_found",
+                "authentication_failed",
+                "cancelled",
+            ].contains(code)
+            print("[DirectBLE] \(label) task finished status=\(code)")
+            finish(success: succeeded)
         }
     }
 }

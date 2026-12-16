@@ -36,10 +36,11 @@ targets:
         "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*][config=Release]": "$(inherited) $(SRCROOT)/../composeApp/build/bin/iosSimulatorArm64/releaseFramework"
         "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*][config=Debug]": "$(inherited) $(SRCROOT)/../composeApp/build/bin/iosArm64/debugFramework"
         "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*][config=Release]": "$(inherited) $(SRCROOT)/../composeApp/build/bin/iosArm64/releaseFramework"
-        OTHER_LINKER_FLAGS: "$(inherited) -framework ComposeApp"
+        OTHER_LINKER_FLAGS: "$(inherited) -framework ComposeApp -lsqlite3"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
         SWIFT_VERSION: "5.9"
-    dependencies: []
+    dependencies:
+      - sdk: libsqlite3.tbd
     entitlements:
       path: iosApp.entitlements
       properties:

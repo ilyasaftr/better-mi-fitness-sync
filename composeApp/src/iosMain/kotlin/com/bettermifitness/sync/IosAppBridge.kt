@@ -3,6 +3,10 @@ package com.bettermifitness.sync
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.repository.SyncState
+import com.bettermifitness.sync.directble.directBleDebugLogFileContents
+import com.bettermifitness.sync.directble.directBleDebugLogFileName
+import com.bettermifitness.sync.directble.DirectAutoSyncLifecycle
+import com.bettermifitness.sync.directble.IosDirectBleBackgroundController
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.platform.FlowWatcher
 import com.bettermifitness.sync.platform.watchStateFlow
@@ -44,6 +48,17 @@ object IosAppBridge : KoinComponent {
     fun isSessionActive(): Boolean = sessionManager.isActive
 
     fun isSyncRunning(): Boolean = syncCoordinator.isRunning.value
+
+    fun initializeDirectBleBackground(restorationEnabled: Boolean) {
+        IosDirectBleBackgroundController.initialize(restorationEnabled)
+        IosDirectBleBackgroundController.setBackgroundEventHandler {
+            DirectAutoSyncLifecycle.onBluetoothEvent()
+        }
+    }
+
+    fun restoreDirectAutoSync() {
+        DirectAutoSyncLifecycle.restore(runImmediately = true)
+    }
 
     /**
      * Starts a user sync if idle (single-flight). Safe from Home before opening Sync.
@@ -102,6 +117,39 @@ object IosAppBridge : KoinComponent {
         watchStateFlow(vm.uiState, onEach)
 
     fun currentSettingsState(vm: SettingsViewModel): SettingsUiState = vm.uiState.value
+
+    fun fetchDirectActivityData(vm: SettingsViewModel, deviceId: String) {
+        vm.fetchDirectActivityData(deviceId)
+    }
+
+    fun syncDirectActivityToHealth(vm: SettingsViewModel) {
+        vm.syncDirectActivityToHealth()
+    }
+
+    fun startDirectLiveStats(vm: SettingsViewModel, allowLowBattery: Boolean) {
+        vm.startDirectLiveStats(allowLowBattery)
+    }
+
+    fun stopDirectLiveStats(vm: SettingsViewModel) {
+        vm.stopDirectLiveStats()
+    }
+
+    fun dismissDirectLiveBatteryWarning(vm: SettingsViewModel) {
+        vm.dismissDirectLiveBatteryWarning()
+    }
+
+    fun directDebugLogFileContents(vm: SettingsViewModel): String {
+        val state = vm.uiState.value
+        return directBleDebugLogFileContents(
+            state.directDebugLog,
+            state.directActivitySummary ?: state.directLastSyncSummary,
+            state.directAutoSyncEnabled,
+            state.directAcknowledgementPolicy,
+            state.directLastSyncStatus,
+        )
+    }
+
+    fun directDebugLogFileName(): String = directBleDebugLogFileName()
 
     fun watchSync(vm: SyncViewModel, onEach: (SyncUiState) -> Unit): FlowWatcher =
         watchStateFlow(vm.uiState, onEach)

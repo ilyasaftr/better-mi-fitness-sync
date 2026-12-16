@@ -8,8 +8,15 @@ struct iOSApp: App {
     init() {
         // Start Koin so dependencies exist for SwiftUI + background sync.
         MainViewControllerKt.doInitKoin()
+        // Create the restoration-capable CoreBluetooth central before BG hooks.
+        #if targetEnvironment(simulator)
+        IosAppBridge.shared.initializeDirectBleBackground(restorationEnabled: false)
+        #else
+        IosAppBridge.shared.initializeDirectBleBackground(restorationEnabled: true)
+        #endif
         // Register BG handler + Kotlin↔Swift schedule bridge.
         BackgroundSyncManager.register()
+        IosAppBridge.shared.restoreDirectAutoSync()
         // Only keep BGAppRefresh queued when Auto-sync is enabled.
         AutoSyncSchedule.shared.restore()
     }

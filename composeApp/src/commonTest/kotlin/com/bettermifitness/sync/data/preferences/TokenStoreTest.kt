@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import com.bettermifitness.sync.data.ReloginStatePort
 import com.bettermifitness.sync.data.SilentRelogin
+import com.bettermifitness.sync.data.secrets.DirectAuthKeyStore
 import com.bettermifitness.sync.data.secrets.SecretStore
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.flow.Flow
@@ -151,6 +152,30 @@ class TokenStoreTest {
 
         assertTrue(secrets.values.isEmpty())
         assertNull(store.loadCredentials())
+    }
+
+    @Test
+    fun clear_removesEncryptedDirectAuthKeys() = runTest {
+        val secrets = FakeSecretStore()
+        val directKeys = DirectAuthKeyStore(secrets)
+        val store = TokenStore(FakeDataStore(), directAuthKeys = directKeys)
+        store.saveCredentials(
+            MiCredentials(
+                userId = "12345",
+                ssecurity = "ssecurity",
+                serviceToken = "token",
+                passToken = "pass",
+                deviceId = "device-abc",
+                region = "sg",
+                cUserId = "c-123",
+            ),
+        )
+        directKeys.put("12345", "a".repeat(64), ByteArray(16) { it.toByte() })
+        assertEquals(2, secrets.values.size)
+
+        assertTrue(store.clear())
+
+        assertTrue(secrets.values.isEmpty())
     }
 
     @Test

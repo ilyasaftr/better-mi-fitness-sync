@@ -3,6 +3,7 @@ package com.bettermifitness.sync.data.api
 import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.mifitness.miclient.api.MiDataClient
 import com.mifitness.miclient.api.MiApiException
+import com.mifitness.miclient.api.MiPairedDevice
 import com.mifitness.miclient.fds.FdsClient
 import com.mifitness.miclient.fds.FdsKeys
 import com.mifitness.miclient.gps.GpsPoint
@@ -139,6 +140,9 @@ class MiDirectApi(private val client: MiDataClient) {
 
     /** Exposed for shared FDS downloads (session owns the underlying HTTP client). */
     fun dataClient(): MiDataClient = client
+
+    /** Wearable sources linked to this Mi Account, with auth keys held only in the secure store. */
+    suspend fun getPairedDevices(): List<MiPairedDevice> = client.getPairedDevices()
 
     /**
      * Fetches paginated fitness data by time range (newest-first).

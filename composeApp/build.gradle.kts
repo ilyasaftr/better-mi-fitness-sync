@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinxSerialization)
+    alias(libs.plugins.sqldelight)
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.mokoResources)
 }
@@ -44,6 +45,7 @@ kotlin {
             binaryOption("bundleId", "com.bettermifitness.sync.ComposeApp")
             // Export moko APIs (StringDesc.localized(), etc.) to SwiftUI.
             export(libs.moko.resources)
+            linkerOpts("-lsqlite3")
         }
     }
 
@@ -82,6 +84,9 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.datetime)
+            implementation(libs.cryptography.core)
+            implementation(libs.cryptography.provider.optimal)
+            implementation(libs.cryptography.random)
 
             implementation(libs.koin.core)
             implementation(libs.koin.compose)
@@ -89,6 +94,7 @@ kotlin {
             implementation(libs.koin.compose.viewmodel.navigation)
 
             implementation(libs.datastore.preferences.core)
+            implementation(libs.sqldelight.runtime)
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
 
@@ -102,15 +108,31 @@ kotlin {
             implementation(libs.health.connect)
             implementation(libs.androidx.work.runtime)
             implementation(libs.androidx.lifecycle.process)
+            implementation(libs.sqldelight.android.driver)
         }
 
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
+            implementation(libs.sqldelight.native.driver)
         }
 
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+        }
+
+        getByName("androidHostTest").dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.sqldelight.sqlite.driver)
+        }
+    }
+}
+
+sqldelight {
+    databases {
+        register("DirectActivityDatabase") {
+            packageName.set("com.bettermifitness.sync.directble.db")
+            dialect("app.cash.sqldelight:sqlite-3-38-dialect:${libs.versions.sqldelight.get()}")
         }
     }
 }
