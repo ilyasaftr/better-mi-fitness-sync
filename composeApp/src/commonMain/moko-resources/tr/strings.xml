@@ -202,7 +202,7 @@
     <string name="settings_section_local_data">Yerel veriler</string>
     <string name="settings_local_records">Bu cihazda %d kayıt saklanıyor</string>
     <string name="settings_erase_local_data">Yerel verileri sil</string>
-    <string name="settings_erase_local_data_confirm">Bu, sağlık verilerinizin bu cihazda bu uygulamada saklanan kopyasını siler. %s ve Mi Fitness içindeki verileriniz silinmez. Senkronizasyon aralığınızın dışındaki kayıtlar, o dönemi tekrar senkronize edene kadar geri gelmez.</string>
+    <string name="settings_erase_local_data_confirm">Yalnızca bu uygulamanın yerel kopyasını siler. %s ve Mi Fitness verileri kalır. Senkron aralığı dışındaki kayıtlar yalnızca o dönem yeniden senkronize edildiğinde döner.</string>
     <string name="settings_local_data_erased">Yerel veriler silindi</string>
     <string name="settings_erase_local_data_failed">Yerel veriler silinemedi. Tekrar deneyin.</string>
     <string name="common_cancel">İptal</string>
@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Bilinmiyor</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Daha eski geçmişi senkronize et</string>
-    <string name="history_sync_older_detail">30 günden eski verileri tamamla</string>
+    <string name="history_sync_older_detail">30 günden öncesini tamamla</string>
     <string name="history_sheet_detail">Etkin tüm ölçümlerin tek seferlik senkronizasyonu. Normal senkronizasyon aralığınız %d gün olarak kalır. Uygulamayı açık tutun; durursa devam edebilirsiniz.</string>
     <string name="history_entire">Tüm geçmiş</string>
     <string name="history_entire_detail">En eski Mi Fitness verilerinizden itibaren</string>
@@ -241,17 +241,18 @@
     <string name="history_now_syncing">Şimdi %s senkronize ediliyor</string>
     <string name="history_periods_done">%d dönem tamamlandı</string>
     <string name="history_periods_done_total">%d / %d dönem tamamlandı</string>
-    <string name="history_running_detail">Şimdi %s senkronize ediliyor</string>
-    <string name="history_stopped_detail">%s noktasında durdu. Senkronize edilen veriler korunur.</string>
+    <string name="history_running_detail">%s senkronize ediliyor</string>
+    <string name="history_stopped_detail">%s noktasında durdu</string>
     <string name="history_failed_title">Geçmişin bir kısmı senkronize edilemedi</string>
-    <string name="history_failed_detail">%d dönemin yeniden denenmesi gerekiyor. Senkronize edilen veriler korunur.</string>
+    <string name="history_failed_detail">%d dönem yeniden denenecek</string>
     <string name="history_entire_synced_title">Tüm geçmiş senkronize edildi</string>
-    <string name="history_entire_synced_detail">Tüm geçmiş senkronize edildi · %s</string>
+    <string name="history_entire_synced_detail">Tüm geçmiş senkronize edildi %s</string>
     <string name="history_finished_title">Geçmiş senkronizasyonu tamamlandı</string>
     <string name="history_finished_detail">%s tarihinde tamamlandı</string>
     <string name="history_no_new_data_title">Bu aralıkta yeni veri yok</string>
     <string name="history_no_new_data_detail">Seçtiğiniz aralıkta senkronize edilecek yeni bir şey yok.</string>
-    <string name="history_last_synced_detail">Son senkronizasyon: %s, tamamlanma: %s</string>
+    <string name="history_scoped_synced_detail">%s senkronize edildi %s</string>
+    <string name="history_synced_range_detail">%s senkronize edildi</string>
     <string name="history_no_older_title">Daha eski geçmiş bulunamadı</string>
     <string name="history_no_older_detail">Mi Fitness'ta normal senkronizasyon aralığınızdan daha eski veri yok.</string>
     <string name="history_need_older">Daha eski veriye mi ihtiyacınız var? Daha eski geçmişi senkronize edin</string>

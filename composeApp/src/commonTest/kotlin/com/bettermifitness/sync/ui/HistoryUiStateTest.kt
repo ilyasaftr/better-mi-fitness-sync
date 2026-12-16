@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.datetime.LocalDate
 
 class HistoryUiStateTest {
     @Test
@@ -163,9 +164,31 @@ class HistoryUiStateTest {
         assertEquals(
             HistoryRowDetail.COMPLETED_NO_OLDER, completed("ENTIRE", false),
         )
-        for (choice in listOf("CUSTOM", "DAYS_90", "YEAR_1")) {
-            assertEquals(HistoryRowDetail.COMPLETED_SCOPED, completed(choice, true))
-            assertEquals(HistoryRowDetail.COMPLETED_SCOPED, completed(choice, false))
+        assertEquals(HistoryRowDetail.COMPLETED_CUSTOM, completed("CUSTOM", true))
+        assertEquals(HistoryRowDetail.COMPLETED_CUSTOM, completed("CUSTOM", false))
+        for (choice in listOf("DAYS_90", "YEAR_1")) {
+            assertEquals(HistoryRowDetail.COMPLETED_BOUNDED, completed(choice, true))
+            assertEquals(HistoryRowDetail.COMPLETED_BOUNDED, completed(choice, false))
         }
+    }
+
+    @Test
+    fun compactRangeLabelBySpan() {
+        assertEquals(
+            "1–16 Dec 2026",
+            compactHistoryRangeLabel(LocalDate(2026, 12, 1), LocalDate(2026, 12, 16)),
+        )
+        assertEquals(
+            "28 Nov–16 Dec 2026",
+            compactHistoryRangeLabel(LocalDate(2026, 11, 28), LocalDate(2026, 12, 16)),
+        )
+        assertEquals(
+            "28 Nov 2025–16 Dec 2026",
+            compactHistoryRangeLabel(LocalDate(2025, 11, 28), LocalDate(2026, 12, 16)),
+        )
+        assertEquals(
+            "16 Dec 2026",
+            compactHistoryRangeLabel(LocalDate(2026, 12, 16), LocalDate(2026, 12, 16)),
+        )
     }
 }

@@ -202,7 +202,7 @@
     <string name="settings_section_local_data">Dati locali</string>
     <string name="settings_local_records">%d record salvati su questo dispositivo</string>
     <string name="settings_erase_local_data">Cancella dati locali</string>
-    <string name="settings_erase_local_data_confirm">Questo elimina la copia dei tuoi dati sanitari salvata in questa app su questo dispositivo. I tuoi dati in %s e in Mi Fitness non vengono eliminati. I record fuori dal tuo intervallo di sincronizzazione non torneranno finché non sincronizzi di nuovo quel periodo.</string>
+    <string name="settings_erase_local_data_confirm">Elimina solo la copia locale di questa app. I dati di %s e Mi Fitness restano. I record fuori dal tuo intervallo tornano solo quando quel periodo viene risincronizzato.</string>
     <string name="settings_local_data_erased">Dati locali cancellati</string>
     <string name="settings_erase_local_data_failed">Impossibile cancellare i dati locali. Riprova.</string>
     <string name="common_cancel">Annulla</string>
@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Sconosciuto</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Sincronizza cronologia precedente</string>
-    <string name="history_sync_older_detail">Recupera i dati più vecchi di 30 giorni</string>
+    <string name="history_sync_older_detail">Recupera dati prima di 30 giorni</string>
     <string name="history_sheet_detail">Sincronizzazione una tantum di tutte le metriche attive. L'intervallo di sincronizzazione abituale resta di %d giorni. Tieni aperta l'app; puoi riprendere se si interrompe.</string>
     <string name="history_entire">Cronologia completa</string>
     <string name="history_entire_detail">Dai tuoi dati Mi Fitness più vecchi</string>
@@ -241,17 +241,18 @@
     <string name="history_now_syncing">Sincronizzazione di %s in corso</string>
     <string name="history_periods_done">%d periodi completati</string>
     <string name="history_periods_done_total">%d di %d periodi completati</string>
-    <string name="history_running_detail">Sincronizzazione di %s in corso</string>
-    <string name="history_stopped_detail">Interrotta a %s. I dati già sincronizzati vengono conservati.</string>
+    <string name="history_running_detail">Sincronizzazione di %s</string>
+    <string name="history_stopped_detail">Interrotta a %s</string>
     <string name="history_failed_title">Parte della cronologia non è stata sincronizzata</string>
-    <string name="history_failed_detail">%d periodi devono ancora essere riprovati. I dati già sincronizzati vengono conservati.</string>
+    <string name="history_failed_detail">%d periodi da riprovare</string>
     <string name="history_entire_synced_title">Cronologia completa sincronizzata</string>
-    <string name="history_entire_synced_detail">Cronologia completa sincronizzata · %s</string>
+    <string name="history_entire_synced_detail">Cronologia completa sincronizzata %s</string>
     <string name="history_finished_title">Sincronizzazione cronologia completata</string>
     <string name="history_finished_detail">Completata il %s</string>
     <string name="history_no_new_data_title">Nessun nuovo dato in questo intervallo</string>
     <string name="history_no_new_data_detail">Niente di nuovo da sincronizzare nell'intervallo scelto.</string>
-    <string name="history_last_synced_detail">Ultima sincronizzazione: %s, completata il %s</string>
+    <string name="history_scoped_synced_detail">%s sincronizzato il %s</string>
+    <string name="history_synced_range_detail">Sincronizzato %s</string>
     <string name="history_no_older_title">Nessuna cronologia precedente trovata</string>
     <string name="history_no_older_detail">Mi Fitness non ha dati precedenti al tuo intervallo di sincronizzazione abituale.</string>
     <string name="history_need_older">Ti servono dati precedenti? Sincronizza la cronologia precedente</string>

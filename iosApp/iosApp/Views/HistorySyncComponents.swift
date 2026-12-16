@@ -61,7 +61,7 @@ struct HistorySnapshot {
             if choice == "ENTIRE" {
                 return foundData ? .completedEntire : .completedNoOlder
             }
-            return .completedScoped
+            return choice == "CUSTOM" ? .completedCustom : .completedBounded
         default: return .neverRun
         }
     }
@@ -110,7 +110,8 @@ enum HistoryRowDetail {
     case failed
     case completedEntire
     case completedNoOlder
-    case completedScoped
+    case completedCustom
+    case completedBounded
 }
 
 extension HistorySnapshot {
@@ -146,6 +147,40 @@ enum HistoryDateLabel {
         formatter.timeStyle = .none
         return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(epochSeconds)))
     }
+
+    /// "16 Dec" for a completion date epoch, localized.
+    static func shortDate(_ epochSeconds: Int64) -> String {
+        guard epochSeconds > 0 else { return "" }
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("d MMM")
+        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(epochSeconds)))
+    }
+
+    /// Compact one-line range: "1–16 Dec 2026", cross-month and
+    /// cross-year variants, single day "16 Dec 2026".
+    static func compactRange(_ startEpochSeconds: Int64, _ endEpochSeconds: Int64) -> String {
+        guard startEpochSeconds > 0, endEpochSeconds > 0 else { return "" }
+        let calendar = Calendar.current
+        let start = Date(timeIntervalSince1970: TimeInterval(startEpochSeconds))
+        let end = Date(timeIntervalSince1970: TimeInterval(endEpochSeconds))
+        func format(_ template: String, _ date: Date) -> String {
+            let formatter = DateFormatter()
+            formatter.setLocalizedDateFormatFromTemplate(template)
+            return formatter.string(from: date)
+        }
+        let startDay = calendar.component(.day, from: start)
+        let endDay = calendar.component(.day, from: end)
+        if calendar.isDate(start, inSameDayAs: end) {
+            return format("d MMM yyyy", start)
+        }
+        if calendar.component(.year, from: start) == calendar.component(.year, from: end) {
+            if calendar.component(.month, from: start) == calendar.component(.month, from: end) {
+                return "\(startDay)–\(endDay) \(format("MMM yyyy", end))"
+            }
+            return "\(format("d MMM", start))–\(format("d MMM yyyy", end))"
+        }
+        return "\(format("d MMM yyyy", start))–\(format("d MMM yyyy", end))"
+    }
 }
 
 struct HistoryActionRow: View {
@@ -169,6 +204,7 @@ struct HistoryActionRow: View {
                     Text(detail)
                         .font(.subheadline)
                         .foregroundStyle(Brand.secondaryLabel)
+                        .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -205,14 +241,20 @@ struct HistoryActionRow: View {
             return history.message ?? L10n.historyFailedTitle
         case .completedEntire:
             return L10n.historyEntireSyncedDetail(
-                HistoryDateLabel.date(history.completedAtEpochSeconds)
+                HistoryDateLabel.shortDate(history.completedAtEpochSeconds)
             )
         case .completedNoOlder:
             return L10n.historyNoOlderTitle
-        case .completedScoped:
-            return L10n.historyLastSyncedDetail(
+        case .completedCustom:
+            return L10n.historySyncedRangeDetail(
+                HistoryDateLabel.compactRange(
+                    history.startEpochSeconds, history.endEpochSeconds
+                )
+            )
+        case .completedBounded:
+            return L10n.historyScopedSyncedDetail(
                 history.choiceLabel,
-                HistoryDateLabel.date(history.completedAtEpochSeconds)
+                HistoryDateLabel.shortDate(history.completedAtEpochSeconds)
             )
         case .neverRun:
             return L10n.historySyncOlderDetail

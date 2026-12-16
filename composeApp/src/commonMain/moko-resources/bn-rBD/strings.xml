@@ -202,7 +202,7 @@
     <string name="settings_section_local_data">স্থানীয় ডেটা</string>
     <string name="settings_local_records">এই ডিভাইসে %dটি রেকর্ড সংরক্ষিত আছে</string>
     <string name="settings_erase_local_data">স্থানীয় ডেটা মুছুন</string>
-    <string name="settings_erase_local_data_confirm">এটি এই ডিভাইসে এই অ্যাপে সংরক্ষিত আপনার স্বাস্থ্য ডেটার অনুলিপি মুছে ফেলবে। %s এবং Mi Fitness-এ আপনার ডেটা মোছা হবে না। সিঙ্কের পরিসরের বাইরের রেকর্ডগুলি সেই সময়কাল আবার সিঙ্ক না করা পর্যন্ত ফিরে আসবে না।</string>
+    <string name="settings_erase_local_data_confirm">শুধু এই অ্যাপের স্থানীয় কপি মুছে ফেলে। %s ও Mi Fitness-এর ডেটা থাকে। সিংক পরিসরের বাইরের রেকর্ড সেই পিরিয়ড আবার সিংক হলেই ফিরবে।</string>
     <string name="settings_local_data_erased">স্থানীয় ডেটা মোছা হয়েছে</string>
     <string name="settings_erase_local_data_failed">স্থানীয় ডেটা মোছা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="common_cancel">বাতিল</string>
@@ -223,7 +223,7 @@
     <string name="background_unknown_status">অজানা</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">পুরনো ইতিহাস সিংক করুন</string>
-    <string name="history_sync_older_detail">30 দিনের বেশি পুরনো ডেটা পূরণ করুন</string>
+    <string name="history_sync_older_detail">30 দিনের আগের ডেটা পূরণ করুন</string>
     <string name="history_sheet_detail">সব চালু মেট্রিকের একবারের সিংক। আপনার নিয়মিত সিংকের পরিসর %d দিনই থাকবে। অ্যাপটি খোলা রাখুন, থামলে আবার চালিয়ে যেতে পারবেন।</string>
     <string name="history_entire">সম্পূর্ণ ইতিহাস</string>
     <string name="history_entire_detail">আপনার সবচেয়ে পুরনো Mi Fitness ডেটা থেকে</string>
@@ -241,17 +241,18 @@
     <string name="history_now_syncing">এখন %s সিংক হচ্ছে</string>
     <string name="history_periods_done">%dটি পিরিয়ড সম্পন্ন</string>
     <string name="history_periods_done_total">%d / %dটি পিরিয়ড সম্পন্ন</string>
-    <string name="history_running_detail">এখন %s সিংক হচ্ছে</string>
-    <string name="history_stopped_detail">%s-এ থেমেছে। ইতিমধ্যে সিংক করা ডেটা রাখা হয়েছে।</string>
+    <string name="history_running_detail">%s সিংক হচ্ছে</string>
+    <string name="history_stopped_detail">%s-এ থেমেছে</string>
     <string name="history_failed_title">কিছু ইতিহাস সিংক করা যায়নি</string>
-    <string name="history_failed_detail">%dটি পিরিয়ড আবার চেষ্টা করা দরকার। ইতিমধ্যে সিংক করা ডেটা রাখা হয়েছে।</string>
+    <string name="history_failed_detail">%dটি পিরিয়ড আবার চেষ্টা করতে হবে</string>
     <string name="history_entire_synced_title">সম্পূর্ণ ইতিহাস সিঙ্ক হয়েছে</string>
-    <string name="history_entire_synced_detail">সম্পূর্ণ ইতিহাস সিঙ্ক হয়েছে · %s</string>
+    <string name="history_entire_synced_detail">সম্পূর্ণ ইতিহাস সিঙ্ক হয়েছে %s</string>
     <string name="history_finished_title">ইতিহাস সিঙ্ক শেষ হয়েছে</string>
     <string name="history_finished_detail">%s তারিখে শেষ হয়েছে</string>
     <string name="history_no_new_data_title">এই পরিসরে নতুন ডেটা নেই</string>
     <string name="history_no_new_data_detail">আপনার বেছে নেওয়া পরিসরে সিঙ্ক করার মতো নতুন কিছু নেই।</string>
-    <string name="history_last_synced_detail">সর্বশেষ সিঙ্ক: %s, শেষ হয়েছে %s</string>
+    <string name="history_scoped_synced_detail">%s সিঙ্ক হয়েছে %s</string>
+    <string name="history_synced_range_detail">%s সিঙ্ক হয়েছে</string>
     <string name="history_no_older_title">পুরনো ইতিহাস পাওয়া যায়নি</string>
     <string name="history_no_older_detail">Mi Fitness-এ আপনার নিয়মিত সিংক পরিসরের চেয়ে পুরনো ডেটা নেই।</string>
     <string name="history_need_older">আরও পুরনো ডেটা দরকার? পুরনো ইতিহাস সিংক করুন</string>

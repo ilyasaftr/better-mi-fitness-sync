@@ -279,7 +279,8 @@ object L10n {
     val historyFinishedDetail get() = MR.strings.history_finished_detail
     val historyNoNewDataTitle get() = MR.strings.history_no_new_data_title
     val historyNoNewDataDetail get() = MR.strings.history_no_new_data_detail
-    val historyLastSyncedDetail get() = MR.strings.history_last_synced_detail
+    val historySyncedRangeDetail get() = MR.strings.history_synced_range_detail
+    val historyScopedSyncedDetail get() = MR.strings.history_scoped_synced_detail
     val historyNoOlderTitle get() = MR.strings.history_no_older_title
     val historyNoOlderDetail get() = MR.strings.history_no_older_detail
     val historyNeedOlder get() = MR.strings.history_need_older

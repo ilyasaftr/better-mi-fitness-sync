@@ -202,7 +202,7 @@
     <string name="settings_section_local_data">البيانات المحلية</string>
     <string name="settings_local_records">%d سجل محفوظ على هذا الجهاز</string>
     <string name="settings_erase_local_data">حذف البيانات المحلية</string>
-    <string name="settings_erase_local_data_confirm">سيؤدي هذا إلى حذف نسخة بياناتك الصحية المحفوظة في هذا التطبيق على هذا الجهاز. لن يتم حذف بياناتك في %s ولا في Mi Fitness. لن تعود السجلات خارج نطاق المزامنة حتى تتم مزامنة تلك الفترة مرة أخرى.</string>
+    <string name="settings_erase_local_data_confirm">يحذف النسخة المحلية في هذا التطبيق فقط. تبقى بيانات %s وMi Fitness. تعود السجلات خارج نطاق المزامنة فقط عند مزامنة تلك الفترة مجددًا.</string>
     <string name="settings_local_data_erased">تم حذف البيانات المحلية</string>
     <string name="settings_erase_local_data_failed">تعذر حذف البيانات المحلية. حاول مرة أخرى.</string>
     <string name="common_cancel">إلغاء</string>
@@ -223,7 +223,7 @@
     <string name="background_unknown_status">غير معروف</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">مزامنة السجل الأقدم</string>
-    <string name="history_sync_older_detail">استكمال البيانات الأقدم من 30 يومًا</string>
+    <string name="history_sync_older_detail">استكمال ما قبل 30 يومًا</string>
     <string name="history_sheet_detail">مزامنة لمرة واحدة لجميع المقاييس المفعّلة. يبقى نطاق المزامنة المعتاد %d يومًا. أبقِ التطبيق مفتوحًا، ويمكنك الاستئناف إذا توقفت.</string>
     <string name="history_entire">السجل بالكامل</string>
     <string name="history_entire_detail">من أقدم بيانات Mi Fitness لديك</string>
@@ -241,17 +241,18 @@
     <string name="history_now_syncing">تتم الآن مزامنة %s</string>
     <string name="history_periods_done">اكتملت %d فترة</string>
     <string name="history_periods_done_total">اكتملت %d من %d فترة</string>
-    <string name="history_running_detail">تتم الآن مزامنة %s</string>
-    <string name="history_stopped_detail">توقفت عند %s. البيانات التي تمت مزامنتها محفوظة.</string>
+    <string name="history_running_detail">مزامنة %s</string>
+    <string name="history_stopped_detail">توقفت عند %s</string>
     <string name="history_failed_title">تعذّرت مزامنة بعض السجل</string>
-    <string name="history_failed_detail">ما تزال %d فترة بحاجة إلى إعادة محاولة. البيانات التي تمت مزامنتها محفوظة.</string>
+    <string name="history_failed_detail">%d فترة لإعادة المحاولة</string>
     <string name="history_entire_synced_title">تمت مزامنة السجل بالكامل</string>
-    <string name="history_entire_synced_detail">تمت مزامنة السجل بالكامل · %s</string>
+    <string name="history_entire_synced_detail">تمت مزامنة السجل بالكامل %s</string>
     <string name="history_finished_title">انتهت مزامنة السجل</string>
     <string name="history_finished_detail">انتهت في %s</string>
     <string name="history_no_new_data_title">لا توجد بيانات جديدة في هذا النطاق</string>
     <string name="history_no_new_data_detail">لا يوجد شيء جديد لمزامنته في النطاق الذي اخترته.</string>
-    <string name="history_last_synced_detail">آخر مزامنة: %s، انتهت في %s</string>
+    <string name="history_scoped_synced_detail">تمت مزامنة %s في %s</string>
+    <string name="history_synced_range_detail">تمت مزامنة %s</string>
     <string name="history_no_older_title">لم يتم العثور على سجل أقدم</string>
     <string name="history_no_older_detail">لا توجد في Mi Fitness بيانات أقدم من نطاق المزامنة المعتاد.</string>
     <string name="history_need_older">تحتاج إلى بيانات أقدم؟ زامِن السجل الأقدم</string>

@@ -124,6 +124,21 @@ struct SettingsView: View {
                     store.state.erasingLocalData ||
                         (store.state.localRecordCount ?? 0) == 0
                 )
+                // Anchored to the Erase row itself: attaching this to
+                // the whole List made iOS present it as a detached
+                // popover at the top of the screen.
+                .confirmationDialog(
+                    L10n.settingsEraseLocalData,
+                    isPresented: $showEraseConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button(L10n.settingsEraseLocalData, role: .destructive) {
+                        store.eraseLocalData()
+                    }
+                    Button(L10n.commonCancel, role: .cancel) {}
+                } message: {
+                    Text(L10n.settingsEraseLocalDataConfirm(store.state.healthServiceName))
+                }
                 if let message = store.state.localDataMessage {
                     Text(message)
                         .font(.caption)
@@ -156,18 +171,6 @@ struct SettingsView: View {
                     }
                 }
             }
-        }
-        .confirmationDialog(
-            L10n.settingsEraseLocalData,
-            isPresented: $showEraseConfirm,
-            titleVisibility: .visible
-        ) {
-            Button(L10n.settingsEraseLocalData, role: .destructive) {
-                store.eraseLocalData()
-            }
-            Button(L10n.commonCancel, role: .cancel) {}
-        } message: {
-            Text(L10n.settingsEraseLocalDataConfirm(store.state.healthServiceName))
         }
         .sheet(isPresented: $showHistorySheet) {
             HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart, customEnd in

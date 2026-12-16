@@ -202,7 +202,7 @@
     <string name="settings_section_local_data">Données locales</string>
     <string name="settings_local_records">%d enregistrements stockés sur cet appareil</string>
     <string name="settings_erase_local_data">Effacer les données locales</string>
-    <string name="settings_erase_local_data_confirm">Cela supprime la copie de vos données de santé stockée dans cette app sur cet appareil. Vos données dans %s et dans Mi Fitness ne sont pas supprimées. Les enregistrements hors de votre plage de synchronisation ne reviendront pas tant que vous n'aurez pas resynchronisé cette période.</string>
+    <string name="settings_erase_local_data_confirm">Supprime uniquement la copie locale de cette app. Les données %s et Mi Fitness restent. Les enregistrements hors de votre plage ne reviennent que lorsque cette période est resynchronisée.</string>
     <string name="settings_local_data_erased">Données locales effacées</string>
     <string name="settings_erase_local_data_failed">Impossible d'effacer les données locales. Réessayez.</string>
     <string name="common_cancel">Annuler</string>
@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Inconnu</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Synchroniser l'historique plus ancien</string>
-    <string name="history_sync_older_detail">Compléter les données de plus de 30 jours</string>
+    <string name="history_sync_older_detail">Compléter avant 30 jours</string>
     <string name="history_sheet_detail">Synchronisation unique de toutes les mesures activées. Votre plage de synchronisation habituelle reste de %d jours. Gardez l'app ouverte ; vous pourrez reprendre si elle s'arrête.</string>
     <string name="history_entire">Historique complet</string>
     <string name="history_entire_detail">Depuis vos données Mi Fitness les plus anciennes</string>
@@ -241,17 +241,18 @@
     <string name="history_now_syncing">Synchronisation de %s en cours</string>
     <string name="history_periods_done">%d périodes terminées</string>
     <string name="history_periods_done_total">%d périodes sur %d terminées</string>
-    <string name="history_running_detail">Synchronisation de %s en cours</string>
-    <string name="history_stopped_detail">Arrêté à %s. Les données déjà synchronisées sont conservées.</string>
+    <string name="history_running_detail">Synchronisation de %s</string>
+    <string name="history_stopped_detail">Arrêté à %s</string>
     <string name="history_failed_title">Une partie de l'historique n'a pas pu être synchronisée</string>
-    <string name="history_failed_detail">%d périodes doivent encore être réessayées. Les données déjà synchronisées sont conservées.</string>
+    <string name="history_failed_detail">%d périodes à réessayer</string>
     <string name="history_entire_synced_title">Historique complet synchronisé</string>
-    <string name="history_entire_synced_detail">Historique complet synchronisé · %s</string>
+    <string name="history_entire_synced_detail">Historique complet synchronisé %s</string>
     <string name="history_finished_title">Synchronisation de l'historique terminée</string>
     <string name="history_finished_detail">Terminée le %s</string>
     <string name="history_no_new_data_title">Aucune nouvelle donnée dans cette plage</string>
     <string name="history_no_new_data_detail">Rien de nouveau à synchroniser dans la plage choisie.</string>
-    <string name="history_last_synced_detail">Dernière synchronisation : %s, terminée le %s</string>
+    <string name="history_scoped_synced_detail">%s synchronisé le %s</string>
+    <string name="history_synced_range_detail">Synchronisé %s</string>
     <string name="history_no_older_title">Aucun historique plus ancien trouvé</string>
     <string name="history_no_older_detail">Mi Fitness n'a pas de données plus anciennes que votre plage de synchronisation habituelle.</string>
     <string name="history_need_older">Besoin de données plus anciennes ? Synchronisez l'historique plus ancien</string>

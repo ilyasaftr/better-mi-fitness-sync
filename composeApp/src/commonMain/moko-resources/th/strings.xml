@@ -202,7 +202,7 @@
     <string name="settings_section_local_data">ข้อมูลในเครื่อง</string>
     <string name="settings_local_records">บันทึก %d รายการที่เก็บไว้ในอุปกรณ์นี้</string>
     <string name="settings_erase_local_data">ลบข้อมูลในเครื่อง</string>
-    <string name="settings_erase_local_data_confirm">การดำเนินการนี้จะลบสำเนาข้อมูลสุขภาพของคุณที่เก็บไว้ในแอปนี้บนอุปกรณ์นี้ ข้อมูลของคุณใน %s และใน Mi Fitness จะไม่ถูกลบ บันทึกที่อยู่นอกช่วงการซิงค์จะไม่กลับมาจนกว่าคุณจะซิงค์ช่วงเวลานั้นอีกครั้ง</string>
+    <string name="settings_erase_local_data_confirm">ลบเฉพาะสำเนาในเครื่องของแอปนี้ ข้อมูลใน %s และ Mi Fitness ยังอยู่ บันทึกนอกช่วงซิงค์จะกลับมาเมื่อซิงค์ช่วงนั้นอีกครั้งเท่านั้น</string>
     <string name="settings_local_data_erased">ลบข้อมูลในเครื่องแล้ว</string>
     <string name="settings_erase_local_data_failed">ไม่สามารถลบข้อมูลในเครื่องได้ ลองอีกครั้ง</string>
     <string name="common_cancel">ยกเลิก</string>
@@ -223,7 +223,7 @@
     <string name="background_unknown_status">ไม่ทราบ</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">ซิงค์ประวัติที่เก่ากว่า</string>
-    <string name="history_sync_older_detail">เติมข้อมูลที่เก่ากว่า 30 วัน</string>
+    <string name="history_sync_older_detail">เติมข้อมูลก่อน 30 วัน</string>
     <string name="history_sheet_detail">ซิงค์ครั้งเดียวสำหรับตัวชี้วัดที่เปิดใช้ทั้งหมด ช่วงซิงค์ปกติของคุณยังเป็น %d วัน เปิดแอปไว้ คุณสามารถทำต่อได้หากหยุด</string>
     <string name="history_entire">ประวัติทั้งหมด</string>
     <string name="history_entire_detail">จากข้อมูล Mi Fitness ที่เก่าที่สุดของคุณ</string>
@@ -242,16 +242,17 @@
     <string name="history_periods_done">เสร็จแล้ว %d ช่วง</string>
     <string name="history_periods_done_total">เสร็จแล้ว %d จาก %d ช่วง</string>
     <string name="history_running_detail">กำลังซิงค์ %s</string>
-    <string name="history_stopped_detail">หยุดที่ %s ข้อมูลที่ซิงค์แล้วจะถูกเก็บไว้</string>
+    <string name="history_stopped_detail">หยุดที่ %s</string>
     <string name="history_failed_title">ประวัติบางส่วนซิงค์ไม่ได้</string>
-    <string name="history_failed_detail">อีก %d ช่วงต้องลองอีกครั้ง ข้อมูลที่ซิงค์แล้วจะถูกเก็บไว้</string>
+    <string name="history_failed_detail">อีก %d ช่วงต้องลองใหม่</string>
     <string name="history_entire_synced_title">ซิงค์ประวัติทั้งหมดแล้ว</string>
-    <string name="history_entire_synced_detail">ซิงค์ประวัติทั้งหมดแล้ว · %s</string>
+    <string name="history_entire_synced_detail">ซิงค์ประวัติทั้งหมดแล้ว %s</string>
     <string name="history_finished_title">ซิงค์ประวัติเสร็จแล้ว</string>
     <string name="history_finished_detail">เสร็จเมื่อ %s</string>
     <string name="history_no_new_data_title">ไม่มีข้อมูลใหม่ในช่วงนี้</string>
     <string name="history_no_new_data_detail">ไม่มีอะไรใหม่ให้ซิงค์ในช่วงที่คุณเลือก</string>
-    <string name="history_last_synced_detail">ซิงค์ล่าสุด: %s เสร็จเมื่อ %s</string>
+    <string name="history_scoped_synced_detail">ซิงค์ %s เมื่อ %s</string>
+    <string name="history_synced_range_detail">ซิงค์ %s แล้ว</string>
     <string name="history_no_older_title">ไม่พบประวัติที่เก่ากว่า</string>
     <string name="history_no_older_detail">Mi Fitness ไม่มีข้อมูลที่เก่ากว่าช่วงซิงค์ปกติของคุณ</string>
     <string name="history_need_older">ต้องการข้อมูลเก่ากว่านี้ไหม? ซิงค์ประวัติที่เก่ากว่า</string>

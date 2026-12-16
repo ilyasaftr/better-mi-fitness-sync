@@ -2,6 +2,7 @@ package com.bettermifitness.sync.ui
 
 import com.bettermifitness.sync.data.preferences.HistorySyncState
 import com.bettermifitness.sync.data.preferences.HistorySyncStatus
+import kotlinx.datetime.LocalDate
 
 /**
  * Primitive history-backfill state shared by Android Compose and iOS
@@ -91,7 +92,9 @@ data class HistoryUiState(
                 HistoryRowDetail.COMPLETED_ENTIRE
             isCompleted && choice == "ENTIRE" ->
                 HistoryRowDetail.COMPLETED_NO_OLDER
-            isCompleted -> HistoryRowDetail.COMPLETED_SCOPED
+            isCompleted && choice == "CUSTOM" ->
+                HistoryRowDetail.COMPLETED_CUSTOM
+            isCompleted -> HistoryRowDetail.COMPLETED_BOUNDED
             else -> HistoryRowDetail.NEVER_RUN
         }
 
@@ -133,5 +136,27 @@ enum class HistoryRowDetail {
     FAILED,
     COMPLETED_ENTIRE,
     COMPLETED_NO_OLDER,
-    COMPLETED_SCOPED,
+    COMPLETED_CUSTOM,
+    COMPLETED_BOUNDED,
+}
+
+/**
+ * Compact one-line range for the Settings row subtitle:
+ * "1–16 Dec 2026", "28 Nov–16 Dec 2026", "28 Nov 2025–16 Dec 2026",
+ * single day "16 Dec 2026". Month abbreviations match the existing
+ * Android date labels; iOS mirrors this with its localized formatter.
+ */
+fun compactHistoryRangeLabel(start: LocalDate, end: LocalDate): String {
+    fun month(date: LocalDate) =
+        date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
+    return when {
+        start == end -> "${start.day} ${month(start)} ${start.year}"
+        start.year == end.year && start.month == end.month ->
+            "${start.day}–${end.day} ${month(end)} ${end.year}"
+        start.year == end.year ->
+            "${start.day} ${month(start)}–${end.day} ${month(end)} ${end.year}"
+        else ->
+            "${start.day} ${month(start)} ${start.year}–" +
+                "${end.day} ${month(end)} ${end.year}"
+    }
 }

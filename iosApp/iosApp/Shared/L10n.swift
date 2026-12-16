@@ -187,7 +187,8 @@ enum L10n {
     static func historyFinishedDetail(_ date: String) -> String { f(strings.history_finished_detail, [date]) }
     static var historyNoNewDataTitle: String { s(strings.history_no_new_data_title) }
     static var historyNoNewDataDetail: String { s(strings.history_no_new_data_detail) }
-    static func historyLastSyncedDetail(_ range: String, _ date: String) -> String { f(strings.history_last_synced_detail, [range, date]) }
+    static func historySyncedRangeDetail(_ range: String) -> String { f(strings.history_synced_range_detail, [range]) }
+    static func historyScopedSyncedDetail(_ range: String, _ date: String) -> String { f(strings.history_scoped_synced_detail, [range, date]) }
     static var historyNoOlderTitle: String { s(strings.history_no_older_title) }
     static var historyNoOlderDetail: String { s(strings.history_no_older_detail) }
     static var historyNeedOlder: String { s(strings.history_need_older) }

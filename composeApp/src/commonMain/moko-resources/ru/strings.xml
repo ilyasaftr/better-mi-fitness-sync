@@ -202,7 +202,7 @@
     <string name="settings_section_local_data">Локальные данные</string>
     <string name="settings_local_records">%d записей хранится на этом устройстве</string>
     <string name="settings_erase_local_data">Удалить локальные данные</string>
-    <string name="settings_erase_local_data_confirm">Это удалит копию ваших данных о здоровье, хранящуюся в этом приложении на этом устройстве. Ваши данные в %s и в Mi Fitness не удаляются. Записи вне диапазона синхронизации не вернутся, пока вы снова не синхронизируете этот период.</string>
+    <string name="settings_erase_local_data_confirm">Удаляет только локальную копию этого приложения. Данные в %s и Mi Fitness остаются. Записи вне диапазона вернутся, только когда этот период синхронизируется снова.</string>
     <string name="settings_local_data_erased">Локальные данные удалены</string>
     <string name="settings_erase_local_data_failed">Не удалось удалить локальные данные. Попробуйте ещё раз.</string>
     <string name="common_cancel">Отмена</string>
@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Неизвестно</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Синхронизировать более раннюю историю</string>
-    <string name="history_sync_older_detail">Догрузить данные старше 30 дней</string>
+    <string name="history_sync_older_detail">Догрузить данные до 30 дней</string>
     <string name="history_sheet_detail">Разовая синхронизация всех включённых показателей. Обычный диапазон синхронизации останется %d дн. Не закрывайте приложение; если синхронизация остановится, её можно продолжить.</string>
     <string name="history_entire">Вся история</string>
     <string name="history_entire_detail">С самых ранних данных Mi Fitness</string>
@@ -241,17 +241,18 @@
     <string name="history_now_syncing">Сейчас синхронизируется %s</string>
     <string name="history_periods_done">Готово периодов: %d</string>
     <string name="history_periods_done_total">Готово %d из %d периодов</string>
-    <string name="history_running_detail">Сейчас синхронизируется %s</string>
-    <string name="history_stopped_detail">Остановлено на %s. Уже синхронизированные данные сохранены.</string>
+    <string name="history_running_detail">Синхронизация %s</string>
+    <string name="history_stopped_detail">Остановлено на %s</string>
     <string name="history_failed_title">Часть истории не удалось синхронизировать</string>
-    <string name="history_failed_detail">%d периодов ещё нужно повторить. Уже синхронизированные данные сохранены.</string>
+    <string name="history_failed_detail">%d периодов повторить</string>
     <string name="history_entire_synced_title">Вся история синхронизирована</string>
-    <string name="history_entire_synced_detail">Вся история синхронизирована · %s</string>
+    <string name="history_entire_synced_detail">Вся история синхронизирована %s</string>
     <string name="history_finished_title">Синхронизация истории завершена</string>
     <string name="history_finished_detail">Завершено %s</string>
     <string name="history_no_new_data_title">Нет новых данных в этом диапазоне</string>
     <string name="history_no_new_data_detail">В выбранном диапазоне нет ничего нового для синхронизации.</string>
-    <string name="history_last_synced_detail">Последняя синхронизация: %s, завершено %s</string>
+    <string name="history_scoped_synced_detail">%s синхронизировано %s</string>
+    <string name="history_synced_range_detail">Синхронизировано %s</string>
     <string name="history_no_older_title">Более ранняя история не найдена</string>
     <string name="history_no_older_detail">В Mi Fitness нет данных раньше вашего обычного диапазона синхронизации.</string>
     <string name="history_need_older">Нужны более ранние данные? Синхронизируйте более раннюю историю</string>

@@ -45,6 +45,7 @@ import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.HistoryCompletionWording
 import com.bettermifitness.sync.ui.HistoryRowDetail
 import com.bettermifitness.sync.ui.HistoryUiState
+import com.bettermifitness.sync.ui.compactHistoryRangeLabel
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
 import kotlin.time.Clock
@@ -74,6 +75,26 @@ fun historyDateLabel(epochSeconds: Long): String {
         .toLocalDateTime(TimeZone.currentSystemDefault()).date
     val month = date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
     return "${date.day} $month ${date.year}"
+}
+
+/** "16 Dec" label for a completion date epoch. */
+fun historyShortDateLabel(epochSeconds: Long): String {
+    if (epochSeconds <= 0L) return ""
+    val date = Instant.fromEpochSeconds(epochSeconds)
+        .toLocalDateTime(TimeZone.currentSystemDefault()).date
+    val month = date.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
+    return "${date.day} $month"
+}
+
+/** Compact custom-range label for the one-line row subtitle. */
+fun historyCompactRangeLabel(history: HistoryUiState): String {
+    if (history.startEpochSeconds <= 0L || history.endEpochSeconds <= 0L) return ""
+    val zone = TimeZone.currentSystemDefault()
+    val start = Instant.fromEpochSeconds(history.startEpochSeconds)
+        .toLocalDateTime(zone).date
+    val end = Instant.fromEpochSeconds(history.endEpochSeconds)
+        .toLocalDateTime(zone).date
+    return compactHistoryRangeLabel(start, end)
 }
 
 /** Localized label naming the range a history run covered. */
@@ -113,14 +134,18 @@ fun HistoryActionRow(
             history.message ?: L10n.string(L10n.historyFailedTitle)
         HistoryRowDetail.COMPLETED_ENTIRE -> L10n.stringFmt(
             L10n.historyEntireSyncedDetail,
-            historyDateLabel(history.completedAtEpochSeconds),
+            historyShortDateLabel(history.completedAtEpochSeconds),
         )
         HistoryRowDetail.COMPLETED_NO_OLDER ->
             L10n.string(L10n.historyNoOlderTitle)
-        HistoryRowDetail.COMPLETED_SCOPED -> L10n.stringFmt(
-            L10n.historyLastSyncedDetail,
+        HistoryRowDetail.COMPLETED_CUSTOM -> L10n.stringFmt(
+            L10n.historySyncedRangeDetail,
+            historyCompactRangeLabel(history),
+        )
+        HistoryRowDetail.COMPLETED_BOUNDED -> L10n.stringFmt(
+            L10n.historyScopedSyncedDetail,
             historyChoiceLabel(history),
-            historyDateLabel(history.completedAtEpochSeconds),
+            historyShortDateLabel(history.completedAtEpochSeconds),
         )
         HistoryRowDetail.NEVER_RUN -> L10n.string(L10n.historySyncOlderDetail)
     }
@@ -149,6 +174,7 @@ fun HistoryActionRow(
                 detail,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
         if (history.isRunning) {
