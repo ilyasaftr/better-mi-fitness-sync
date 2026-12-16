@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Unknown</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Sync older history</string>
-    <string name="history_sync_older_detail">Entire history, or pick a start date</string>
+    <string name="history_sync_older_detail">Backfill data older than 30 days</string>
     <string name="history_sheet_detail">One-time sync of all enabled metrics. Your regular sync range stays at %d days. Keep the app open, you can resume if it stops.</string>
     <string name="history_entire">Entire history</string>
     <string name="history_entire_detail">From your earliest Mi Fitness data</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">Stopped at %s. Already synced data is kept.</string>
     <string name="history_failed_title">Some history could not sync</string>
     <string name="history_failed_detail">%d periods still need a retry. Already synced data is kept.</string>
-    <string name="history_done_title">History synced</string>
-    <string name="history_done_detail">Finished %s. Tap to sync again.</string>
+    <string name="history_entire_synced_title">Entire history synced</string>
+    <string name="history_entire_synced_detail">Entire history synced · %s</string>
+    <string name="history_finished_title">History sync finished</string>
+    <string name="history_finished_detail">Finished %s</string>
+    <string name="history_no_new_data_title">No new data in this range</string>
+    <string name="history_no_new_data_detail">Nothing new to sync in the range you picked.</string>
+    <string name="history_last_synced_detail">Last synced: %s, finished %s</string>
     <string name="history_no_older_title">No older history found</string>
     <string name="history_no_older_detail">Mi Fitness has no data older than your regular sync range.</string>
     <string name="history_need_older">Need older data? Sync older history</string>

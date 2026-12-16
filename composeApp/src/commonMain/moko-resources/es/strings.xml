@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Desconocido</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Sincronizar historial anterior</string>
-    <string name="history_sync_older_detail">Historial completo o elige una fecha de inicio</string>
+    <string name="history_sync_older_detail">Completa datos de más de 30 días</string>
     <string name="history_sheet_detail">Sincronización única de todas las métricas activadas. Tu rango de sincronización habitual sigue en %d días. Mantén la app abierta; puedes continuar si se detiene.</string>
     <string name="history_entire">Historial completo</string>
     <string name="history_entire_detail">Desde tus datos más antiguos de Mi Fitness</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">Detenido en %s. Los datos ya sincronizados se conservan.</string>
     <string name="history_failed_title">Parte del historial no se pudo sincronizar</string>
     <string name="history_failed_detail">%d periodos aún necesitan un reintento. Los datos ya sincronizados se conservan.</string>
-    <string name="history_done_title">Historial sincronizado</string>
-    <string name="history_done_detail">Finalizado el %s. Toca para sincronizar de nuevo.</string>
+    <string name="history_entire_synced_title">Historial completo sincronizado</string>
+    <string name="history_entire_synced_detail">Historial completo sincronizado · %s</string>
+    <string name="history_finished_title">Sincronización del historial terminada</string>
+    <string name="history_finished_detail">Terminó el %s</string>
+    <string name="history_no_new_data_title">Sin datos nuevos en este rango</string>
+    <string name="history_no_new_data_detail">No hay nada nuevo que sincronizar en el rango que elegiste.</string>
+    <string name="history_last_synced_detail">Última sincronización: %s, terminó el %s</string>
     <string name="history_no_older_title">No se encontró historial anterior</string>
     <string name="history_no_older_detail">Mi Fitness no tiene datos anteriores a tu rango de sincronización habitual.</string>
     <string name="history_need_older">¿Necesitas datos anteriores? Sincroniza el historial anterior</string>

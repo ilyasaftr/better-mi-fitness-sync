@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
+import com.bettermifitness.sync.ui.HistoryCompletionWording
+import com.bettermifitness.sync.ui.HistoryRowDetail
 import com.bettermifitness.sync.ui.HistoryUiState
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
@@ -74,39 +76,53 @@ fun historyDateLabel(epochSeconds: Long): String {
     return "${date.day} $month ${date.year}"
 }
 
+/** Localized label naming the range a history run covered. */
+@Composable
+fun historyChoiceLabel(history: HistoryUiState): String = when (history.choice) {
+    "DAYS_90" -> L10n.string(L10n.historyLast90)
+    "YEAR_1" -> L10n.string(L10n.historyLastYear)
+    "CUSTOM" -> L10n.stringFmt(
+        L10n.historyRangeLabel,
+        historyDateLabel(history.startEpochSeconds),
+        historyDateLabel(history.endEpochSeconds),
+    )
+    else -> L10n.string(L10n.historyEntire)
+}
+
 @Composable
 fun HistoryActionRow(
     history: HistoryUiState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val (title, detail) = when {
-        history.isRunning -> L10n.string(L10n.historySyncing) to
-            L10n.stringFmt(
-                L10n.historyRunningDetail,
-                historyPeriodLabel(history.currentPeriodStartEpochSeconds),
-            )
-        history.status == "STOPPED" -> L10n.string(L10n.historyResume) to
-            L10n.stringFmt(
-                L10n.historyStoppedDetail,
-                historyPeriodLabel(history.cursorEpochSeconds),
-            )
-        history.status == "FAILED" -> L10n.string(
-            if (history.failedCount > 0) L10n.historyRetryRemaining else L10n.historyResume,
-        ) to if (history.failedCount > 0) {
+    // Title always names the feature; state and its scope live in the
+    // subtitle, so a bounded run never reads as "history synced".
+    val title = L10n.string(L10n.historySyncOlder)
+    val detail = when (history.rowDetail) {
+        HistoryRowDetail.RUNNING -> L10n.stringFmt(
+            L10n.historyRunningDetail,
+            historyPeriodLabel(history.currentPeriodStartEpochSeconds),
+        )
+        HistoryRowDetail.STOPPED -> L10n.stringFmt(
+            L10n.historyStoppedDetail,
+            historyPeriodLabel(history.cursorEpochSeconds),
+        )
+        HistoryRowDetail.FAILED_RETRY ->
             L10n.stringFmt(L10n.historyFailedDetail, history.failedCount)
-        } else {
+        HistoryRowDetail.FAILED ->
             history.message ?: L10n.string(L10n.historyFailedTitle)
-        }
-        history.isCompleted && history.foundData -> L10n.string(L10n.historyDoneTitle) to
-            L10n.stringFmt(
-                L10n.historyDoneDetail,
-                historyDateLabel(history.completedAtEpochSeconds),
-            )
-        history.isCompleted -> L10n.string(L10n.historyNoOlderTitle) to
-            L10n.string(L10n.historyNoOlderDetail)
-        else -> L10n.string(L10n.historySyncOlder) to
-            L10n.string(L10n.historySyncOlderDetail)
+        HistoryRowDetail.COMPLETED_ENTIRE -> L10n.stringFmt(
+            L10n.historyEntireSyncedDetail,
+            historyDateLabel(history.completedAtEpochSeconds),
+        )
+        HistoryRowDetail.COMPLETED_NO_OLDER ->
+            L10n.string(L10n.historyNoOlderTitle)
+        HistoryRowDetail.COMPLETED_SCOPED -> L10n.stringFmt(
+            L10n.historyLastSyncedDetail,
+            historyChoiceLabel(history),
+            historyDateLabel(history.completedAtEpochSeconds),
+        )
+        HistoryRowDetail.NEVER_RUN -> L10n.string(L10n.historySyncOlderDetail)
     }
     Row(
         modifier = modifier
@@ -156,9 +172,32 @@ fun HistoryProgressCard(
     val title = when {
         history.isRunning -> L10n.string(L10n.historySyncing)
         history.status == "FAILED" -> L10n.string(L10n.historyFailedTitle)
-        history.isCompleted && history.foundData -> L10n.string(L10n.historyDoneTitle)
-        history.isCompleted -> L10n.string(L10n.historyNoOlderTitle)
+        history.isCompleted -> when (history.completionWording) {
+            HistoryCompletionWording.ENTIRE_SYNCED ->
+                L10n.string(L10n.historyEntireSyncedTitle)
+            HistoryCompletionWording.NO_OLDER_HISTORY ->
+                L10n.string(L10n.historyNoOlderTitle)
+            HistoryCompletionWording.FINISHED ->
+                L10n.string(L10n.historyFinishedTitle)
+            HistoryCompletionWording.NO_NEW_DATA_IN_RANGE ->
+                L10n.string(L10n.historyNoNewDataTitle)
+        }
         else -> L10n.string(L10n.historyResume)
+    }
+    val completedDetail = if (history.isCompleted) {
+        when (history.completionWording) {
+            HistoryCompletionWording.ENTIRE_SYNCED -> L10n.stringFmt(
+                L10n.historyFinishedDetail,
+                historyDateLabel(history.completedAtEpochSeconds),
+            )
+            HistoryCompletionWording.NO_OLDER_HISTORY ->
+                L10n.string(L10n.historyNoOlderDetail)
+            HistoryCompletionWording.FINISHED -> historyChoiceLabel(history)
+            HistoryCompletionWording.NO_NEW_DATA_IN_RANGE ->
+                L10n.string(L10n.historyNoNewDataDetail)
+        }
+    } else {
+        null
     }
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -175,6 +214,13 @@ fun HistoryProgressCard(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            completedDetail?.let { detail ->
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (history.isRunning || history.canResume) {
                 if (history.totalPeriods > 0) {
                     LinearProgressIndicator(

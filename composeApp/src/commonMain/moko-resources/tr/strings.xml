@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Bilinmiyor</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Daha eski geçmişi senkronize et</string>
-    <string name="history_sync_older_detail">Tüm geçmiş veya bir başlangıç tarihi seçin</string>
+    <string name="history_sync_older_detail">30 günden eski verileri tamamla</string>
     <string name="history_sheet_detail">Etkin tüm ölçümlerin tek seferlik senkronizasyonu. Normal senkronizasyon aralığınız %d gün olarak kalır. Uygulamayı açık tutun; durursa devam edebilirsiniz.</string>
     <string name="history_entire">Tüm geçmiş</string>
     <string name="history_entire_detail">En eski Mi Fitness verilerinizden itibaren</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">%s noktasında durdu. Senkronize edilen veriler korunur.</string>
     <string name="history_failed_title">Geçmişin bir kısmı senkronize edilemedi</string>
     <string name="history_failed_detail">%d dönemin yeniden denenmesi gerekiyor. Senkronize edilen veriler korunur.</string>
-    <string name="history_done_title">Geçmiş senkronize edildi</string>
-    <string name="history_done_detail">%s tarihinde tamamlandı. Tekrar senkronize etmek için dokunun.</string>
+    <string name="history_entire_synced_title">Tüm geçmiş senkronize edildi</string>
+    <string name="history_entire_synced_detail">Tüm geçmiş senkronize edildi · %s</string>
+    <string name="history_finished_title">Geçmiş senkronizasyonu tamamlandı</string>
+    <string name="history_finished_detail">%s tarihinde tamamlandı</string>
+    <string name="history_no_new_data_title">Bu aralıkta yeni veri yok</string>
+    <string name="history_no_new_data_detail">Seçtiğiniz aralıkta senkronize edilecek yeni bir şey yok.</string>
+    <string name="history_last_synced_detail">Son senkronizasyon: %s, tamamlanma: %s</string>
     <string name="history_no_older_title">Daha eski geçmiş bulunamadı</string>
     <string name="history_no_older_detail">Mi Fitness'ta normal senkronizasyon aralığınızdan daha eski veri yok.</string>
     <string name="history_need_older">Daha eski veriye mi ihtiyacınız var? Daha eski geçmişi senkronize edin</string>

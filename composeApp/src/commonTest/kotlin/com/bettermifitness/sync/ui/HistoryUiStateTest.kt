@@ -3,6 +3,7 @@ package com.bettermifitness.sync.ui
 import com.bettermifitness.sync.data.preferences.HistorySyncStatus
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class HistoryUiStateTest {
@@ -107,5 +108,64 @@ class HistoryUiStateTest {
         assertTrue(HistoryUiState(status = HistorySyncStatus.RUNNING.name).needsAttention)
         assertTrue(HistoryUiState(status = HistorySyncStatus.STOPPED.name).needsAttention)
         assertTrue(HistoryUiState(status = HistorySyncStatus.FAILED.name).needsAttention)
+    }
+
+    @Test
+    fun completionWordingNamesSyncedScope() {
+        fun wording(choice: String, found: Boolean) = HistoryUiState(
+            status = HistorySyncStatus.COMPLETED.name,
+            choice = choice,
+            foundData = found,
+        ).completionWording
+        assertEquals(
+            HistoryCompletionWording.ENTIRE_SYNCED, wording("ENTIRE", true),
+        )
+        assertEquals(
+            HistoryCompletionWording.NO_OLDER_HISTORY, wording("ENTIRE", false),
+        )
+        for (choice in listOf("CUSTOM", "DAYS_90", "YEAR_1")) {
+            assertEquals(HistoryCompletionWording.FINISHED, wording(choice, true))
+            // A bounded run never claims no older history exists.
+            assertEquals(
+                HistoryCompletionWording.NO_NEW_DATA_IN_RANGE,
+                wording(choice, false),
+            )
+        }
+    }
+
+    @Test
+    fun rowDetailSelectionByStateAndScope() {
+        assertEquals(HistoryRowDetail.NEVER_RUN, HistoryUiState().rowDetail)
+        assertEquals(
+            HistoryRowDetail.RUNNING,
+            HistoryUiState(status = HistorySyncStatus.RUNNING.name).rowDetail,
+        )
+        assertEquals(
+            HistoryRowDetail.STOPPED,
+            HistoryUiState(status = HistorySyncStatus.STOPPED.name).rowDetail,
+        )
+        assertEquals(
+            HistoryRowDetail.FAILED_RETRY,
+            HistoryUiState(
+                status = HistorySyncStatus.FAILED.name, failedCount = 2,
+            ).rowDetail,
+        )
+        assertEquals(
+            HistoryRowDetail.FAILED,
+            HistoryUiState(status = HistorySyncStatus.FAILED.name).rowDetail,
+        )
+        fun completed(choice: String, found: Boolean) = HistoryUiState(
+            status = HistorySyncStatus.COMPLETED.name,
+            choice = choice,
+            foundData = found,
+        ).rowDetail
+        assertEquals(HistoryRowDetail.COMPLETED_ENTIRE, completed("ENTIRE", true))
+        assertEquals(
+            HistoryRowDetail.COMPLETED_NO_OLDER, completed("ENTIRE", false),
+        )
+        for (choice in listOf("CUSTOM", "DAYS_90", "YEAR_1")) {
+            assertEquals(HistoryRowDetail.COMPLETED_SCOPED, completed(choice, true))
+            assertEquals(HistoryRowDetail.COMPLETED_SCOPED, completed(choice, false))
+        }
     }
 }

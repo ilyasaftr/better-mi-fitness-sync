@@ -223,7 +223,7 @@
     <string name="background_unknown_status">不明</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">古い履歴を同期</string>
-    <string name="history_sync_older_detail">全履歴、または開始日を選択</string>
+    <string name="history_sync_older_detail">30日より古いデータを補完</string>
     <string name="history_sheet_detail">有効なすべての指標を1回だけ同期します。通常の同期範囲は%d日のままです。アプリを開いたままにしてください。停止しても再開できます。</string>
     <string name="history_entire">全履歴</string>
     <string name="history_entire_detail">最も古いMi Fitnessデータから</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">%sで停止しました。同期済みデータは保持されます。</string>
     <string name="history_failed_title">一部の履歴を同期できませんでした</string>
     <string name="history_failed_detail">%d期間の再試行が必要です。同期済みデータは保持されます。</string>
-    <string name="history_done_title">履歴を同期済み</string>
-    <string name="history_done_detail">%sに完了しました。タップして再度同期します。</string>
+    <string name="history_entire_synced_title">全履歴を同期済み</string>
+    <string name="history_entire_synced_detail">全履歴を同期済み · %s</string>
+    <string name="history_finished_title">履歴の同期が完了しました</string>
+    <string name="history_finished_detail">%s に完了</string>
+    <string name="history_no_new_data_title">この範囲に新しいデータはありません</string>
+    <string name="history_no_new_data_detail">選択した範囲に同期する新しいデータはありません。</string>
+    <string name="history_last_synced_detail">前回の同期: %s、%s に完了</string>
     <string name="history_no_older_title">古い履歴が見つかりません</string>
     <string name="history_no_older_detail">Mi Fitnessには通常の同期範囲より古いデータがありません。</string>
     <string name="history_need_older">古いデータが必要ですか？古い履歴を同期</string>

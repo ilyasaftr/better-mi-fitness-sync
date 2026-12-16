@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Unbekannt</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Älteren Verlauf synchronisieren</string>
-    <string name="history_sync_older_detail">Gesamter Verlauf oder Startdatum wählen</string>
+    <string name="history_sync_older_detail">Daten älter als 30 Tage nachladen</string>
     <string name="history_sheet_detail">Einmalige Synchronisierung aller aktivierten Messwerte. Dein üblicher Synchronisierungszeitraum bleibt bei %d Tagen. Lass die App geöffnet, du kannst fortsetzen, wenn sie stoppt.</string>
     <string name="history_entire">Gesamter Verlauf</string>
     <string name="history_entire_detail">Ab deinen ältesten Mi Fitness-Daten</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">Gestoppt bei %s. Bereits synchronisierte Daten bleiben erhalten.</string>
     <string name="history_failed_title">Ein Teil des Verlaufs konnte nicht synchronisiert werden</string>
     <string name="history_failed_detail">%d Zeiträume müssen noch erneut versucht werden. Bereits synchronisierte Daten bleiben erhalten.</string>
-    <string name="history_done_title">Verlauf synchronisiert</string>
-    <string name="history_done_detail">Fertig am %s. Tippen, um erneut zu synchronisieren.</string>
+    <string name="history_entire_synced_title">Gesamter Verlauf synchronisiert</string>
+    <string name="history_entire_synced_detail">Gesamter Verlauf synchronisiert · %s</string>
+    <string name="history_finished_title">Verlaufssynchronisierung abgeschlossen</string>
+    <string name="history_finished_detail">Abgeschlossen am %s</string>
+    <string name="history_no_new_data_title">Keine neuen Daten in diesem Zeitraum</string>
+    <string name="history_no_new_data_detail">In dem gewählten Zeitraum gibt es nichts Neues zu synchronisieren.</string>
+    <string name="history_last_synced_detail">Zuletzt synchronisiert: %s, abgeschlossen am %s</string>
     <string name="history_no_older_title">Kein älterer Verlauf gefunden</string>
     <string name="history_no_older_detail">Mi Fitness hat keine Daten, die älter sind als dein üblicher Synchronisierungszeitraum.</string>
     <string name="history_need_older">Ältere Daten nötig? Älteren Verlauf synchronisieren</string>

@@ -62,6 +62,39 @@ data class HistoryUiState(
      * history mode, and never again after any older-history run has
      * completed. The Sync options entry stays available regardless.
      */
+    /**
+     * Completion wording must name the scope actually synced: only an
+     * entire-history run may claim history as a whole, and only it may
+     * say no older history exists. A bounded run that found nothing
+     * new (empty range, or everything already synced and deduped)
+     * says exactly that.
+     */
+    val completionWording: HistoryCompletionWording
+        get() = when {
+            choice == "ENTIRE" && foundData ->
+                HistoryCompletionWording.ENTIRE_SYNCED
+            choice == "ENTIRE" -> HistoryCompletionWording.NO_OLDER_HISTORY
+            foundData -> HistoryCompletionWording.FINISHED
+            else -> HistoryCompletionWording.NO_NEW_DATA_IN_RANGE
+        }
+
+    /** Settings row subtitle selection; the row title is always the
+     * feature name, state lives here with its scope. */
+    val rowDetail: HistoryRowDetail
+        get() = when {
+            isRunning -> HistoryRowDetail.RUNNING
+            status == HistorySyncStatus.STOPPED.name -> HistoryRowDetail.STOPPED
+            status == HistorySyncStatus.FAILED.name && failedCount > 0 ->
+                HistoryRowDetail.FAILED_RETRY
+            status == HistorySyncStatus.FAILED.name -> HistoryRowDetail.FAILED
+            isCompleted && choice == "ENTIRE" && foundData ->
+                HistoryRowDetail.COMPLETED_ENTIRE
+            isCompleted && choice == "ENTIRE" ->
+                HistoryRowDetail.COMPLETED_NO_OLDER
+            isCompleted -> HistoryRowDetail.COMPLETED_SCOPED
+            else -> HistoryRowDetail.NEVER_RUN
+        }
+
     fun showsNeedOlderEntry(
         standardSyncing: Boolean,
         standardSyncDone: Boolean,
@@ -84,3 +117,21 @@ fun HistorySyncState.toUiState(): HistoryUiState = HistoryUiState(
     failedCount = failedPeriodStarts.size,
     message = message,
 )
+
+enum class HistoryCompletionWording {
+    ENTIRE_SYNCED,
+    NO_OLDER_HISTORY,
+    FINISHED,
+    NO_NEW_DATA_IN_RANGE,
+}
+
+enum class HistoryRowDetail {
+    NEVER_RUN,
+    RUNNING,
+    STOPPED,
+    FAILED_RETRY,
+    FAILED,
+    COMPLETED_ENTIRE,
+    COMPLETED_NO_OLDER,
+    COMPLETED_SCOPED,
+}

@@ -223,7 +223,7 @@
     <string name="background_unknown_status">نامشخص</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">همگام‌سازی سابقه قدیمی‌تر</string>
-    <string name="history_sync_older_detail">کل سابقه، یا تاریخ شروع را انتخاب کنید</string>
+    <string name="history_sync_older_detail">تکمیل داده‌های قدیمی‌تر از ۳۰ روز</string>
     <string name="history_sheet_detail">همگام‌سازی یک‌باره همه معیارهای فعال. بازه همگام‌سازی معمول شما %d روز می‌ماند. برنامه را باز نگه دارید؛ اگر متوقف شد می‌توانید ادامه دهید.</string>
     <string name="history_entire">کل سابقه</string>
     <string name="history_entire_detail">از قدیمی‌ترین داده‌های Mi Fitness شما</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">در %s متوقف شد. داده‌های همگام‌شده حفظ می‌شوند.</string>
     <string name="history_failed_title">بخشی از سابقه همگام نشد</string>
     <string name="history_failed_detail">%d دوره هنوز به تلاش دوباره نیاز دارند. داده‌های همگام‌شده حفظ می‌شوند.</string>
-    <string name="history_done_title">سابقه همگام شد</string>
-    <string name="history_done_detail">در %s تمام شد. برای همگام‌سازی دوباره ضربه بزنید.</string>
+    <string name="history_entire_synced_title">کل سابقه همگام‌سازی شد</string>
+    <string name="history_entire_synced_detail">کل سابقه همگام‌سازی شد · %s</string>
+    <string name="history_finished_title">همگام‌سازی سابقه تمام شد</string>
+    <string name="history_finished_detail">در %s تمام شد</string>
+    <string name="history_no_new_data_title">داده جدیدی در این بازه نیست</string>
+    <string name="history_no_new_data_detail">در بازه‌ای که انتخاب کردید چیز جدیدی برای همگام‌سازی نیست.</string>
+    <string name="history_last_synced_detail">آخرین همگام‌سازی: %s، تمام‌شده در %s</string>
     <string name="history_no_older_title">سابقه قدیمی‌تری یافت نشد</string>
     <string name="history_no_older_detail">Mi Fitness داده‌ای قدیمی‌تر از بازه همگام‌سازی معمول شما ندارد.</string>
     <string name="history_need_older">داده قدیمی‌تر لازم دارید؟ سابقه قدیمی‌تر را همگام کنید</string>

@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Không rõ</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Đồng bộ lịch sử cũ hơn</string>
-    <string name="history_sync_older_detail">Toàn bộ lịch sử, hoặc chọn ngày bắt đầu</string>
+    <string name="history_sync_older_detail">Bổ sung dữ liệu cũ hơn 30 ngày</string>
     <string name="history_sheet_detail">Đồng bộ một lần tất cả chỉ số đã bật. Phạm vi đồng bộ thường của bạn vẫn là %d ngày. Hãy giữ ứng dụng mở; bạn có thể tiếp tục nếu bị dừng.</string>
     <string name="history_entire">Toàn bộ lịch sử</string>
     <string name="history_entire_detail">Từ dữ liệu Mi Fitness cũ nhất của bạn</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">Đã dừng tại %s. Dữ liệu đã đồng bộ được giữ lại.</string>
     <string name="history_failed_title">Một phần lịch sử không đồng bộ được</string>
     <string name="history_failed_detail">%d giai đoạn vẫn cần thử lại. Dữ liệu đã đồng bộ được giữ lại.</string>
-    <string name="history_done_title">Đã đồng bộ lịch sử</string>
-    <string name="history_done_detail">Hoàn thành %s. Nhấn để đồng bộ lại.</string>
+    <string name="history_entire_synced_title">Đã đồng bộ toàn bộ lịch sử</string>
+    <string name="history_entire_synced_detail">Đã đồng bộ toàn bộ lịch sử · %s</string>
+    <string name="history_finished_title">Đồng bộ lịch sử đã xong</string>
+    <string name="history_finished_detail">Hoàn thành %s</string>
+    <string name="history_no_new_data_title">Không có dữ liệu mới trong khoảng này</string>
+    <string name="history_no_new_data_detail">Không có gì mới để đồng bộ trong khoảng bạn đã chọn.</string>
+    <string name="history_last_synced_detail">Đồng bộ lần cuối: %s, hoàn thành %s</string>
     <string name="history_no_older_title">Không tìm thấy lịch sử cũ hơn</string>
     <string name="history_no_older_detail">Mi Fitness không có dữ liệu cũ hơn phạm vi đồng bộ thường của bạn.</string>
     <string name="history_need_older">Cần dữ liệu cũ hơn? Đồng bộ lịch sử cũ hơn</string>

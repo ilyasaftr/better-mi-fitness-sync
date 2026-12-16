@@ -223,7 +223,7 @@
     <string name="background_unknown_status">अज्ञात</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">पुराना इतिहास सिंक करें</string>
-    <string name="history_sync_older_detail">पूरा इतिहास, या शुरू की तारीख चुनें</string>
+    <string name="history_sync_older_detail">30 दिन से पुराना डेटा भरें</string>
     <string name="history_sheet_detail">सभी चालू मेट्रिक्स का एक बार का सिंक। आपका नियमित सिंक रेंज %d दिन ही रहेगा। ऐप खुला रखें; रुकने पर आप आगे बढ़ा सकते हैं।</string>
     <string name="history_entire">पूरा इतिहास</string>
     <string name="history_entire_detail">आपके सबसे पुराने Mi Fitness डेटा से</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">%s पर रुका। पहले से सिंक किया डेटा रखा गया है।</string>
     <string name="history_failed_title">कुछ इतिहास सिंक नहीं हो सका</string>
     <string name="history_failed_detail">%d पीरियड फिर से आज़माने बाकी हैं। पहले से सिंक किया डेटा रखा गया है।</string>
-    <string name="history_done_title">इतिहास सिंक हो गया</string>
-    <string name="history_done_detail">%s को पूरा हुआ। फिर से सिंक करने के लिए टैप करें।</string>
+    <string name="history_entire_synced_title">पूरा इतिहास सिंक हो गया</string>
+    <string name="history_entire_synced_detail">पूरा इतिहास सिंक हो गया · %s</string>
+    <string name="history_finished_title">इतिहास सिंक पूरा हुआ</string>
+    <string name="history_finished_detail">%s को पूरा हुआ</string>
+    <string name="history_no_new_data_title">इस रेंज में नया डेटा नहीं है</string>
+    <string name="history_no_new_data_detail">आपकी चुनी रेंज में सिंक करने के लिए कुछ नया नहीं है।</string>
+    <string name="history_last_synced_detail">अंतिम सिंक: %s, पूरा हुआ %s</string>
     <string name="history_no_older_title">कोई पुराना इतिहास नहीं मिला</string>
     <string name="history_no_older_detail">Mi Fitness में आपके नियमित सिंक रेंज से पुराना डेटा नहीं है।</string>
     <string name="history_need_older">पुराना डेटा चाहिए? पुराना इतिहास सिंक करें</string>

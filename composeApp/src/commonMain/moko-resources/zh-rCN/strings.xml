@@ -223,7 +223,7 @@
     <string name="background_unknown_status">未知</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">同步更早的历史记录</string>
-    <string name="history_sync_older_detail">全部历史记录，或选择开始日期</string>
+    <string name="history_sync_older_detail">补齐 30 天以前的数据</string>
     <string name="history_sheet_detail">一次性同步所有已启用的指标。您的常规同步范围仍为 %d 天。请保持应用打开；如果停止，可以继续。</string>
     <string name="history_entire">全部历史记录</string>
     <string name="history_entire_detail">从您最早的 Mi Fitness 数据开始</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">已在 %s 停止。已同步的数据会保留。</string>
     <string name="history_failed_title">部分历史记录无法同步</string>
     <string name="history_failed_detail">仍有 %d 个周期需要重试。已同步的数据会保留。</string>
-    <string name="history_done_title">历史记录已同步</string>
-    <string name="history_done_detail">已于 %s 完成。点按可再次同步。</string>
+    <string name="history_entire_synced_title">全部历史记录已同步</string>
+    <string name="history_entire_synced_detail">全部历史记录已同步 · %s</string>
+    <string name="history_finished_title">历史记录同步完成</string>
+    <string name="history_finished_detail">已于 %s 完成</string>
+    <string name="history_no_new_data_title">此范围内没有新数据</string>
+    <string name="history_no_new_data_detail">你选择的范围内没有需要同步的新数据。</string>
+    <string name="history_last_synced_detail">上次同步：%s，已于 %s 完成</string>
     <string name="history_no_older_title">未找到更早的历史记录</string>
     <string name="history_no_older_detail">Mi Fitness 中没有早于常规同步范围的数据。</string>
     <string name="history_need_older">需要更早的数据？同步更早的历史记录</string>

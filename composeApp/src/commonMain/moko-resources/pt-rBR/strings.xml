@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Desconhecido</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Sincronizar histórico anterior</string>
-    <string name="history_sync_older_detail">Histórico completo ou escolha uma data de início</string>
+    <string name="history_sync_older_detail">Complete dados com mais de 30 dias</string>
     <string name="history_sheet_detail">Sincronização única de todas as métricas ativadas. Seu intervalo de sincronização habitual continua em %d dias. Mantenha o app aberto; você pode retomar se parar.</string>
     <string name="history_entire">Histórico completo</string>
     <string name="history_entire_detail">Desde seus dados mais antigos do Mi Fitness</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">Parou em %s. Os dados já sincronizados são mantidos.</string>
     <string name="history_failed_title">Parte do histórico não pôde ser sincronizada</string>
     <string name="history_failed_detail">%d períodos ainda precisam de nova tentativa. Os dados já sincronizados são mantidos.</string>
-    <string name="history_done_title">Histórico sincronizado</string>
-    <string name="history_done_detail">Concluído em %s. Toque para sincronizar novamente.</string>
+    <string name="history_entire_synced_title">Histórico completo sincronizado</string>
+    <string name="history_entire_synced_detail">Histórico completo sincronizado · %s</string>
+    <string name="history_finished_title">Sincronização do histórico concluída</string>
+    <string name="history_finished_detail">Concluída em %s</string>
+    <string name="history_no_new_data_title">Sem dados novos neste período</string>
+    <string name="history_no_new_data_detail">Nada de novo para sincronizar no período escolhido.</string>
+    <string name="history_last_synced_detail">Última sincronização: %s, concluída em %s</string>
     <string name="history_no_older_title">Nenhum histórico anterior encontrado</string>
     <string name="history_no_older_detail">O Mi Fitness não tem dados anteriores ao seu intervalo de sincronização habitual.</string>
     <string name="history_need_older">Precisa de dados anteriores? Sincronize o histórico anterior</string>

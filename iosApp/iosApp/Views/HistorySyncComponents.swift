@@ -39,6 +39,33 @@ struct HistorySnapshot {
         needsAttention || (isCompleted && completedThisSession)
     }
 
+    /// Completion wording names the scope actually synced: only an
+    /// entire-history run may claim history as a whole or say no
+    /// older history exists.
+    var completionWording: HistoryCompletionWording {
+        switch (choice, foundData) {
+        case ("ENTIRE", true): return .entireSynced
+        case ("ENTIRE", false): return .noOlderHistory
+        case (_, true): return .finished
+        case (_, false): return .noNewDataInRange
+        }
+    }
+
+    /// Settings row subtitle selection; title is always the feature.
+    var rowDetail: HistoryRowDetail {
+        switch status {
+        case "RUNNING": return .running
+        case "STOPPED": return .stopped
+        case "FAILED": return failedCount > 0 ? .failedRetry : .failed
+        case "COMPLETED":
+            if choice == "ENTIRE" {
+                return foundData ? .completedEntire : .completedNoOlder
+            }
+            return .completedScoped
+        default: return .neverRun
+        }
+    }
+
     /// Only after a standard sync finishes all-done, never in history
     /// mode, and never again after any older-history run completes.
     func showsNeedOlderEntry(
@@ -65,6 +92,40 @@ struct HistorySnapshot {
         foundData = s.foundData
         failedCount = Int(s.failedCount)
         message = s.message
+    }
+}
+
+enum HistoryCompletionWording {
+    case entireSynced
+    case noOlderHistory
+    case finished
+    case noNewDataInRange
+}
+
+enum HistoryRowDetail {
+    case neverRun
+    case running
+    case stopped
+    case failedRetry
+    case failed
+    case completedEntire
+    case completedNoOlder
+    case completedScoped
+}
+
+extension HistorySnapshot {
+    /// Localized label naming the range a history run covered.
+    var choiceLabel: String {
+        switch choice {
+        case "DAYS_90": return L10n.historyLast90
+        case "YEAR_1": return L10n.historyLastYear
+        case "CUSTOM":
+            return L10n.historyRangeLabel(
+                HistoryDateLabel.date(startEpochSeconds),
+                HistoryDateLabel.date(endEpochSeconds)
+            )
+        default: return L10n.historyEntire
+        }
     }
 }
 
@@ -127,35 +188,34 @@ struct HistoryActionRow: View {
         .buttonStyle(.plain)
     }
 
-    private var title: String {
-        switch history.status {
-        case "RUNNING": return L10n.historySyncing
-        case "STOPPED": return L10n.historyResume
-        case "FAILED":
-            return history.failedCount > 0 ? L10n.historyRetryRemaining : L10n.historyResume
-        case "COMPLETED":
-            return history.foundData ? L10n.historyDoneTitle : L10n.historyNoOlderTitle
-        default: return L10n.historySyncOlder
-        }
-    }
+    // Title always names the feature; state and scope in subtitle.
+    private var title: String { L10n.historySyncOlder }
 
     private var detail: String {
-        switch history.status {
-        case "RUNNING":
+        switch history.rowDetail {
+        case .running:
             return L10n.historyRunningDetail(
                 HistoryDateLabel.period(history.currentPeriodStartEpochSeconds)
             )
-        case "STOPPED":
+        case .stopped:
             return L10n.historyStoppedDetail(HistoryDateLabel.period(history.cursorEpochSeconds))
-        case "FAILED":
-            return history.failedCount > 0
-                ? L10n.historyFailedDetail(history.failedCount)
-                : (history.message ?? L10n.historyFailedTitle)
-        case "COMPLETED":
-            return history.foundData
-                ? L10n.historyDoneDetail(HistoryDateLabel.date(history.completedAtEpochSeconds))
-                : L10n.historyNoOlderDetail
-        default: return L10n.historySyncOlderDetail
+        case .failedRetry:
+            return L10n.historyFailedDetail(history.failedCount)
+        case .failed:
+            return history.message ?? L10n.historyFailedTitle
+        case .completedEntire:
+            return L10n.historyEntireSyncedDetail(
+                HistoryDateLabel.date(history.completedAtEpochSeconds)
+            )
+        case .completedNoOlder:
+            return L10n.historyNoOlderTitle
+        case .completedScoped:
+            return L10n.historyLastSyncedDetail(
+                history.choiceLabel,
+                HistoryDateLabel.date(history.completedAtEpochSeconds)
+            )
+        case .neverRun:
+            return L10n.historySyncOlderDetail
         }
     }
 }
@@ -168,6 +228,12 @@ struct HistoryProgressCard: View {
             Text(title)
                 .font(.headline)
                 .foregroundStyle(Brand.label)
+
+            if let completedDetail {
+                Text(completedDetail)
+                    .font(.subheadline)
+                    .foregroundStyle(Brand.secondaryLabel)
+            }
 
             if history.isRunning || history.canResume {
                 if history.totalPeriods > 0 {
@@ -208,8 +274,29 @@ struct HistoryProgressCard: View {
         case "RUNNING": return L10n.historySyncing
         case "FAILED": return L10n.historyFailedTitle
         case "COMPLETED":
-            return history.foundData ? L10n.historyDoneTitle : L10n.historyNoOlderTitle
+            switch history.completionWording {
+            case .entireSynced: return L10n.historyEntireSyncedTitle
+            case .noOlderHistory: return L10n.historyNoOlderTitle
+            case .finished: return L10n.historyFinishedTitle
+            case .noNewDataInRange: return L10n.historyNoNewDataTitle
+            }
         default: return L10n.historyResume
+        }
+    }
+
+    private var completedDetail: String? {
+        guard history.isCompleted else { return nil }
+        switch history.completionWording {
+        case .entireSynced:
+            return L10n.historyFinishedDetail(
+                HistoryDateLabel.date(history.completedAtEpochSeconds)
+            )
+        case .noOlderHistory:
+            return L10n.historyNoOlderDetail
+        case .finished:
+            return history.choiceLabel
+        case .noNewDataInRange:
+            return L10n.historyNoNewDataDetail
         }
     }
 

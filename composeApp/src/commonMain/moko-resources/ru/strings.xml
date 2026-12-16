@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Неизвестно</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Синхронизировать более раннюю историю</string>
-    <string name="history_sync_older_detail">Вся история или выберите дату начала</string>
+    <string name="history_sync_older_detail">Догрузить данные старше 30 дней</string>
     <string name="history_sheet_detail">Разовая синхронизация всех включённых показателей. Обычный диапазон синхронизации останется %d дн. Не закрывайте приложение; если синхронизация остановится, её можно продолжить.</string>
     <string name="history_entire">Вся история</string>
     <string name="history_entire_detail">С самых ранних данных Mi Fitness</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">Остановлено на %s. Уже синхронизированные данные сохранены.</string>
     <string name="history_failed_title">Часть истории не удалось синхронизировать</string>
     <string name="history_failed_detail">%d периодов ещё нужно повторить. Уже синхронизированные данные сохранены.</string>
-    <string name="history_done_title">История синхронизирована</string>
-    <string name="history_done_detail">Завершено %s. Нажмите, чтобы синхронизировать снова.</string>
+    <string name="history_entire_synced_title">Вся история синхронизирована</string>
+    <string name="history_entire_synced_detail">Вся история синхронизирована · %s</string>
+    <string name="history_finished_title">Синхронизация истории завершена</string>
+    <string name="history_finished_detail">Завершено %s</string>
+    <string name="history_no_new_data_title">Нет новых данных в этом диапазоне</string>
+    <string name="history_no_new_data_detail">В выбранном диапазоне нет ничего нового для синхронизации.</string>
+    <string name="history_last_synced_detail">Последняя синхронизация: %s, завершено %s</string>
     <string name="history_no_older_title">Более ранняя история не найдена</string>
     <string name="history_no_older_detail">В Mi Fitness нет данных раньше вашего обычного диапазона синхронизации.</string>
     <string name="history_need_older">Нужны более ранние данные? Синхронизируйте более раннюю историю</string>

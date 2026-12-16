@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Hindi alam</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">I-sync ang mas lumang history</string>
-    <string name="history_sync_older_detail">Buong history, o pumili ng start date</string>
+    <string name="history_sync_older_detail">I-backfill ang data na mas luma sa 30 araw</string>
     <string name="history_sheet_detail">Isang beses na sync ng lahat ng naka-enable na metric. Mananatili sa %d araw ang regular mong sync range. Panatilihing bukas ang app; puwede mong ituloy kung huminto ito.</string>
     <string name="history_entire">Buong history</string>
     <string name="history_entire_detail">Mula sa pinakaluma mong Mi Fitness data</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">Huminto sa %s. Naka-save ang na-sync nang data.</string>
     <string name="history_failed_title">May history na hindi na-sync</string>
     <string name="history_failed_detail">%d period pa ang kailangang subukan ulit. Naka-save ang na-sync nang data.</string>
-    <string name="history_done_title">Na-sync na ang history</string>
-    <string name="history_done_detail">Natapos noong %s. I-tap para mag-sync ulit.</string>
+    <string name="history_entire_synced_title">Na-sync ang buong history</string>
+    <string name="history_entire_synced_detail">Na-sync ang buong history · %s</string>
+    <string name="history_finished_title">Tapos na ang history sync</string>
+    <string name="history_finished_detail">Natapos noong %s</string>
+    <string name="history_no_new_data_title">Walang bagong data sa range na ito</string>
+    <string name="history_no_new_data_detail">Walang bagong i-sync sa pinili mong range.</string>
+    <string name="history_last_synced_detail">Huling na-sync: %s, natapos noong %s</string>
     <string name="history_no_older_title">Walang nakitang mas lumang history</string>
     <string name="history_no_older_detail">Walang data ang Mi Fitness na mas luma kaysa sa regular mong sync range.</string>
     <string name="history_need_older">Kailangan ng mas lumang data? I-sync ang mas lumang history</string>

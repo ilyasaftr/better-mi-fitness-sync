@@ -223,7 +223,7 @@
     <string name="background_unknown_status">غير معروف</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">مزامنة السجل الأقدم</string>
-    <string name="history_sync_older_detail">السجل بالكامل، أو اختر تاريخ بدء</string>
+    <string name="history_sync_older_detail">استكمال البيانات الأقدم من 30 يومًا</string>
     <string name="history_sheet_detail">مزامنة لمرة واحدة لجميع المقاييس المفعّلة. يبقى نطاق المزامنة المعتاد %d يومًا. أبقِ التطبيق مفتوحًا، ويمكنك الاستئناف إذا توقفت.</string>
     <string name="history_entire">السجل بالكامل</string>
     <string name="history_entire_detail">من أقدم بيانات Mi Fitness لديك</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">توقفت عند %s. البيانات التي تمت مزامنتها محفوظة.</string>
     <string name="history_failed_title">تعذّرت مزامنة بعض السجل</string>
     <string name="history_failed_detail">ما تزال %d فترة بحاجة إلى إعادة محاولة. البيانات التي تمت مزامنتها محفوظة.</string>
-    <string name="history_done_title">تمت مزامنة السجل</string>
-    <string name="history_done_detail">انتهت في %s. اضغط للمزامنة مجددًا.</string>
+    <string name="history_entire_synced_title">تمت مزامنة السجل بالكامل</string>
+    <string name="history_entire_synced_detail">تمت مزامنة السجل بالكامل · %s</string>
+    <string name="history_finished_title">انتهت مزامنة السجل</string>
+    <string name="history_finished_detail">انتهت في %s</string>
+    <string name="history_no_new_data_title">لا توجد بيانات جديدة في هذا النطاق</string>
+    <string name="history_no_new_data_detail">لا يوجد شيء جديد لمزامنته في النطاق الذي اخترته.</string>
+    <string name="history_last_synced_detail">آخر مزامنة: %s، انتهت في %s</string>
     <string name="history_no_older_title">لم يتم العثور على سجل أقدم</string>
     <string name="history_no_older_detail">لا توجد في Mi Fitness بيانات أقدم من نطاق المزامنة المعتاد.</string>
     <string name="history_need_older">تحتاج إلى بيانات أقدم؟ زامِن السجل الأقدم</string>

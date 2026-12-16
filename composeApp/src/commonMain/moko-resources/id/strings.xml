@@ -215,7 +215,7 @@
     <string name="background_unknown_status">Tidak diketahui</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Sinkron riwayat lama</string>
-    <string name="history_sync_older_detail">Seluruh riwayat, atau pilih tanggal mulai</string>
+    <string name="history_sync_older_detail">Lengkapi data yang lebih lama dari 30 hari</string>
     <string name="history_sheet_detail">Sinkron satu kali semua metrik aktif. Rentang sinkron rutin tetap %d hari. Biarkan aplikasi terbuka, bisa dilanjutkan jika berhenti.</string>
     <string name="history_entire">Seluruh riwayat</string>
     <string name="history_entire_detail">Dari data Mi Fitness paling awal</string>
@@ -237,8 +237,13 @@
     <string name="history_stopped_detail">Berhenti di %s. Data yang sudah tersinkron tetap ada.</string>
     <string name="history_failed_title">Sebagian riwayat gagal disinkronkan</string>
     <string name="history_failed_detail">%d periode masih perlu dicoba lagi. Data yang sudah tersinkron tetap ada.</string>
-    <string name="history_done_title">Riwayat tersinkron</string>
-    <string name="history_done_detail">Selesai %s. Ketuk untuk sinkron lagi.</string>
+    <string name="history_entire_synced_title">Seluruh riwayat tersinkron</string>
+    <string name="history_entire_synced_detail">Seluruh riwayat tersinkron · %s</string>
+    <string name="history_finished_title">Sinkron riwayat selesai</string>
+    <string name="history_finished_detail">Selesai %s</string>
+    <string name="history_no_new_data_title">Tidak ada data baru di rentang ini</string>
+    <string name="history_no_new_data_detail">Tidak ada yang baru untuk disinkronkan di rentang pilihanmu.</string>
+    <string name="history_last_synced_detail">Terakhir disinkronkan: %s, selesai %s</string>
     <string name="history_no_older_title">Tidak ada riwayat lama</string>
     <string name="history_no_older_detail">Mi Fitness tidak punya data lebih lama dari rentang sinkron rutin.</string>
     <string name="history_need_older">Butuh data lebih lama? Sinkron riwayat lama</string>

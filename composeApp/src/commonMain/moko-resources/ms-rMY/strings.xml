@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Tidak diketahui</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Sync sejarah lama</string>
-    <string name="history_sync_older_detail">Seluruh sejarah, atau pilih tarikh mula</string>
+    <string name="history_sync_older_detail">Lengkapkan data lebih lama daripada 30 hari</string>
     <string name="history_sheet_detail">Sync sekali untuk semua metrik aktif. Julat sync biasa kekal %d hari. Biarkan aplikasi terbuka; anda boleh sambung semula jika ia berhenti.</string>
     <string name="history_entire">Seluruh sejarah</string>
     <string name="history_entire_detail">Daripada data Mi Fitness paling awal anda</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">Berhenti pada %s. Data yang telah disync dikekalkan.</string>
     <string name="history_failed_title">Sebahagian sejarah tidak dapat disync</string>
     <string name="history_failed_detail">%d tempoh masih perlu dicuba semula. Data yang telah disync dikekalkan.</string>
-    <string name="history_done_title">Sejarah telah disync</string>
-    <string name="history_done_detail">Selesai pada %s. Ketik untuk sync semula.</string>
+    <string name="history_entire_synced_title">Seluruh sejarah telah disegerakkan</string>
+    <string name="history_entire_synced_detail">Seluruh sejarah telah disegerakkan · %s</string>
+    <string name="history_finished_title">Penyegerakan sejarah selesai</string>
+    <string name="history_finished_detail">Selesai pada %s</string>
+    <string name="history_no_new_data_title">Tiada data baharu dalam julat ini</string>
+    <string name="history_no_new_data_detail">Tiada apa-apa baharu untuk disegerakkan dalam julat pilihan anda.</string>
+    <string name="history_last_synced_detail">Terakhir disegerakkan: %s, selesai pada %s</string>
     <string name="history_no_older_title">Tiada sejarah lama ditemui</string>
     <string name="history_no_older_detail">Mi Fitness tiada data yang lebih lama daripada julat sync biasa anda.</string>
     <string name="history_need_older">Perlukan data lama? Sync sejarah lama</string>

@@ -151,7 +151,7 @@ object HistorySyncWork {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(smallIcon(context))
             .setContentTitle(
-                L10n.text(if (done) L10n.historyDoneTitle else L10n.historyFailedTitle),
+                L10n.text(if (done) L10n.historyFinishedTitle else L10n.historyFailedTitle),
             )
             .setContentText(
                 L10n.text(

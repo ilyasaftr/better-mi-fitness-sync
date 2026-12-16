@@ -223,7 +223,7 @@
     <string name="background_unknown_status">Ismeretlen</string>
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Régebbi előzmények szinkronizálása</string>
-    <string name="history_sync_older_detail">Teljes előzmény, vagy válassz kezdődátumot</string>
+    <string name="history_sync_older_detail">30 napnál régebbi adatok pótlása</string>
     <string name="history_sheet_detail">Az összes engedélyezett mérőszám egyszeri szinkronizálása. A szokásos szinkronizálási tartomány %d nap marad. Tartsd nyitva az alkalmazást; ha leáll, folytathatod.</string>
     <string name="history_entire">Teljes előzmény</string>
     <string name="history_entire_detail">A legrégebbi Mi Fitness-adataidtól</string>
@@ -245,8 +245,13 @@
     <string name="history_stopped_detail">Leállt itt: %s. A már szinkronizált adatok megmaradnak.</string>
     <string name="history_failed_title">Az előzmények egy részét nem sikerült szinkronizálni</string>
     <string name="history_failed_detail">%d időszakot még újra kell próbálni. A már szinkronizált adatok megmaradnak.</string>
-    <string name="history_done_title">Előzmények szinkronizálva</string>
-    <string name="history_done_detail">Befejezve: %s. Koppints az újbóli szinkronizáláshoz.</string>
+    <string name="history_entire_synced_title">A teljes előzmény szinkronizálva</string>
+    <string name="history_entire_synced_detail">A teljes előzmény szinkronizálva · %s</string>
+    <string name="history_finished_title">Előzmény-szinkronizálás kész</string>
+    <string name="history_finished_detail">Befejezve: %s</string>
+    <string name="history_no_new_data_title">Nincs új adat ebben az időszakban</string>
+    <string name="history_no_new_data_detail">A kiválasztott időszakban nincs új szinkronizálnivaló.</string>
+    <string name="history_last_synced_detail">Utolsó szinkronizálás: %s, befejezve: %s</string>
     <string name="history_no_older_title">Nem található régebbi előzmény</string>
     <string name="history_no_older_detail">A Mi Fitnessben nincs a szokásos szinkronizálási tartománynál régebbi adat.</string>
     <string name="history_need_older">Régebbi adatra van szükséged? Szinkronizáld a régebbi előzményeket</string>

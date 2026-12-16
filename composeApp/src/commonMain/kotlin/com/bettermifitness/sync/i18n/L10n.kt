@@ -273,8 +273,13 @@ object L10n {
     val historyStoppedDetail get() = MR.strings.history_stopped_detail
     val historyFailedTitle get() = MR.strings.history_failed_title
     val historyFailedDetail get() = MR.strings.history_failed_detail
-    val historyDoneTitle get() = MR.strings.history_done_title
-    val historyDoneDetail get() = MR.strings.history_done_detail
+    val historyEntireSyncedTitle get() = MR.strings.history_entire_synced_title
+    val historyEntireSyncedDetail get() = MR.strings.history_entire_synced_detail
+    val historyFinishedTitle get() = MR.strings.history_finished_title
+    val historyFinishedDetail get() = MR.strings.history_finished_detail
+    val historyNoNewDataTitle get() = MR.strings.history_no_new_data_title
+    val historyNoNewDataDetail get() = MR.strings.history_no_new_data_detail
+    val historyLastSyncedDetail get() = MR.strings.history_last_synced_detail
     val historyNoOlderTitle get() = MR.strings.history_no_older_title
     val historyNoOlderDetail get() = MR.strings.history_no_older_detail
     val historyNeedOlder get() = MR.strings.history_need_older
