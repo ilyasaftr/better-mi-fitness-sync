@@ -8,7 +8,11 @@ struct SyncView: View {
     // run finishes while this screen is open, and a later standard
     // sync clears it so it never leaks into standard sync.
     @State private var historyCompletedThisSession = false
-    @State private var previousHistoryStatus = ""
+    // Track having seen the run in progress: opening this screen
+    // mid-run must still count, so the subtitle keeps naming the
+    // history range through completion instead of reverting to the
+    // standard range.
+    @State private var sawHistoryRunning = false
 
     private var history: HistorySnapshot { store.state.history }
 
@@ -39,6 +43,8 @@ struct SyncView: View {
 
                     if history.showsNeedOlderEntry(
                         standardSyncing: store.state.isSyncing,
+                        standardSyncDone: !store.state.metrics.isEmpty
+                            && store.state.metrics.allSatisfy { $0.kind == "success" },
                         hasMetrics: !store.state.metrics.isEmpty
                     ) {
                         Button(L10n.historyNeedOlder) { showHistorySheet = true }
@@ -139,11 +145,14 @@ struct SyncView: View {
                 )
             }
         }
-        .onChange(of: history.status) { newStatus in
-            if previousHistoryStatus == "RUNNING" && history.isCompleted {
+        .onAppear {
+            if history.isRunning { sawHistoryRunning = true }
+        }
+        .onChange(of: history.status) { _ in
+            if history.isRunning { sawHistoryRunning = true }
+            if sawHistoryRunning && history.isCompleted {
                 historyCompletedThisSession = true
             }
-            previousHistoryStatus = newStatus
         }
         .onChange(of: store.state.isSyncing) { syncing in
             if syncing { historyCompletedThisSession = false }

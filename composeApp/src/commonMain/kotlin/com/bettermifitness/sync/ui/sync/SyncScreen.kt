@@ -109,12 +109,16 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
     // run finishes while this screen is open, and a later standard
     // sync clears it so it never leaks into standard sync.
     var historyCompletedThisSession by remember { mutableStateOf(false) }
-    var previousHistoryStatus by remember { mutableStateOf(history.status) }
+    // Track having seen the run in progress, not just the previous
+    // status value: opening this screen mid-run must still count, so
+    // the subtitle keeps naming the history range through completion
+    // instead of reverting to the standard range.
+    var sawHistoryRunning by remember { mutableStateOf(history.isRunning) }
     LaunchedEffect(history.status) {
-        if (previousHistoryStatus == "RUNNING" && history.isCompleted) {
+        if (history.isRunning) sawHistoryRunning = true
+        if (sawHistoryRunning && history.isCompleted) {
             historyCompletedThisSession = true
         }
-        previousHistoryStatus = history.status
     }
     LaunchedEffect(state.isSyncing) {
         if (state.isSyncing) historyCompletedThisSession = false
@@ -216,7 +220,15 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (history.showsNeedOlderEntry(state.isSyncing, metrics.isNotEmpty())) {
+            val standardSyncDone = metrics.isNotEmpty() && metrics.all { metric ->
+                viewModel.stateFor(state.progress, metric.key) is SyncState.Success
+            }
+            if (history.showsNeedOlderEntry(
+                    standardSyncing = state.isSyncing,
+                    standardSyncDone = standardSyncDone,
+                    hasMetrics = metrics.isNotEmpty(),
+                )
+            ) {
                 TextButton(
                     onClick = { showHistorySheet = true },
                     modifier = Modifier.fillMaxWidth(),

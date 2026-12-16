@@ -34,10 +34,11 @@ data class HistoryUiState(
      * completed stay hidden so Activity remains a clean status card. */
     val needsAttention: Boolean get() = isRunning || canResume
 
-    /** Persisted signal that an entire-history run finished: completed
-     * status with the ENTIRE range choice. */
-    val entireHistoryCompleted: Boolean
-        get() = isCompleted && choice == "ENTIRE"
+    /** Persisted signal that an older-history run finished, any range
+     * choice. Only the last run is retained, so this is the signal
+     * that the user has already come through the older-history way. */
+    val hasCompletedHistoryRun: Boolean
+        get() = isCompleted
 
     /**
      * Sync screen history card: only in history mode. Running, stopped
@@ -56,15 +57,17 @@ data class HistoryUiState(
         needsAttention || (isCompleted && completedThisSession)
 
     /**
-     * "Need older data" entry: idle standard Sync screen only, and
-     * suppressed once entire history has completed. The Sync options
-     * entry stays available regardless.
+     * "Need older data" prompt: only once a standard sync has finished
+     * with every metric done, never before or during it, never in
+     * history mode, and never again after any older-history run has
+     * completed. The Sync options entry stays available regardless.
      */
     fun showsNeedOlderEntry(
         standardSyncing: Boolean,
+        standardSyncDone: Boolean,
         hasMetrics: Boolean,
-    ): Boolean = !isRunning && !canResume && !standardSyncing &&
-        hasMetrics && !entireHistoryCompleted
+    ): Boolean = !needsAttention && !standardSyncing && standardSyncDone &&
+        hasMetrics && !hasCompletedHistoryRun
 }
 
 fun HistorySyncState.toUiState(): HistoryUiState = HistoryUiState(

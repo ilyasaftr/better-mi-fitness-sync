@@ -26,8 +26,8 @@ struct HistorySnapshot {
     /// Home shows the history row only in these states; idle and
     /// completed stay hidden so Activity remains a clean status card.
     var needsAttention: Bool { isRunning || canResume }
-    /// Persisted signal that an entire-history run finished.
-    var entireHistoryCompleted: Bool { isCompleted && choice == "ENTIRE" }
+    /// Persisted signal that an older-history run finished, any range.
+    var hasCompletedHistoryRun: Bool { isCompleted }
 
     /// History card only in history mode; a completed result shows
     /// only transiently in the session where that run finished.
@@ -39,11 +39,15 @@ struct HistorySnapshot {
         needsAttention || (isCompleted && completedThisSession)
     }
 
-    /// Idle standard Sync screen only, suppressed after entire
-    /// history has completed.
-    func showsNeedOlderEntry(standardSyncing: Bool, hasMetrics: Bool) -> Bool {
-        !isRunning && !canResume && !standardSyncing && hasMetrics
-            && !entireHistoryCompleted
+    /// Only after a standard sync finishes all-done, never in history
+    /// mode, and never again after any older-history run completes.
+    func showsNeedOlderEntry(
+        standardSyncing: Bool,
+        standardSyncDone: Bool,
+        hasMetrics: Bool
+    ) -> Bool {
+        !needsAttention && !standardSyncing && standardSyncDone && hasMetrics
+            && !hasCompletedHistoryRun
     }
 
     init() {}

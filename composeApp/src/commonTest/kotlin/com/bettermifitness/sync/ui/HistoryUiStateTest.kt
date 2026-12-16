@@ -42,19 +42,64 @@ class HistoryUiStateTest {
     }
 
     @Test
-    fun needOlderEntrySuppressedAfterEntireHistoryCompletes() {
-        assertTrue(HistoryUiState().showsNeedOlderEntry(standardSyncing = false, hasMetrics = true))
-        assertFalse(
-            HistoryUiState(status = HistorySyncStatus.COMPLETED.name, choice = "ENTIRE")
-                .showsNeedOlderEntry(standardSyncing = false, hasMetrics = true),
+    fun needOlderEntryOnlyAfterStandardSyncDoneAndNeverAfterHistoryRun() {
+        fun entry(
+            state: HistoryUiState,
+            syncing: Boolean = false,
+            done: Boolean = true,
+            metrics: Boolean = true,
+        ) = state.showsNeedOlderEntry(
+            standardSyncing = syncing,
+            standardSyncDone = done,
+            hasMetrics = metrics,
         )
-        // A completed custom-range run does not suppress the entry.
-        assertTrue(
-            HistoryUiState(status = HistorySyncStatus.COMPLETED.name, choice = "CUSTOM")
-                .showsNeedOlderEntry(standardSyncing = false, hasMetrics = true),
-        )
-        assertFalse(HistoryUiState().showsNeedOlderEntry(standardSyncing = true, hasMetrics = true))
-        assertFalse(HistoryUiState().showsNeedOlderEntry(standardSyncing = false, hasMetrics = false))
+        // Standard sync finished all-done, history never completed.
+        assertTrue(entry(HistoryUiState()))
+        // Not before or during standard sync.
+        assertFalse(entry(HistoryUiState(), done = false))
+        assertFalse(entry(HistoryUiState(), syncing = true))
+        assertFalse(entry(HistoryUiState(), metrics = false))
+        // Any completed older-history run suppresses it for good,
+        // whatever range was chosen.
+        for (choice in listOf("ENTIRE", "DAYS_90", "YEAR_1", "CUSTOM")) {
+            assertFalse(
+                entry(
+                    HistoryUiState(
+                        status = HistorySyncStatus.COMPLETED.name,
+                        choice = choice,
+                    ),
+                ),
+            )
+        }
+        // Never in history mode.
+        for (status in listOf(
+            HistorySyncStatus.RUNNING,
+            HistorySyncStatus.STOPPED,
+            HistorySyncStatus.FAILED,
+        )) {
+            assertFalse(entry(HistoryUiState(status = status.name)))
+        }
+    }
+
+    @Test
+    fun historySubtitleFollowsHistoryModeAndTransientCompletion() {
+        // History mode always names the history range.
+        for (status in listOf(
+            HistorySyncStatus.RUNNING,
+            HistorySyncStatus.STOPPED,
+            HistorySyncStatus.FAILED,
+        )) {
+            assertTrue(
+                HistoryUiState(status = status.name)
+                    .showsHistorySubtitle(completedThisSession = false),
+            )
+        }
+        // Transient completion keeps the history range; a completed
+        // run from an earlier session does not leak into standard sync.
+        val completed = HistoryUiState(status = HistorySyncStatus.COMPLETED.name)
+        assertTrue(completed.showsHistorySubtitle(completedThisSession = true))
+        assertFalse(completed.showsHistorySubtitle(completedThisSession = false))
+        assertFalse(HistoryUiState().showsHistorySubtitle(completedThisSession = true))
     }
 
     @Test
