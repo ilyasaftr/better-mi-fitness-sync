@@ -38,6 +38,8 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.supervisorScope
@@ -233,6 +235,18 @@ class HealthRepository(
         }
     }
 
+    private fun needsOverlapCorrection(enabled: Set<String>): Boolean =
+        "steps" in enabled || "distance" in enabled || "active_calories" in enabled
+
+    private suspend fun SharedFetch<List<WorkoutSession>>.getOrEmpty(): List<WorkoutSession> =
+        try {
+            get()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+
     private suspend fun syncAllBoundInner(
         from: String,
         to: String,
@@ -267,22 +281,22 @@ class HealthRepository(
                     fetchSemaphore.withPermit { fetchAllByTime("steps", from, to) }
                 }
             } else null
-            // Workouts parsed once for the steps/distance/calories overlap correction
-            // (issue #51): the hourly streams already contain workout-period values.
-            // Isolated failure: a fetch error only skips the correction, and the
-            // workouts metric still fetches independently below.
-            val overlapWorkouts = if ("workouts" in enabled &&
-                ("steps" in enabled || "distance" in enabled || "active_calories" in enabled)
-            ) {
-                async {
-                    try {
-                        fetchSemaphore.withPermit {
-                            MiFitnessParsers.parseWorkouts(api.getSportRecordsByTime(activityFrom(from), to))
-                        }
-                    } catch (_: Exception) {
-                        emptyList()
+            // Sport records fetched once, shared by the steps/distance/calories
+            // overlap correction (issue #51: the hourly streams already contain
+            // workout-period values) and the workouts metric. SharedFetch keeps
+            // AuthExpired uncached so the workouts metric's auth retry refetches
+            // after a session refresh instead of observing the stale failure.
+            val sportWorkouts = if ("workouts" in enabled) {
+                SharedFetch {
+                    fetchSemaphore.withPermit {
+                        MiFitnessParsers.parseWorkouts(api.getSportRecordsByTime(activityFrom(from), to))
                     }
                 }
+            } else null
+            // Isolated failure: a fetch error only skips the correction; the
+            // workouts metric still observes (and reports) the same failure.
+            val overlapWorkouts = if (sportWorkouts != null && needsOverlapCorrection(enabled)) {
+                async { sportWorkouts.getOrEmpty() }
             } else null
             // HR rows (continuous plus manual spot checks) fetched once, shared with workouts.
             val hrRows = if ("heart_rate" in enabled || "workouts" in enabled) {
@@ -354,7 +368,7 @@ class HealthRepository(
                 async { if (windowBound) syncWeightWindow(from, to) else syncWeightBidirectional() }
             } else null
             val workouts = if ("workouts" in enabled) {
-                async { syncWorkouts(from, to, hrRows!!, hrManualRows!!, syncedState!!) }
+                async { syncWorkouts(sportWorkouts!!, hrRows!!, hrManualRows!!, syncedState!!) }
             } else null
             val bloodPressure = if ("blood_pressure" in enabled) {
                 async { syncBloodPressure(from, to, windowBound) }
@@ -1071,16 +1085,13 @@ class HealthRepository(
     }
 
     private suspend fun syncWorkouts(
-        from: String,
-        to: String,
+        sportWorkouts: SharedFetch<List<WorkoutSession>>,
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         syncedState: Result<BoundSyncedWorkoutState>,
     ) {
         runMetric("workouts") {
-            val parsed = MiFitnessParsers.parseWorkouts(
-                fetchSemaphore.withPermit { api.getSportRecordsByTime(activityFrom(from), to) },
-            )
+            val parsed = sportWorkouts.get()
             // Shared HR rows including manual spot checks — attach when FDS is sparse.
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(
                 hrRows.await().map { it.toRaw() } + hrManualRows.await().map { it.toRaw() },
@@ -1348,7 +1359,16 @@ class HealthRepository(
 
     /**
      * FDS GPS/record/recover + cloud HR overlap. Failures leave partial detail so summary still syncs.
-     * One shared FDS client per sync (engine/TLS setup once, not per workout).
+     * One shared FDS client per sync (engine/TLS setup once, not per workout);
+     * FdsClient/MiDataClient hold no per-request mutable state (immutable
+     * credentials, per-request signer state, Ktor clients), so concurrent
+     * downloads on one client are safe.
+     *
+     * Enrichment runs parallel under the shared fetch semaphore: total Mi
+     * concurrency stays at [MAX_CONCURRENT_FETCHES] across metric fetches and
+     * FDS downloads combined, so parallelizing cannot raise the request rate
+     * the semaphore exists to bound. Results stay in session order, which
+     * processWorkouts relies on to pair enrichment with its pending workout.
      */
     private suspend fun enrichWorkouts(
         sessions: List<WorkoutSession>,
@@ -1357,7 +1377,7 @@ class HealthRepository(
         if (sessions.isEmpty()) return emptyList()
         val fds = com.mifitness.miclient.fds.FdsClient(api.dataClient())
         try {
-            return sessions.map { session ->
+            return sessions.mapConcurrent(fetchSemaphore) { session ->
                 enrichOneWorkout(session, hrSamples, fds)
             }
         } finally {
@@ -1622,7 +1642,12 @@ class HealthRepository(
             }
         }
 
-        val outcomes = probes.map { spec -> probeKey(spec) }
+        // Probe keys in parallel; probeKey bounds each request with the fetch
+        // semaphore and logs its own outcome, and awaitAll keeps outcomes in
+        // probe order so the decision logic below is unchanged.
+        val outcomes = coroutineScope {
+            probes.map { spec -> async { probeKey(spec) } }.awaitAll()
+        }
         LocalStoreLog.info(
             HistoryProbeDecision.formatDecisionLine(endEpochSeconds, outcomes),
         )
@@ -1800,7 +1825,7 @@ class HealthRepository(
  * `executeWithAuthRetry` refreshes the session, the retry must fetch again
  * rather than observe the pre-refresh failure.
  */
-private class SharedFetch<T>(private val fetch: suspend () -> T) {
+internal class SharedFetch<T>(private val fetch: suspend () -> T) {
     private val mutex = Mutex()
     private var cached: T? = null
     private var failure: Exception? = null
@@ -1819,4 +1844,17 @@ private class SharedFetch<T>(private val fetch: suspend () -> T) {
             throw e
         }
     }
+}
+
+/**
+ * Order-preserving parallel map bounded by [semaphore]: at most as many
+ * [transform] calls run at once as the semaphore has permits, results come
+ * back in input order, and cancellation of the caller cancels in-flight and
+ * queued work instead of being swallowed.
+ */
+internal suspend fun <T, R> List<T>.mapConcurrent(
+    semaphore: Semaphore,
+    transform: suspend (T) -> R,
+): List<R> = coroutineScope {
+    map { item -> async { semaphore.withPermit { transform(item) } } }.awaitAll()
 }
