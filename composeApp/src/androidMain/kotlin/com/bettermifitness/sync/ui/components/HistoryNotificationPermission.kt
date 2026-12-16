@@ -1,5 +1,10 @@
 package com.bettermifitness.sync.ui.components
 
+/**
+ * Returns a callback that asks for notification permission when a history
+ * sync starts (Android 13+), so progress can show outside the app.
+ */
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -11,7 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 
 @Composable
-actual fun rememberHistoryNotificationPermissionRequester(): () -> Unit {
+fun rememberHistoryNotificationPermissionRequester(): () -> Unit {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
