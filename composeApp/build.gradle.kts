@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -8,6 +9,12 @@ plugins {
     alias(libs.plugins.sqldelight)
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.mokoResources)
+}
+
+// Compose UI is Android-only (iOS is native SwiftUI), so the Compose
+// compiler must not run on the iOS targets, which have no Compose runtime.
+composeCompiler {
+    targetKotlinPlatforms.set(setOf(KotlinPlatformType.androidJvm))
 }
 
 kotlin {
