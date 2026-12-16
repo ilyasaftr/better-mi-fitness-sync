@@ -113,7 +113,7 @@ class HealthRepository(
     private val destinationWriter = HealthDestinationWriter(
         store = localStore,
         healthWriter = healthWriter,
-        deleteRecords = healthWriter::deleteRecords,
+        deleter = healthWriter,
     )
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())

@@ -3,6 +3,7 @@ package com.bettermifitness.sync.data.preferences
 import com.bettermifitness.sync.sync.SyncMethod
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 
 /** ISP: auth token + credentials used by sync policy. */
@@ -72,6 +73,11 @@ interface SyncPreferencesPort {
     suspend fun updateLastBackgroundSync(timestamp: String)
     suspend fun updateLastSyncOutcome(status: String, message: String?)
     suspend fun updateLastBackgroundSyncOutcome(status: String, message: String?)
+}
+
+/** ISP: read-only hot preferences snapshot for screens. */
+interface UserPrefsSnapshotPort {
+    val snapshot: StateFlow<UserPrefsSnapshot>
 }
 
 /**

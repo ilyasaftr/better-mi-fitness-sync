@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.bettermifitness.sync.health.WorkoutWritePlanner
+import com.bettermifitness.sync.sync.MetricKeys
 import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,7 @@ private val prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
  */
 class SyncPreferences(
     private val dataStore: DataStore<Preferences>,
-) : SyncPreferencesPort, SyncedWorkoutStore, HistorySyncStore {
+) : SyncPreferencesPort, SyncedWorkoutStore, HistorySyncStore, UserPrefsSnapshotPort {
     val lastSyncTime: Flow<String?> = dataStore.data.map { it[LAST_SYNC_KEY] }
 
     val lastBackgroundSyncTime: Flow<String?> = dataStore.data.map { it[LAST_BACKGROUND_SYNC_KEY] }
@@ -85,7 +86,7 @@ class SyncPreferences(
      * draw; collectors created later observe the latest value immediately.
      * Sync/config writes still go through the suspend setters below.
      */
-    val snapshot: StateFlow<UserPrefsSnapshot> = combine(
+    override val snapshot: StateFlow<UserPrefsSnapshot> = combine(
         enabledMetrics,
         syncRangeDays,
         autoSync,
@@ -347,21 +348,7 @@ class SyncPreferences(
     }
 
     companion object {
-        val ALL_METRIC_KEYS = setOf(
-            "heart_rate",
-            "resting_heart_rate",
-            "sleep",
-            "hrv",
-            "steps",
-            "distance",
-            "active_calories",
-            "spo2",
-            "weight",
-            "workouts",
-            "blood_pressure",
-            "temperature",
-            "vo2_max",
-        )
+        val ALL_METRIC_KEYS: Set<String> = MetricKeys.ALL
 
         private val LAST_SYNC_KEY = stringPreferencesKey("last_sync_time")
         private val LAST_BACKGROUND_SYNC_KEY = stringPreferencesKey("last_background_sync_time")

@@ -1,6 +1,7 @@
 package com.bettermifitness.sync.data.localstore
 
 import com.bettermifitness.sync.data.api.SleepSession
+import com.bettermifitness.sync.sync.MetricKeys
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -14,10 +15,10 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 internal object RecordPayloads {
 
-    private const val METRIC_BP_SYSTOLIC = "blood_pressure_systolic"
-    private const val METRIC_BP_DIASTOLIC = "blood_pressure_diastolic"
-    private const val METRIC_BODY_TEMPERATURE = "body_temperature"
-    private const val METRIC_SKIN_TEMPERATURE = "skin_temperature"
+    private const val METRIC_BP_SYSTOLIC = MetricKeys.BLOOD_PRESSURE_SYSTOLIC
+    private const val METRIC_BP_DIASTOLIC = MetricKeys.BLOOD_PRESSURE_DIASTOLIC
+    private const val METRIC_BODY_TEMPERATURE = MetricKeys.BODY_TEMPERATURE
+    private const val METRIC_SKIN_TEMPERATURE = MetricKeys.SKIN_TEMPERATURE
 
     private val json = Json { ignoreUnknownKeys = true }
 

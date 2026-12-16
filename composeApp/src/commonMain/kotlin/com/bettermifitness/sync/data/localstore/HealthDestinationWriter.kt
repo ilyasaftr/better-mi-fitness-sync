@@ -1,5 +1,6 @@
 package com.bettermifitness.sync.data.localstore
 
+import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthRecordIds
 import com.bettermifitness.sync.health.HealthRecordRef
 import com.bettermifitness.sync.health.HealthSampleWriter
@@ -46,7 +47,7 @@ data class DestinationWriteResult(
 class HealthDestinationWriter(
     private val store: LocalHealthRecordStore,
     private val healthWriter: HealthSampleWriter,
-    private val deleteRecords: suspend (List<HealthRecordRef>) -> Unit,
+    private val deleter: HealthRecordDeleter,
 ) {
     /**
      * Writes every pending record of [familyMetrics] (store metric names,
@@ -269,7 +270,7 @@ class HealthDestinationWriter(
                     candidateIds = CloudRecordMapper.deleteCandidateIds(item.record),
                 )
             }
-        if (refs.isNotEmpty()) deleteRecords(refs)
+        if (refs.isNotEmpty()) deleter.deleteRecords(refs)
     }
 
     /**

@@ -2,10 +2,10 @@ package com.bettermifitness.sync.ui.sync
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.bettermifitness.sync.data.preferences.SyncPreferences
-import com.bettermifitness.sync.data.repository.HealthRepository
+import com.bettermifitness.sync.data.preferences.UserPrefsSnapshotPort
 import com.bettermifitness.sync.data.repository.SyncProgress
 import com.bettermifitness.sync.data.repository.SyncState
+import com.bettermifitness.sync.data.repository.stateForKey
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.i18n.L10n
@@ -53,10 +53,9 @@ data class SyncUiState(
  * Does **not** own single-flight — [SyncCoordinator.run] is the only gate.
  */
 class SyncViewModel(
-    private val repository: HealthRepository,
     private val healthAvailability: HealthAvailability,
     private val healthPermissions: HealthPermissionRequester,
-    private val syncPreferences: SyncPreferences,
+    private val syncPreferences: UserPrefsSnapshotPort,
     private val syncCoordinator: SyncCoordinator,
     private val historyEngine: HistorySyncEngine,
 ) : ViewModel() {
@@ -67,7 +66,7 @@ class SyncViewModel(
 
     val uiState: StateFlow<SyncUiState> = combine(
         local,
-        repository.syncProgress,
+        syncCoordinator.syncProgress,
         syncPreferences.snapshot,
         syncCoordinator.isRunning,
         historyEngine.state,
@@ -228,22 +227,8 @@ class SyncViewModel(
         }
     }
 
-    fun stateFor(progress: SyncProgress, key: String): SyncState = when (key) {
-        "heart_rate" -> progress.heartRate
-        "resting_heart_rate" -> progress.restingHeartRate
-        "sleep" -> progress.sleep
-        "hrv" -> progress.hrv
-        "steps" -> progress.steps
-        "distance" -> progress.distance
-        "active_calories" -> progress.activeCalories
-        "spo2" -> progress.spo2
-        "weight" -> progress.weight
-        "workouts" -> progress.workouts
-        "blood_pressure" -> progress.bloodPressure
-        "temperature" -> progress.temperature
-        "vo2_max" -> progress.vo2Max
-        else -> SyncState.Idle
-    }
+    fun stateFor(progress: SyncProgress, key: String): SyncState =
+        progress.stateForKey(key) ?: SyncState.Idle
 
     /** Health check only — never auto-starts sync on screen enter (spam-safe). */
     private suspend fun checkHealthReadiness() {

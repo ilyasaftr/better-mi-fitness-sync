@@ -1,15 +1,13 @@
 package com.bettermifitness.sync.sync
 
 import com.bettermifitness.sync.data.preferences.CredentialsPort
-import com.bettermifitness.sync.data.preferences.CredentialsStore
-import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
 import com.bettermifitness.sync.data.repository.HealthSyncRunner
+import com.bettermifitness.sync.data.repository.SyncProgress
 import com.bettermifitness.sync.data.repository.SyncRunResult
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
-import com.bettermifitness.sync.health.HealthStore
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,21 +33,6 @@ class SyncCoordinator(
     private val healthPermissions: HealthPermissionRequester,
     private val repository: HealthSyncRunner,
 ) {
-    constructor(
-        session: SyncSessionPort,
-        credentials: CredentialsStore,
-        syncPreferences: SyncPreferences,
-        healthStore: HealthStore,
-        repository: HealthSyncRunner,
-    ) : this(
-        session = session,
-        credentials = credentials,
-        syncPreferences = syncPreferences,
-        healthAvailability = healthStore,
-        healthPermissions = healthStore,
-        repository = repository,
-    )
-
     private val runMutex = Mutex()
 
     /**
@@ -66,6 +49,10 @@ class SyncCoordinator(
     /** True while a [run] holds the single-flight lock (including permission prompts). */
     val isRunning: StateFlow<Boolean>
         field = MutableStateFlow(false)
+
+    /** Per-metric progress of the current/last run, from the runner. */
+    val syncProgress: StateFlow<SyncProgress>
+        get() = repository.syncProgress
 
     /** Last finished outcome (not [SyncOutcome.AlreadyRunning]). */
     val lastOutcome: StateFlow<SyncOutcome?>

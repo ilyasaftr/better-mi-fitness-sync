@@ -15,6 +15,7 @@ import com.bettermifitness.sync.data.api.Vo2MaxSample
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
+import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthRecordRef
 import com.bettermifitness.sync.health.HealthSampleWriter
 import kotlin.test.Test
@@ -27,7 +28,7 @@ class HealthDestinationWriterTest {
     private val now = 1_800_000_000L
     private val t = 1_700_000_100L // inside a 5-minute HR window
 
-    private class FakeHealthWriter : HealthSampleWriter {
+    private class FakeHealthWriter : HealthSampleWriter, HealthRecordDeleter {
         var failNextWrite = false
         val heartRateWrites = mutableListOf<List<HeartRateSample>>()
         val stepsWrites = mutableListOf<List<StepsRecord>>()
@@ -77,6 +78,10 @@ class HealthDestinationWriterTest {
         override suspend fun writeTemperature(samples: List<TemperatureSample>) = maybeFail()
         override suspend fun writeVo2Max(samples: List<Vo2MaxSample>) = maybeFail()
         override suspend fun writeHrv(samples: List<HrvSample>) = maybeFail()
+
+        override suspend fun deleteRecords(refs: List<HealthRecordRef>) {
+            deletedRefs += refs
+        }
     }
 
     @Test
@@ -397,7 +402,7 @@ class HealthDestinationWriterTest {
     private fun writer(
         store: LocalHealthRecordStore,
         fake: FakeHealthWriter,
-    ) = HealthDestinationWriter(store, fake) { refs -> fake.deletedRefs += refs }
+    ) = HealthDestinationWriter(store, fake, fake)
 
     private suspend fun withStore(block: suspend (LocalHealthRecordStore) -> Unit) {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)

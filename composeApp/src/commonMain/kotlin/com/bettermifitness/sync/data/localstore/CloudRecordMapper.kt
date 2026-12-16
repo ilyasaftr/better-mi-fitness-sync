@@ -14,13 +14,10 @@ import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthRecordIds
+import com.bettermifitness.sync.sync.MetricKeys
 import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Maps parsed Mi Cloud records to local-store records and back.
@@ -44,27 +41,25 @@ object CloudRecordMapper {
     /** Interval value was reduced by workout-overlap subtraction (issue #51). */
     const val FLAG_WORKOUT_ADJUSTED = 1L
 
-    const val METRIC_HEART_RATE = "heart_rate"
-    const val METRIC_RESTING_HEART_RATE = "resting_heart_rate"
-    const val METRIC_SLEEP = "sleep"
-    const val METRIC_HRV = "hrv"
-    const val METRIC_STEPS = "steps"
-    const val METRIC_DISTANCE = "distance"
-    const val METRIC_ACTIVE_CALORIES = "active_calories"
-    const val METRIC_SPO2 = "spo2"
-    const val METRIC_WEIGHT = "weight"
-    const val METRIC_WORKOUTS = "workouts"
-    const val METRIC_BLOOD_PRESSURE = "blood_pressure"
-    const val METRIC_TEMPERATURE = "temperature"
-    const val METRIC_VO2_MAX = "vo2_max"
+    const val METRIC_HEART_RATE = MetricKeys.HEART_RATE
+    const val METRIC_RESTING_HEART_RATE = MetricKeys.RESTING_HEART_RATE
+    const val METRIC_SLEEP = MetricKeys.SLEEP
+    const val METRIC_HRV = MetricKeys.HRV
+    const val METRIC_STEPS = MetricKeys.STEPS
+    const val METRIC_DISTANCE = MetricKeys.DISTANCE
+    const val METRIC_ACTIVE_CALORIES = MetricKeys.ACTIVE_CALORIES
+    const val METRIC_SPO2 = MetricKeys.SPO2
+    const val METRIC_WEIGHT = MetricKeys.WEIGHT
+    const val METRIC_WORKOUTS = MetricKeys.WORKOUTS
+    const val METRIC_BLOOD_PRESSURE = MetricKeys.BLOOD_PRESSURE
+    const val METRIC_TEMPERATURE = MetricKeys.TEMPERATURE
+    const val METRIC_VO2_MAX = MetricKeys.VO2_MAX
 
-    private const val METRIC_BP_SYSTOLIC = "blood_pressure_systolic"
-    private const val METRIC_BP_DIASTOLIC = "blood_pressure_diastolic"
-    private const val METRIC_BP_PULSE = "blood_pressure_pulse"
-    private const val METRIC_BODY_TEMPERATURE = "body_temperature"
-    private const val METRIC_SKIN_TEMPERATURE = "skin_temperature"
-
-    private val json = Json { ignoreUnknownKeys = true }
+    private const val METRIC_BP_SYSTOLIC = MetricKeys.BLOOD_PRESSURE_SYSTOLIC
+    private const val METRIC_BP_DIASTOLIC = MetricKeys.BLOOD_PRESSURE_DIASTOLIC
+    private const val METRIC_BP_PULSE = MetricKeys.BLOOD_PRESSURE_PULSE
+    private const val METRIC_BODY_TEMPERATURE = MetricKeys.BODY_TEMPERATURE
+    private const val METRIC_SKIN_TEMPERATURE = MetricKeys.SKIN_TEMPERATURE
 
     /** Store metrics that make up one sync metric's destination family. */
     fun familyMetrics(syncMetricKey: String): Set<String> = when (syncMetricKey) {

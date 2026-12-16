@@ -10,6 +10,8 @@ import com.bettermifitness.sync.data.preferences.ReloginStateStore
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
+import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
+import com.bettermifitness.sync.data.preferences.UserPrefsSnapshotPort
 import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
 import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.data.preferences.AvatarStore
@@ -18,6 +20,7 @@ import com.bettermifitness.sync.data.repository.HealthRepository
 import com.bettermifitness.sync.data.repository.HealthSyncRunner
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
+import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthWriter
@@ -42,6 +45,8 @@ fun commonAppModule(): Module = module {
     single<CredentialsPort> { get<CredentialsStore>() }
     single { SyncPreferences(get()) }
     single<SyncPreferencesPort> { get<SyncPreferences>() }
+    single<UserPrefsSnapshotPort> { get<SyncPreferences>() }
+    single<SyncedWorkoutStore> { get<SyncPreferences>() }
     single { ReloginStateStore(get()) }
     single<ReloginStatePort> { get<ReloginStateStore>() }
     single {
@@ -77,13 +82,14 @@ fun commonAppModule(): Module = module {
     single<com.bettermifitness.sync.health.HealthWeightReader> { get<HealthWriter>() }
     single<HealthAvailability> { get<HealthWriter>() }
     single<HealthPermissionRequester> { get<HealthWriter>() }
+    single<HealthRecordDeleter> { get<HealthWriter>() }
 
     // Local-first record store. Cloud sync ingests into it and Health
     // is written from it by the destination writer (PR B).
     single { HealthRecordDatabase(get()) }
     single { LocalHealthRecordStore(get(), get()) }
 
-    single { HealthRepository(get(), get<HealthStore>(), get<SyncPreferences>(), get()) }
+    single { HealthRepository(get(), get<HealthStore>(), get<SyncedWorkoutStore>(), get()) }
     single<HealthSyncRunner> { get<HealthRepository>() }
     single {
         SyncCoordinator(
