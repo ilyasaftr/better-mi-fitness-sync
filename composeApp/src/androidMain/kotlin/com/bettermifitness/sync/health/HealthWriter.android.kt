@@ -506,6 +506,86 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         insertChunked(records)
     }
 
+    /**
+     * Best-effort delete by clientRecordId before a correction rewrite.
+     * Health Connect fails a whole delete transaction when one ID does
+     * not exist, so chunk failures fall back to per-ID deletes and a
+     * missing record never blocks the replacement insert.
+     */
+    actual override suspend fun deleteRecords(refs: List<HealthRecordRef>) {
+        val byType = mutableMapOf<kotlin.reflect.KClass<out androidx.health.connect.client.records.Record>, MutableSet<String>>()
+        for (ref in refs) {
+            for ((type, id) in androidDeleteTargets(ref)) {
+                byType.getOrPut(type) { mutableSetOf() } += id
+            }
+        }
+        for ((type, ids) in byType) {
+            for (chunk in ids.chunked(500)) {
+                try {
+                    client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = chunk)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    for (id in chunk) {
+                        try {
+                            client.deleteRecords(
+                                type,
+                                recordIdsList = emptyList(),
+                                clientRecordIdsList = listOf(id),
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "could not delete $id before rewrite", e)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Health Connect record type + clientRecordId pairs for one ref. */
+    private fun androidDeleteTargets(
+        ref: HealthRecordRef,
+    ): List<Pair<kotlin.reflect.KClass<out androidx.health.connect.client.records.Record>, String>> {
+        // Android heart rate lives in 5-minute window records, not
+        // per-sample records.
+        if (ref.metric == "heart_rate") {
+            val windowId = HealthRecordIds.heartRateWindow(
+                HealthRecordIds.heartRateWindowStart(ref.timestampSeconds),
+            )
+            return listOf(HeartRateRecord::class to windowId)
+        }
+        return ref.candidateIds.mapNotNull { id ->
+            val type = when {
+                id.startsWith("mifit-rhr-") -> RestingHeartRateRecord::class
+                // Sleep is one session record; in-bed/stage IDs are iOS-only.
+                id.startsWith("mifit-sleep-inbed-") || id.startsWith("mifit-sleep-stage-") -> null
+                id.startsWith("mifit-sleep-") -> SleepSessionRecord::class
+                id.startsWith("mifit-steps-") -> HcStepsRecord::class
+                id.startsWith("mifit-dist-") -> DistanceRecord::class
+                id.startsWith("mifit-kcal-") -> ActiveCaloriesBurnedRecord::class
+                id.startsWith("mifit-spo2-") -> OxygenSaturationRecord::class
+                id.startsWith("mifit-weight-") -> WeightRecord::class
+                id.startsWith("mifit-bodyfat-") -> BodyFatRecord::class
+                id.startsWith("mifit-lean-mass-") -> LeanBodyMassRecord::class
+                id.startsWith("mifit-water-mass-") -> BodyWaterMassRecord::class
+                id.startsWith("mifit-bone-mass-") -> BoneMassRecord::class
+                id.startsWith("mifit-basal-metabolic-rate-") -> BasalMetabolicRateRecord::class
+                id.startsWith("mifit-workout-") -> ExerciseSessionRecord::class
+                id.startsWith("mifit-bp-") -> BloodPressureRecord::class
+                id.startsWith("mifit-bodytemp-") -> BodyTemperatureRecord::class
+                id.startsWith("mifit-skintemp-") -> SkinTemperatureRecord::class
+                id.startsWith("mifit-vo2max-") -> Vo2MaxRecord::class
+                id.startsWith("mifit-hrv-") -> HeartRateVariabilityRmssdRecord::class
+                // BMI and the remaining composition values have no
+                // Health Connect record; nothing was written for them.
+                else -> null
+            }
+            type?.let { it to id }
+        }
+    }
+
     actual override suspend fun readLatestWeight(): WeightMeasurement? {
         if (!isAvailable()) return null
         return weightHealthStore.readLatestWeight()

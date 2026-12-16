@@ -3,8 +3,12 @@ import ComposeApp
 
 struct SettingsView: View {
     @StateObject private var store = SettingsStore()
+    @State private var showEraseConfirm = false
+    @State private var showLogoutConfirm = false
     /// Called after logout so RootView can return to login.
     var onLogout: (() -> Void)? = nil
+    var onOpenSync: (() -> Void)? = nil
+    @State private var showHistorySheet = false
 
     private let rangeOptions = [1, 7, 14, 30]
 
@@ -36,6 +40,16 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    HistoryActionRow(history: store.state.history) {
+                        if store.state.history.isRunning {
+                            onOpenSync?()
+                        } else if store.state.history.canResume {
+                            store.resumeHistory()
+                            onOpenSync?()
+                        } else {
+                            showHistorySheet = true
+                        }
+                    }
                 }
 
                 Section(L10n.settingsSectionAutoSync) {
@@ -97,9 +111,62 @@ struct SettingsView: View {
                 }
             }
 
+            Section(L10n.settingsSectionLocalData) {
+                if let label = store.state.localDataLabel {
+                    Text(label)
+                        .foregroundStyle(Brand.secondaryLabel)
+                } else {
+                    ProgressView()
+                }
+                Button(L10n.settingsEraseLocalData, role: .destructive) {
+                    showEraseConfirm = true
+                }
+                .disabled(
+                    store.state.erasingLocalData ||
+                        (store.state.localRecordCount ?? 0) == 0
+                )
+                // Anchored to the Erase row itself: attaching this to
+                // the whole List made iOS present it as a detached
+                // popover at the top of the screen.
+                .confirmationDialog(
+                    L10n.settingsEraseLocalData,
+                    isPresented: $showEraseConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button(L10n.settingsEraseLocalData, role: .destructive) {
+                        store.eraseLocalData()
+                    }
+                    Button(L10n.commonCancel, role: .cancel) {}
+                } message: {
+                    Text(L10n.settingsEraseLocalDataConfirm(store.state.healthServiceName))
+                }
+                if let message = store.state.localDataMessage {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(
+                            store.state.localDataIsError ? Brand.danger : Brand.secondaryLabel
+                        )
+                }
+            }
+
             Section(L10n.settingsSectionAccount) {
                 Button(L10n.settingsLogOut, role: .destructive) {
-                    store.logout()
+                    showLogoutConfirm = true
+                }
+                // Anchored to the Log out row itself, like Erase above:
+                // attaching this to the whole List made iOS present it
+                // as a detached popover at the top of the screen.
+                .confirmationDialog(
+                    L10n.settingsLogOut,
+                    isPresented: $showLogoutConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button(L10n.settingsLogOut, role: .destructive) {
+                        store.logout()
+                    }
+                    Button(L10n.commonCancel, role: .cancel) {}
+                } message: {
+                    Text(L10n.settingsLogOutConfirm)
                 }
                 if let logoutError = store.state.logoutError {
                     Text(logoutError)
@@ -119,6 +186,16 @@ struct SettingsView: View {
                             .foregroundStyle(Brand.primary)
                     }
                 }
+            }
+        }
+        .sheet(isPresented: $showHistorySheet) {
+            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart, customEnd in
+                store.startHistory(
+                    choice: choice,
+                    customStartEpochSeconds: customStart,
+                    customEndEpochSeconds: customEnd
+                )
+                onOpenSync?()
             }
         }
         .navigationTitle(L10n.settingsTitle)

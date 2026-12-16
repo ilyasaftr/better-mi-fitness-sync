@@ -21,9 +21,14 @@ sealed class MiApiException(
         cause: Throwable? = null,
     ) : MiApiException(message, cause)
 
-    /** HTTP 429 or similar. */
+    /**
+     * HTTP 429 or similar. [retryAfterSeconds] carries the server
+     * Retry-After header (delta-seconds form) when present, so
+     * callers that wait-and-retry can honor it.
+     */
     class RateLimited(
         message: String = "Mi cloud rate limited the request",
+        val retryAfterSeconds: Long? = null,
     ) : MiApiException(message)
 
     /** Non-success HTTP or business code that is not clearly auth. */

@@ -1,0 +1,304 @@
+-- Local-first health record store (Option A foundation).
+--
+-- Generalized from PR #89's direct_activity_record: the store is fed by
+-- exactly one configured sync method (Mi Cloud or direct Bluetooth, never
+-- both), so records carry their source as provenance only. There is no
+-- cross-source merging anywhere in this schema.
+--
+-- healthWritten is replaced by record_destination: Health is one
+-- destination today, export/dashboard can be added without schema surgery.
+
+CREATE TABLE health_record (
+    accountId TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    identityHash TEXT NOT NULL,
+    deviceId TEXT,
+    fileId TEXT,
+    ingestRunId TEXT,
+    metric TEXT NOT NULL,
+    timestampSeconds INTEGER NOT NULL,
+    endTimestampSeconds INTEGER,
+    timezoneQuarterHours INTEGER,
+    metricValue REAL,
+    source TEXT NOT NULL,
+    payloadJson TEXT NOT NULL,
+    -- Ingest flags (e.g. workout-overlap-adjusted interval values).
+    -- Part of record content: a flag change is a correction.
+    flags INTEGER NOT NULL DEFAULT 0,
+    observedAtSeconds INTEGER NOT NULL,
+    PRIMARY KEY (accountId, fingerprint)
+);
+
+-- Linked identity: deterministic hash of (accountId, metric,
+-- canonicalStart, canonicalEnd), unique per account. Value and source
+-- are not part of identity, so a corrected value, or the same record
+-- re-delivered by the other source after a method switch, updates the
+-- same row instead of double-counting.
+CREATE UNIQUE INDEX health_record_identity
+    ON health_record(accountId, identityHash);
+
+-- Natural key index for range queries.
+CREATE INDEX health_record_natural_key
+    ON health_record(accountId, metric, timestampSeconds, endTimestampSeconds);
+
+CREATE TABLE record_destination (
+    accountId TEXT NOT NULL,
+    recordFingerprint TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    state TEXT NOT NULL,
+    needsRewrite INTEGER NOT NULL DEFAULT 0,
+    externalId TEXT,
+    writtenAtSeconds INTEGER,
+    lastError TEXT,
+    PRIMARY KEY (accountId, recordFingerprint, destination)
+);
+
+CREATE INDEX record_destination_pending
+    ON record_destination(accountId, destination, state);
+
+CREATE TABLE sync_run (
+    id TEXT NOT NULL,
+    accountId TEXT NOT NULL,
+    method TEXT NOT NULL,
+    startedAtSeconds INTEGER NOT NULL,
+    finishedAtSeconds INTEGER,
+    insertedCount INTEGER NOT NULL DEFAULT 0,
+    duplicateCount INTEGER NOT NULL DEFAULT 0,
+    correctedCount INTEGER NOT NULL DEFAULT 0,
+    writtenCount INTEGER NOT NULL DEFAULT 0,
+    failedCount INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    PRIMARY KEY (id)
+);
+
+CREATE INDEX sync_run_account_started
+    ON sync_run(accountId, startedAtSeconds);
+
+insertRecord:
+INSERT INTO health_record (
+    accountId,
+    fingerprint,
+    identityHash,
+    deviceId,
+    fileId,
+    ingestRunId,
+    metric,
+    timestampSeconds,
+    endTimestampSeconds,
+    timezoneQuarterHours,
+    metricValue,
+    source,
+    payloadJson,
+    flags,
+    observedAtSeconds
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Correction: a later fetch from the same source revises the record.
+-- Identity (accountId, fingerprint) stays; content and provenance move.
+updateRecord:
+UPDATE health_record
+SET identityHash = ?,
+    deviceId = ?,
+    fileId = ?,
+    ingestRunId = ?,
+    metric = ?,
+    timestampSeconds = ?,
+    endTimestampSeconds = ?,
+    timezoneQuarterHours = ?,
+    metricValue = ?,
+    source = ?,
+    payloadJson = ?,
+    flags = ?,
+    observedAtSeconds = ?
+WHERE accountId = ? AND fingerprint = ?;
+
+getRecordByIdentityHash:
+SELECT *
+FROM health_record
+WHERE accountId = ? AND identityHash = ?;
+
+getRecordByFingerprint:
+SELECT *
+FROM health_record
+WHERE accountId = ? AND fingerprint = ?;
+
+getRecordByNaturalKey:
+SELECT *
+FROM health_record
+WHERE accountId = :accountId
+  AND metric = :metric
+  AND timestampSeconds = :timestampSeconds
+  AND ((endTimestampSeconds IS NULL AND :endTimestampSeconds IS NULL)
+       OR endTimestampSeconds = :endTimestampSeconds)
+LIMIT 1;
+
+getAccountRecords:
+SELECT *
+FROM health_record
+WHERE accountId = ?
+ORDER BY timestampSeconds DESC;
+
+getRecordCount:
+SELECT COUNT(*) AS count
+FROM health_record
+WHERE accountId = ?;
+
+-- Newest data point in the store; the switch boundary when the user
+-- changes sync method (the new method ingests only after this).
+getLatestRecordTimestamp:
+SELECT MAX(COALESCE(endTimestampSeconds, timestampSeconds)) AS latest
+FROM health_record
+WHERE accountId = ?;
+
+insertDestinationPending:
+INSERT OR IGNORE INTO record_destination (
+    accountId,
+    recordFingerprint,
+    destination,
+    state,
+    needsRewrite
+) VALUES (?, ?, ?, 'PENDING', 0);
+
+getDestination:
+SELECT *
+FROM record_destination
+WHERE accountId = ? AND recordFingerprint = ? AND destination = ?;
+
+-- Pending includes FAILED: a failed Health write retries from the store
+-- without refetching from cloud or band.
+getPendingForDestination:
+SELECT health_record.*, record_destination.state AS destinationState,
+       record_destination.needsRewrite AS destinationNeedsRewrite,
+       record_destination.externalId AS destinationExternalId,
+       record_destination.lastError AS destinationLastError
+FROM health_record
+JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = ?
+  AND record_destination.destination = ?
+  AND record_destination.state IN ('PENDING', 'FAILED')
+ORDER BY health_record.timestampSeconds
+LIMIT ?;
+
+getPendingCount:
+SELECT COUNT(*) AS count
+FROM record_destination
+WHERE accountId = ? AND destination = ? AND state IN ('PENDING', 'FAILED');
+
+markDestinationWritten:
+UPDATE record_destination
+SET state = 'WRITTEN',
+    needsRewrite = 0,
+    externalId = ?,
+    writtenAtSeconds = ?,
+    lastError = NULL
+WHERE accountId = ? AND recordFingerprint = ? AND destination = ?;
+
+markDestinationFailed:
+UPDATE record_destination
+SET state = 'FAILED',
+    lastError = ?
+WHERE accountId = ? AND recordFingerprint = ? AND destination = ?;
+
+-- Correction of an already-written record: back to pending, keeping the
+-- externalId so the writer can delete the old Health record first.
+resetDestinationToPending:
+UPDATE record_destination
+SET state = 'PENDING',
+    needsRewrite = 1,
+    lastError = NULL
+WHERE accountId = ? AND recordFingerprint = ? AND destination = ?;
+
+insertSyncRun:
+INSERT INTO sync_run (
+    id,
+    accountId,
+    method,
+    startedAtSeconds
+) VALUES (?, ?, ?, ?);
+
+finishSyncRun:
+UPDATE sync_run
+SET finishedAtSeconds = ?,
+    insertedCount = ?,
+    duplicateCount = ?,
+    correctedCount = ?,
+    writtenCount = ?,
+    failedCount = ?,
+    error = ?
+WHERE id = ?;
+
+getRecentSyncRuns:
+SELECT *
+FROM sync_run
+WHERE accountId = ?
+ORDER BY startedAtSeconds DESC
+LIMIT ?;
+
+deleteAccountRecords:
+DELETE FROM health_record
+WHERE accountId = ?;
+
+deleteAccountDestinations:
+DELETE FROM record_destination
+WHERE accountId = ?;
+
+deleteAccountSyncRuns:
+DELETE FROM sync_run
+WHERE accountId = ?;
+
+-- Pending records for one metric family (e.g. the weight composition
+-- records), oldest first. FAILED rows are included for retry.
+getPendingForDestinationMetrics:
+SELECT health_record.*, record_destination.state AS destinationState,
+       record_destination.needsRewrite AS destinationNeedsRewrite,
+       record_destination.externalId AS destinationExternalId,
+       record_destination.lastError AS destinationLastError
+FROM health_record
+JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = :accountId
+  AND record_destination.destination = :destination
+  AND record_destination.state IN ('PENDING', 'FAILED')
+  AND health_record.metric IN :metrics
+ORDER BY health_record.timestampSeconds
+LIMIT :limit;
+
+-- One record with its destination state, whatever that state is.
+getRecordWithDestination:
+SELECT health_record.*, record_destination.state AS destinationState,
+       record_destination.needsRewrite AS destinationNeedsRewrite,
+       record_destination.externalId AS destinationExternalId,
+       record_destination.lastError AS destinationLastError
+FROM health_record
+JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = :accountId
+  AND health_record.fingerprint = :fingerprint
+  AND record_destination.destination = :destination;
+
+-- Sibling records of a metric family at given timestamps, so a pending
+-- companion value (body fat, diastolic, skin temperature) can be written
+-- together with the values that were already written.
+getRecordsByMetricsAtTimestamps:
+SELECT *
+FROM health_record
+WHERE accountId = :accountId
+  AND metric IN :metrics
+  AND timestampSeconds IN :timestamps
+ORDER BY timestampSeconds;
+
+-- Records of one metric in a time range. The destination writer uses
+-- this to rewrite a whole Android heart-rate window when one sample in
+-- it was corrected, instead of replacing the window with that sample.
+getRecordsByMetricRange:
+SELECT *
+FROM health_record
+WHERE accountId = :accountId
+  AND metric = :metric
+  AND timestampSeconds >= :fromSeconds
+  AND timestampSeconds <= :toSeconds
+ORDER BY timestampSeconds;

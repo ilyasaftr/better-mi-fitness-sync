@@ -32,6 +32,7 @@ final class HomeStore: ObservableObject {
         var healthStatusDetail: String = ""
         var healthNeedsAction: Bool = false
         var loggedOut: Bool = false
+        var history: HistoryUiState = HistoryUiStates.shared.idle
     }
 
     init() {
@@ -72,6 +73,7 @@ final class HomeStore: ObservableObject {
         snap.healthStatusDetail = s.healthStatusDetail
         snap.healthNeedsAction = s.healthNeedsAction
         snap.loggedOut = s.loggedOut
+        snap.history = s.history
         state = snap
     }
 

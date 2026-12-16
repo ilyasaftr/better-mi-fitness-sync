@@ -137,6 +137,11 @@ fun NavGraph() {
                     SettingsScreen(
                         viewModel = entry.sharedKoinViewModel(navController),
                         onBack = { navController.popBackStack() },
+                        onOpenSync = {
+                            if (navController.currentDestination?.hasRoute<SettingsRoute>() == true) {
+                                navController.navigate(SyncRoute) { launchSingleTop = true }
+                            }
+                        },
                         onLogout = { auth = AuthBootstrap.LoggedOut },
                     )
                 }

@@ -1,17 +1,56 @@
 import SwiftUI
+import ComposeApp
 
 /// Compact single-column metric list + sticky bottom Sync CTA (consistent row height).
 struct SyncView: View {
     @StateObject private var store = SyncStore()
+    @State private var showHistorySheet = false
+    // A completed history result is transient: it shows only when the
+    // run finishes while this screen is open, and a later standard
+    // sync clears it so it never leaks into standard sync.
+    @State private var historyCompletedThisSession = false
+    // Track having seen the run in progress: opening this screen
+    // mid-run must still count, so the subtitle keeps naming the
+    // history range through completion instead of reverting to the
+    // standard range.
+    @State private var sawHistoryRunning = false
+
+    private var history: HistoryUiState { store.state.history }
+
+    private var subtitle: String {
+        if history.showsHistorySubtitle(completedThisSession: historyCompletedThisSession) {
+            return history.choiceLabel
+        }
+        return L10n.syncLast(Int(store.state.rangeDays))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(L10n.syncLast(Int(store.state.rangeDays)) )
+                    Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(Brand.secondaryLabel)
                         .padding(.horizontal, 4)
+
+                    if history.showsNeedOlderEntry(
+                        standardSyncing: store.state.isSyncing,
+                        standardSyncDone: !store.state.metrics.isEmpty
+                            && store.state.metrics.allSatisfy { $0.kind == "success" },
+                        hasMetrics: !store.state.metrics.isEmpty
+                    ) {
+                        Button(L10n.historyNeedOlder) { showHistorySheet = true }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Brand.primary)
+                            .frame(maxWidth: .infinity)
+                    }
+
+                    if history.showsProgressCard(
+                        standardSyncing: store.state.isSyncing,
+                        completedThisSession: historyCompletedThisSession
+                    ) {
+                        HistoryProgressCard(history: history)
+                    }
 
                     if let err = store.state.permissionError {
                         statusBanner(err, color: Brand.danger)
@@ -49,10 +88,31 @@ struct SyncView: View {
 
             // Sticky primary — same chrome as Home (`StickyPrimaryBar`).
             StickyPrimaryBar(
-                primaryEnabled: !store.state.isSyncing && store.state.healthAvailable,
-                primaryAction: { store.startSync() },
+                primaryEnabled: history.primaryEnabled(
+                    standardSyncing: store.state.isSyncing,
+                    healthAvailable: store.state.healthAvailable,
+                    hasMetrics: !store.state.metrics.isEmpty
+                ),
+                secondary: history.primaryAction.name == "STOP",
+                primaryAction: {
+                    switch history.primaryAction.name {
+                    case "STOP": store.stopHistory()
+                    case "RESUME", "RETRY": store.resumeHistory()
+                    default: store.startSync()
+                    }
+                },
                 label: {
-                    if store.state.isSyncing {
+                    if history.primaryAction.name == "STOP" {
+                        Text(L10n.historyStop)
+                    } else if history.primaryAction.name == "RESUME"
+                        || history.primaryAction.name == "RETRY" {
+                        Label(
+                            history.primaryAction.name == "RETRY"
+                                ? L10n.historyRetryRemaining
+                                : L10n.historyResume,
+                            systemImage: "arrow.triangle.2.circlepath"
+                        )
+                    } else if store.state.isSyncing {
                         SyncingPrimaryLabel()
                     } else {
                         Label(L10n.syncNow, systemImage: "arrow.triangle.2.circlepath")
@@ -69,6 +129,27 @@ struct SyncView: View {
                     }
                 }
             )
+        }
+        .sheet(isPresented: $showHistorySheet) {
+            HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart, customEnd in
+                store.startHistory(
+                    choice: choice,
+                    customStartEpochSeconds: customStart,
+                    customEndEpochSeconds: customEnd
+                )
+            }
+        }
+        .onAppear {
+            if history.isRunning { sawHistoryRunning = true }
+        }
+        .onChange(of: history.status) { _ in
+            if history.isRunning { sawHistoryRunning = true }
+            if sawHistoryRunning && history.isCompleted {
+                historyCompletedThisSession = true
+            }
+        }
+        .onChange(of: store.state.isSyncing) { syncing in
+            if syncing { historyCompletedThisSession = false }
         }
         .background(Brand.pageBackground.ignoresSafeArea())
         .navigationTitle(L10n.syncTitle)

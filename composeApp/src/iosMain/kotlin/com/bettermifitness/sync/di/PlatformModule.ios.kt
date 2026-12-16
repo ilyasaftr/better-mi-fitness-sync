@@ -3,6 +3,9 @@ package com.bettermifitness.sync.di
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.native.NativeSqliteDriver
+import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.data.preferences.IosPlatformDeviceIdStore
 import com.bettermifitness.sync.data.preferences.PlatformDeviceIdStore
 import com.bettermifitness.sync.data.secrets.KeychainSecretStore
@@ -31,6 +34,10 @@ actual fun platformModule(): Module = module {
                 "${directory.path}/mi_fitness_prefs.preferences_pb".toPath()
             },
         )
+    }
+    single<SqlDriver> {
+        // App-private storage; OS sandbox + device encryption for v1.
+        NativeSqliteDriver(HealthRecordDatabase.Schema, "health_records.db")
     }
     single { HealthWriter() }
     single<SecretStore> { KeychainSecretStore() }

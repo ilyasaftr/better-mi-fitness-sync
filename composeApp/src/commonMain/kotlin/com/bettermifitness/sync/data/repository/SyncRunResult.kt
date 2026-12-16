@@ -13,6 +13,10 @@ data class SyncRunResult(
     val hadRetryableFailure: Boolean,
     val hadAuthFailure: Boolean,
     val errorMessages: List<String>,
+    /** Any metric failed with HTTP 429; history backfill backs off on this. */
+    val hadRateLimitFailure: Boolean = false,
+    /** Largest Retry-After (seconds) seen among rate-limited metrics. */
+    val rateLimitRetryAfterSeconds: Long? = null,
 ) {
     val isFullSuccess: Boolean get() = attempted > 0 && failed == 0
     val isPartialSuccess: Boolean get() = succeeded > 0 && failed > 0
@@ -37,6 +41,8 @@ data class SyncRunResult(
             metricKeys: Collection<String>,
             retryableFlags: List<Boolean>,
             authFailure: Boolean,
+            rateLimitFailure: Boolean = false,
+            rateLimitRetryAfterSeconds: Long? = null,
         ): SyncRunResult {
             val states = metricKeys.mapNotNull { key -> progress.stateForKey(key) }
             var succeeded = 0
@@ -64,6 +70,8 @@ data class SyncRunResult(
                 hadRetryableFailure = retryableFlags.any { it },
                 hadAuthFailure = authFailure,
                 errorMessages = errors,
+                hadRateLimitFailure = rateLimitFailure,
+                rateLimitRetryAfterSeconds = rateLimitRetryAfterSeconds,
             )
         }
     }

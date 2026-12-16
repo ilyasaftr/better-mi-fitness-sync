@@ -3,29 +3,33 @@ package com.bettermifitness.sync.data.repository
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.SessionRefreshResult
 import com.bettermifitness.sync.data.api.HeartRateEntry
-import com.bettermifitness.sync.data.api.MiDirectApi
 import com.bettermifitness.sync.data.api.WeightUploadResult
 import com.bettermifitness.sync.data.api.SleepEntry
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.data.parse.RawFitnessEntry
+import com.bettermifitness.sync.data.localstore.CloudIngestor
+import com.bettermifitness.sync.data.localstore.HealthDestinationWriter
+import com.bettermifitness.sync.data.localstore.CloudRecordMapper
+import com.bettermifitness.sync.data.localstore.LocalHealthRecord
+import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
+import com.bettermifitness.sync.data.localstore.LocalStoreLog
+import com.bettermifitness.sync.data.localstore.SyncRun
 import com.bettermifitness.sync.data.parse.toRaw
 import com.bettermifitness.sync.data.preferences.NoOpSyncedWorkoutStore
-import com.bettermifitness.sync.data.preferences.SyncedWorkoutState
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.health.HealthDataNormalizer
-import com.bettermifitness.sync.health.HealthStore
+import com.bettermifitness.sync.health.HealthWeightReader
 import com.bettermifitness.sync.health.HealthTimePolicy
 import com.bettermifitness.sync.health.WeightCompositionSync
 import com.bettermifitness.sync.health.WeightSyncDirection
-import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.sync.SyncMethod
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,181 +38,246 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withTimeout
-
-data class SyncProgress(
-    val heartRate: SyncState = SyncState.Idle,
-    val restingHeartRate: SyncState = SyncState.Idle,
-    val sleep: SyncState = SyncState.Idle,
-    val hrv: SyncState = SyncState.Idle,
-    val steps: SyncState = SyncState.Idle,
-    val distance: SyncState = SyncState.Idle,
-    val activeCalories: SyncState = SyncState.Idle,
-    val spo2: SyncState = SyncState.Idle,
-    val weight: SyncState = SyncState.Idle,
-    val workouts: SyncState = SyncState.Idle,
-    val bloodPressure: SyncState = SyncState.Idle,
-    val temperature: SyncState = SyncState.Idle,
-    val vo2Max: SyncState = SyncState.Idle,
-)
-
-sealed class SyncState {
-    data object Idle : SyncState()
-    data object InProgress : SyncState()
-    data class Progress(val done: Int, val total: Int) : SyncState()
-    data class Success(val count: Int) : SyncState()
-    data class Error(val message: String) : SyncState()
-}
-
-private fun SyncProgress.withMetric(metric: String, state: SyncState): SyncProgress = when (metric) {
-    "heartRate" -> copy(heartRate = state)
-    "restingHeartRate" -> copy(restingHeartRate = state)
-    "sleep" -> copy(sleep = state)
-    "hrv" -> copy(hrv = state)
-    "steps" -> copy(steps = state)
-    "distance" -> copy(distance = state)
-    "activeCalories" -> copy(activeCalories = state)
-    "spo2" -> copy(spo2 = state)
-    "weight" -> copy(weight = state)
-    "workouts" -> copy(workouts = state)
-    "bloodPressure" -> copy(bloodPressure = state)
-    "temperature" -> copy(temperature = state)
-    "vo2Max" -> copy(vo2Max = state)
-    else -> this
-}
 
 /**
- * Orchestrates Mi fetch → parse → platform health write.
+ * Orchestrates Mi fetch → parse → local-store ingest → platform health write.
  * Each metric fails independently; one bad metric does not abort the rest.
  * On [MiApiException.AuthExpired], attempts a single passToken refresh for the whole run.
+ *
+ * Local-store cutover (PR B): parsed records are upserted into the local
+ * store and Health is written only from the store by the destination
+ * writer, so a failed Health write retries from the store on a later
+ * sync without refetching. Per-metric counts are compared in the debug
+ * log (fetched vs inserted/duplicate/corrected vs Health written).
  *
  * Weight and available body-composition values sync bidirectionally, latest-only
  * (sparse weigh-ins); other metrics remain window-based.
  */
 class HealthRepository(
     private val session: MiSessionManager,
-    private val healthWriter: HealthStore,
+    private val healthWeightReader: HealthWeightReader,
     private val syncedWorkouts: SyncedWorkoutStore = NoOpSyncedWorkoutStore,
+    private val localStore: LocalHealthRecordStore,
+    private val ingestor: CloudIngestor,
+    private val destinationWriter: HealthDestinationWriter,
 ) : HealthSyncRunner {
     override val syncProgress: StateFlow<SyncProgress>
         field = MutableStateFlow(SyncProgress())
-    private var boundApi: MiDirectApi? = null
-    private var boundUserId: String? = null
-    // Resolve per access so a same-account refresh (which replaces the
-    // client) is picked up by retries; on account mismatch keep the
-    // captured client rather than falling back to the successor account.
-    private val api
-        get() = boundUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
+    // Serializes syncProgress updates from parallel metrics.
+    private val progressMutex = Mutex()
 
-    private var sawAuthFailure = false
-    private var lastRefreshUserMessage: String? = null
-    private var lastRefreshRetryable: Boolean = false
-    private val retryableFailures = mutableListOf<Boolean>()
-    private val stateMutex = Mutex()
-    private val sharedRefresh = SharedAuthRefresh {
-        // Never refresh a successor account on behalf of a bound run.
-        if (boundUserId != null && session.activeUserIdOrNull != boundUserId) {
-            SessionRefreshResult.NeedsReLogin("Account changed during sync")
-        } else {
-            session.refreshSessionDetailed()
-        }
-    }
-    // Bound concurrent Mi requests so parallel metrics cannot trigger rate limits.
+    // Bound concurrent Mi requests so parallel metrics cannot trigger rate
+    // limits. Process-global on purpose: the cap is about the Mi account's
+    // request rate, so every run (and the history probe) shares one budget
+    // instead of each run getting its own.
     private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCHES)
+
+    private val pipeline = IngestPipeline(
+        localStore = localStore,
+        ingestor = ingestor,
+        destinationWriter = destinationWriter,
+        activeUserId = { session.activeUserIdOrNull },
+    )
+
+    private val workoutSyncer = WorkoutSyncer(
+        activeUserId = { session.activeUserIdOrNull },
+        syncedWorkouts = syncedWorkouts,
+        localStore = localStore,
+        ingestor = ingestor,
+        destinationWriter = destinationWriter,
+        pipeline = pipeline,
+        fetchSemaphore = fetchSemaphore,
+        onWorkoutProgress = { done, total ->
+            setState("workouts", SyncState.Progress(done, total))
+        },
+    )
+
+    private val historyProbe = HistoryProbe(
+        apiProvider = { session.api },
+        fetchSemaphore = fetchSemaphore,
+    )
+
+    // Internal single-flight guard for direct callers. The coordinator
+    // already serializes runs (and now the probe), so this is never
+    // contended on that path; a contended direct call fails fast
+    // instead of interleaving two runs over shared progress. Only the
+    // entry points (syncAll, hasHistoryDataBefore) acquire it.
+    private val runMutex = Mutex()
 
     override suspend fun syncAll(
         from: String,
         to: String,
         enabled: Set<String>,
         expectedUserId: String?,
+        windowBound: Boolean,
+        source: SyncMethod,
     ): SyncRunResult {
-        // Bind every fetch in this run to one account's client,
-        // even when the caller did not name the account: an
-        // unbound run would read the live client, so a successor
-        // sign-in mid-run could redirect fetches to the new
-        // account while the mark snapshot still belongs to the
-        // old one, and its marks could skip the successor's
-        // workouts. Binding both to the account active at start
-        // keeps snapshot and data source on the same session.
-        val runUserId = expectedUserId ?: session.activeUserIdOrNull
-        if (runUserId != null) {
-            boundApi = session.apiFor(runUserId)
-                ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
-            boundUserId = runUserId
-        }
-        // Bind the synced-workout marks to the account generation
-        // before any fetch starts, alongside the account client:
-        // if logout commits first and a successor signs in, this
-        // run must not capture the new generation and recreate
-        // the previous account's marks. A read failure is carried
-        // to the workouts metric, which stops before any
-        // destructive rewrite; other metrics still run.
-        val syncedState = if ("workouts" in enabled) {
-            captureSyncedWorkoutState(runUserId)
-        } else {
-            null
+        if (!runMutex.tryLock()) {
+            throw IllegalStateException("A sync run is already in progress")
         }
         try {
-            return syncAllBound(from, to, enabled, syncedState)
+            // Bind every fetch in this run to one account's client,
+            // even when the caller did not name the account: an
+            // unbound run would read the live client, so a successor
+            // sign-in mid-run could redirect fetches to the new
+            // account while the mark snapshot still belongs to the
+            // old one, and its marks could skip the successor's
+            // workouts. Binding both to the account active at start
+            // keeps snapshot and data source on the same session.
+            val runUserId = expectedUserId ?: session.activeUserIdOrNull
+            val boundApi = if (runUserId != null) {
+                session.apiFor(runUserId)
+                    ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
+            } else {
+                null
+            }
+            // Bind the synced-workout marks to the account generation
+            // before any fetch starts, alongside the account client:
+            // if logout commits first and a successor signs in, this
+            // run must not capture the new generation and recreate
+            // the previous account's marks. A read failure is carried
+            // to the workouts metric, which stops before any
+            // destructive rewrite; other metrics still run.
+            val syncedState = if ("workouts" in enabled) {
+                workoutSyncer.captureSyncedWorkoutState(runUserId)
+            } else {
+                null
+            }
+            // Fresh per-run state, created only after binding and the mark
+            // capture above: the early return for a missing client and a
+            // capture cancellation both leave progress untouched, exactly
+            // as the old hand-reset fields did. The refresh closure captures
+            // runUserId by value, so it can never refresh a successor
+            // account on behalf of this bound run.
+            val run = SyncRunState(
+                source = source,
+                boundUserId = runUserId,
+                boundApi = boundApi,
+                resolveApi = {
+                    runUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
+                },
+                sharedRefresh = SharedAuthRefresh {
+                    if (runUserId != null && session.activeUserIdOrNull != runUserId) {
+                        SessionRefreshResult.NeedsReLogin("Account changed during sync")
+                    } else {
+                        session.refreshSessionDetailed()
+                    }
+                },
+            )
+            return syncAllBound(run, from, to, enabled, syncedState, windowBound)
         } finally {
-            boundApi = null
-            boundUserId = null
+            runMutex.unlock()
         }
     }
 
     private suspend fun syncAllBound(
+        run: SyncRunState,
         from: String,
         to: String,
         enabled: Set<String>,
         syncedState: Result<BoundSyncedWorkoutState>?,
+        windowBound: Boolean = false,
     ): SyncRunResult {
-        sharedRefresh.reset()
-        sawAuthFailure = false
-        lastRefreshUserMessage = null
-        lastRefreshRetryable = false
-        retryableFailures.clear()
+        val accountId = run.boundUserId ?: session.activeUserIdOrNull
+        val context = accountId?.let {
+            RunLogContext(
+                pipeline.newRunId(),
+                it,
+                run.source,
+                HealthTimePolicy.nowEpochSeconds(),
+            )
+        }
+        run.logContext = context
+        if (context != null) {
+            try {
+                localStore.startSyncRun(
+                    SyncRun(
+                        id = context.id,
+                        accountId = context.accountId,
+                        method = context.method,
+                        startedAtSeconds = context.startedAtSeconds,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LocalStoreLog.warn("sync-run start failed: ${e.message}")
+            }
+        }
+        try {
+            return syncAllBoundInner(run, from, to, enabled, syncedState, context, windowBound)
+        } finally {
+            run.logContext = null
+        }
+    }
+
+    private fun needsOverlapCorrection(enabled: Set<String>): Boolean =
+        "steps" in enabled || "distance" in enabled || "active_calories" in enabled
+
+    private suspend fun SharedFetch<List<WorkoutSession>>.getOrEmpty(): List<WorkoutSession> =
+        try {
+            get()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+    private suspend fun syncAllBoundInner(
+        run: SyncRunState,
+        from: String,
+        to: String,
+        enabled: Set<String>,
+        syncedState: Result<BoundSyncedWorkoutState>?,
+        context: RunLogContext?,
+        windowBound: Boolean = false,
+    ): SyncRunResult {
+        // Failure/refresh state is fresh with the run; only the shared
+        // progress observable resets here, after binding and capture.
         syncProgress.value = SyncProgress()
 
         supervisorScope {
             val resting = if ("resting_heart_rate" in enabled) {
-                async { syncRestingHeartRate(from, to) }
+                async { syncRestingHeartRate(run, from, to, windowBound) }
             } else null
             // Sleep rows are fetched once and shared with HRV (derived from sleep payloads).
             // SharedFetch caches success (and non-auth failure) but not AuthExpired, so
             // executeWithAuthRetry's post-refresh retry performs a fresh fetch instead of
             // re-awaiting a failed Deferred.
             val sleepRows = if ("sleep" in enabled || "hrv" in enabled) {
-                SharedFetch { fetchSemaphore.withPermit { fetchSleepRows(from, to) } }
+                SharedFetch { fetchSemaphore.withPermit { fetchSleepRows(run, from, to, windowBound) } }
             } else null
             // Steps rows are fetched once and shared with distance (same minute stream).
             val stepsRows = if ("steps" in enabled || "distance" in enabled) {
                 async {
-                    fetchSemaphore.withPermit { fetchAllByTime("steps", from, to) }
+                    fetchSemaphore.withPermit { fetchAllByTime(run, "steps", from, to) }
                 }
             } else null
-            // Workouts parsed once for the steps/distance/calories overlap correction
-            // (issue #51): the hourly streams already contain workout-period values.
-            // Isolated failure: a fetch error only skips the correction, and the
-            // workouts metric still fetches independently below.
-            val overlapWorkouts = if ("workouts" in enabled &&
-                ("steps" in enabled || "distance" in enabled || "active_calories" in enabled)
-            ) {
-                async {
-                    try {
-                        fetchSemaphore.withPermit {
-                            MiFitnessParsers.parseWorkouts(api.getSportRecordsByTime(activityFrom(from), to))
-                        }
-                    } catch (_: Exception) {
-                        emptyList()
+            // Sport records fetched once, shared by the steps/distance/calories
+            // overlap correction (issue #51: the hourly streams already contain
+            // workout-period values) and the workouts metric. SharedFetch keeps
+            // AuthExpired uncached so the workouts metric's auth retry refetches
+            // after a session refresh instead of observing the stale failure.
+            val sportWorkouts = if ("workouts" in enabled) {
+                SharedFetch {
+                    fetchSemaphore.withPermit {
+                        MiFitnessParsers.parseWorkouts(run.api.getSportRecordsByTime(activityFrom(from), to))
                     }
                 }
+            } else null
+            // Isolated failure: a fetch error only skips the correction; the
+            // workouts metric still observes (and reports) the same failure.
+            val overlapWorkouts = if (sportWorkouts != null && needsOverlapCorrection(enabled)) {
+                async { sportWorkouts.getOrEmpty() }
             } else null
             // HR rows (continuous plus manual spot checks) fetched once, shared with workouts.
             val hrRows = if ("heart_rate" in enabled || "workouts" in enabled) {
                 async {
                     fetchSemaphore.withPermit {
                         try {
-                            fetchAllByTime("heart_rate", from, to)
+                            fetchAllByTime(run, "heart_rate", from, to)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             emptyList()
                         }
@@ -219,7 +288,9 @@ class HealthRepository(
                 async {
                     fetchSemaphore.withPermit {
                         try {
-                            fetchAllByTime("single_heart_rate", from, to)
+                            fetchAllByTime(run, "single_heart_rate", from, to)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             emptyList()
                         }
@@ -228,51 +299,57 @@ class HealthRepository(
             } else null
             val hrManualLatest = if ("heart_rate" in enabled) {
                 async {
-                    try {
-                        fetchSemaphore.withPermit {
-                            api.getLatest("single_heart_rate", limit = 30)
-                        }.result?.dataList.orEmpty()
-                    } catch (_: Exception) {
+                    if (windowBound) {
                         emptyList()
+                    } else {
+                        try {
+                            fetchSemaphore.withPermit {
+                                run.api.getLatest("single_heart_rate", limit = 30)
+                            }.result?.dataList.orEmpty()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
                     }
                 }
             } else null
             val heartRate = if ("heart_rate" in enabled) {
-                async { syncHeartRate(hrRows!!, hrManualRows!!, hrManualLatest!!) }
+                async { syncHeartRate(run, hrRows!!, hrManualRows!!, hrManualLatest!!) }
             } else null
             val sleep = if ("sleep" in enabled) {
-                async { syncSleep(sleepRows!!) }
+                async { syncSleep(run, sleepRows!!) }
             } else null
             // HRV is derived from sleep payloads (no separate Mi key); empty = non-capable device.
             val hrv = if ("hrv" in enabled) {
-                async { syncHrv(sleepRows!!) }
+                async { syncHrv(run, sleepRows!!) }
             } else null
             val steps = if ("steps" in enabled) {
-                async { syncSteps(stepsRows!!, overlapWorkouts) }
+                async { syncSteps(run, stepsRows!!, overlapWorkouts) }
             } else null
             val distance = if ("distance" in enabled) {
-                async { syncDistance(stepsRows!!, overlapWorkouts) }
+                async { syncDistance(run, stepsRows!!, overlapWorkouts) }
             } else null
             val calories = if ("active_calories" in enabled) {
-                async { syncActiveCalories(from, to, overlapWorkouts) }
+                async { syncActiveCalories(run, from, to, overlapWorkouts) }
             } else null
             val spo2 = if ("spo2" in enabled) {
-                async { syncSpO2(from, to) }
+                async { syncSpO2(run, from, to, windowBound) }
             } else null
             val weight = if ("weight" in enabled) {
-                async { syncWeightBidirectional() }
+                async { if (windowBound) syncWeightWindow(run, from, to) else syncWeightBidirectional(run) }
             } else null
             val workouts = if ("workouts" in enabled) {
-                async { syncWorkouts(from, to, hrRows!!, hrManualRows!!, syncedState!!) }
+                async { syncWorkouts(run, sportWorkouts!!, hrRows!!, hrManualRows!!, syncedState!!) }
             } else null
             val bloodPressure = if ("blood_pressure" in enabled) {
-                async { syncBloodPressure(from, to) }
+                async { syncBloodPressure(run, from, to, windowBound) }
             } else null
             val temperature = if ("temperature" in enabled) {
-                async { syncTemperature(from, to) }
+                async { syncTemperature(run, from, to, windowBound) }
             } else null
             val vo2Max = if ("vo2_max" in enabled) {
-                async { syncVo2Max(from, to) }
+                async { syncVo2Max(run, from, to, windowBound) }
             } else null
             listOfNotNull(
                 resting,
@@ -299,77 +376,135 @@ class HealthRepository(
             hrManualLatest?.await()
         }
 
-        return SyncRunResult.from(
+        // Retry pending Health writes for metrics whose fetch failed:
+        // the records are already in the store, so no refetch is needed
+        // to land them. Workouts are excluded here; their per-workout
+        // timeout and progress belong to the workouts metric itself.
+        if (context != null) {
+            for (key in enabled) {
+                if (key == CloudRecordMapper.METRIC_WORKOUTS) continue
+                val state = syncProgress.value.stateForKey(key)
+                if (state !is SyncState.Error) continue
+                try {
+                    val retry = destinationWriter.writePending(
+                        accountId = context.accountId,
+                        familyMetrics = CloudRecordMapper.familyMetrics(key),
+                    )
+                    if (retry.written > 0 || retry.failed > 0) {
+                        context.mutex.withLock {
+                            context.written += retry.written
+                            context.failed += retry.failed
+                        }
+                        LocalStoreLog.info(
+                            "destination-retry metric=$key written=${retry.written} " +
+                                "failed=${retry.failed}",
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    LocalStoreLog.warn("destination-retry metric=$key error=${e.message}")
+                }
+            }
+        }
+
+        val failures = run.failures.snapshot()
+        val result = SyncRunResult.from(
             progress = syncProgress.value,
             metricKeys = enabled,
-            retryableFlags = retryableFailures.toList(),
-            authFailure = sawAuthFailure,
+            retryableFlags = failures.retryableFlags,
+            authFailure = failures.authFailure,
+            rateLimitFailure = failures.rateLimitFailure,
+            rateLimitRetryAfterSeconds = failures.rateLimitRetryAfterSeconds,
         )
-    }
-
-    suspend fun syncRestingHeartRate(from: String, to: String) {
-        runMetric("restingHeartRate") {
-            val response = fetchSemaphore.withPermit { api.getLatest("resting_heart_rate", limit = 30) }
-            val samples = MiFitnessParsers.parseRestingHeartRateSamples(
-                response.result?.dataList.orEmpty().map { it.toRaw() },
+        if (context != null) {
+            try {
+                localStore.finishSyncRun(
+                    SyncRun(
+                        id = context.id,
+                        accountId = context.accountId,
+                        method = context.method,
+                        startedAtSeconds = context.startedAtSeconds,
+                        finishedAtSeconds = HealthTimePolicy.nowEpochSeconds(),
+                        insertedCount = context.inserted,
+                        duplicateCount = context.duplicates,
+                        correctedCount = context.corrected,
+                        writtenCount = context.written,
+                        failedCount = context.failed,
+                        error = result.errorMessages.firstOrNull(),
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LocalStoreLog.warn("sync-run finish failed: ${e.message}")
+            }
+            LocalStoreLog.info(
+                "sync-run id=${context.id} inserted=${context.inserted} " +
+                    "duplicate=${context.duplicates} corrected=${context.corrected} " +
+                    "written=${context.written} failed=${context.failed}",
             )
-            if (samples.isNotEmpty()) healthWriter.writeRestingHeartRate(samples)
-            samples.size
         }
+        return result
     }
 
-    suspend fun syncHeartRate(from: String, to: String) {
-        runMetric("heartRate") {
-            // Continuous stream plus manual spot checks (APK ManualHr = single_heart_rate,
-            // same HrItem shape, merged in FitnessSummaryConnector.TABLE_HEART_RATE).
-            val byTime = fetchAllByTime("heart_rate", from, to).map { it.toRaw() }
-            val manualByTime = try {
-                fetchAllByTime("single_heart_rate", from, to).map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val manualLatest = try {
-                api.getLatest("single_heart_rate", limit = 30).result?.dataList.orEmpty()
+    private fun observedAt(): Long = HealthTimePolicy.nowEpochSeconds()
+
+    private suspend fun syncRestingHeartRate(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "restingHeartRate") {
+            // Regular sync uses latest (daily values, sparse). History
+            // periods must stay inside their window, so fetch by time.
+            // Either way records ingest into the local store and Health
+            // is written from the store, never directly.
+            val rows = if (windowBound) {
+                fetchSemaphore.withPermit { fetchAllByTime(run, "resting_heart_rate", from, to) }
                     .map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
+            } else {
+                val response = fetchSemaphore.withPermit {
+                    run.api.getLatest("resting_heart_rate", limit = 30)
+                }
+                response.result?.dataList.orEmpty().map { it.toRaw() }
             }
-            val samples = MiFitnessParsers.parseHeartRateSamples(byTime + manualByTime + manualLatest)
-            if (samples.isNotEmpty()) healthWriter.writeHeartRate(samples)
+            val samples = MiFitnessParsers.parseRestingHeartRateSamples(rows)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_RESTING_HEART_RATE,
+                samples.size,
+                CloudRecordMapper.restingHeartRate(samples, observedAt(), null, source = run.source),
+            )
             samples.size
         }
     }
-
     private suspend fun syncHeartRate(
+        run: SyncRunState,
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualLatest: kotlinx.coroutines.Deferred<List<SleepEntry>>,
     ) {
-        runMetric("heartRate") {
+        runMetric(run, "heartRate") {
             val samples = MiFitnessParsers.parseHeartRateSamples(
                 hrRows.await().map { it.toRaw() } +
                     hrManualRows.await().map { it.toRaw() } +
                     hrManualLatest.await().map { it.toRaw() },
             )
-            if (samples.isNotEmpty()) healthWriter.writeHeartRate(samples)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_HEART_RATE,
+                samples.size,
+                CloudRecordMapper.heartRate(samples, observedAt(), null, source = run.source),
+            )
             samples.size
         }
     }
-
-    suspend fun syncSleep(from: String, to: String) {
-        runMetric("sleep") {
-            val sessions = MiFitnessParsers.parseSleepSessions(fetchSleepRows(from, to))
-            if (sessions.isNotEmpty()) healthWriter.writeSleep(sessions)
-            sessions.size
-        }
-    }
-
     private suspend fun syncSleep(
+        run: SyncRunState,
         sleepRows: SharedFetch<List<RawFitnessEntry>>,
     ) {
-        runMetric("sleep") {
+        runMetric(run, "sleep") {
             val sessions = MiFitnessParsers.parseSleepSessions(sleepRows.get())
-            if (sessions.isNotEmpty()) healthWriter.writeSleep(sessions)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_SLEEP,
+                sessions.size,
+                CloudRecordMapper.sleep(sessions, observedAt(), null, source = run.source),
+            )
             sessions.size
         }
     }
@@ -390,10 +525,36 @@ class HealthRepository(
      * under that key, but accounts without open-platform data may reject
      * or empty it, and that must not fail the whole sleep metric.
      */
-    private suspend fun fetchSleepRows(from: String, to: String): List<RawFitnessEntry> {
-        val latest = api.getLatest("sleep,watch_night_sleep,watch_daytime_sleep", limit = 30)
-            .result?.dataList.orEmpty().map { it.toRaw() }
-        val byTime = fetchAllByTime("sleep", from, to).map { it.toRaw() }
+    private suspend fun fetchSleepRows(
+        run: SyncRunState,
+        from: String,
+        to: String,
+        windowBound: Boolean = false,
+    ): List<RawFitnessEntry> {
+        // Latest rows are always recent; history periods skip them so an
+        // old period does not rewrite recent sleep and look non-empty.
+        val latest = if (windowBound) {
+            emptyList()
+        } else {
+            run.api.getLatest("sleep,watch_night_sleep,watch_daytime_sleep", limit = 30)
+                .result?.dataList.orEmpty().map { it.toRaw() }
+        }
+        val byTime = fetchAllByTime(run, "sleep", from, to).map { it.toRaw() }
+        // Legacy watch keys only came from latest, which history periods
+        // skip; fetch them by time so older watch sleep is not missed.
+        val watchByTime = if (windowBound) {
+            listOf("watch_night_sleep", "watch_daytime_sleep").flatMap { key ->
+                try {
+                    fetchAllByTime(run, key, from, to).map { it.toRaw() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        } else {
+            emptyList()
+        }
         // Unsupported-key rejections (non-retryable Server errors) stay
         // suppressed, but transient/auth failures must not masquerade as
         // empty data: if nothing usable was retrieved, propagate so the
@@ -416,13 +577,17 @@ class HealthRepository(
             } catch (_: Exception) {
                 emptyList()
             }
-        val open = guardedOpen {
-            api.getLatest(MiFitnessParsers.OPEN_SLEEP_KEY, limit = 30)
-                .result?.dataList.orEmpty().map { it.toRaw() }
-        } + guardedOpen {
-            fetchAllByTime(MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
+        val open = (if (windowBound) {
+            emptyList()
+        } else {
+            guardedOpen {
+                run.api.getLatest(MiFitnessParsers.OPEN_SLEEP_KEY, limit = 30)
+                    .result?.dataList.orEmpty().map { it.toRaw() }
+            }
+        }) + guardedOpen {
+            fetchAllByTime(run, MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
         }
-        val rows = latest + byTime + open
+        val rows = latest + byTime + watchByTime + open
         if (openFailure != null) {
             // Rows alone are not success: a stageless phone session is
             // dropped in normalization, so only suppress the failure when
@@ -439,39 +604,26 @@ class HealthRepository(
      * Overnight HRV from sleep JSON (`avg_hrv`). Queries the same merged sleep
      * keys — devices without HRV simply yield 0 samples (success).
      */
-    suspend fun syncHrv(from: String, to: String) {
-        runMetric("hrv") {
-            val samples = MiFitnessParsers.parseHrvSamples(fetchSleepRows(from, to))
-            if (samples.isNotEmpty()) healthWriter.writeHrv(samples)
-            samples.size
-        }
-    }
-
     private suspend fun syncHrv(
+        run: SyncRunState,
         sleepRows: SharedFetch<List<RawFitnessEntry>>,
     ) {
-        runMetric("hrv") {
+        runMetric(run, "hrv") {
             val samples = MiFitnessParsers.parseHrvSamples(sleepRows.get())
-            if (samples.isNotEmpty()) healthWriter.writeHrv(samples)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_HRV,
+                samples.size,
+                CloudRecordMapper.hrv(samples, observedAt(), null, source = run.source),
+            )
             samples.size
         }
     }
-
-    suspend fun syncSteps(from: String, to: String) {
-        runMetric("steps") {
-            val records = MiFitnessParsers.parseHourlySteps(
-                fetchAllByTime("steps", from, to).map { it.toRaw() },
-            )
-            if (records.isNotEmpty()) healthWriter.writeSteps(records)
-            records.size
-        }
-    }
-
     private suspend fun syncSteps(
+        run: SyncRunState,
         stepsRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
     ) {
-        runMetric("steps") {
+        runMetric(run, "steps") {
             val records = MiFitnessParsers.parseHourlySteps(
                 stepsRows.await().map { it.toRaw() },
             )
@@ -481,27 +633,20 @@ class HealthRepository(
                 records,
                 overlapWorkouts?.await().orEmpty(),
             )
-            if (adjusted.isNotEmpty()) healthWriter.writeSteps(adjusted)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_STEPS,
+                adjusted.size,
+                CloudRecordMapper.steps(adjusted, observedAt(), null, source = run.source),
+            )
             adjusted.size
         }
     }
-
-    suspend fun syncDistance(from: String, to: String) {
-        runMetric("distance") {
-            // Distance is embedded on the steps minute stream (bridge parity).
-            val samples = MiFitnessParsers.parseHourlyDistanceFromSteps(
-                fetchAllByTime("steps", from, to).map { it.toRaw() },
-            )
-            if (samples.isNotEmpty()) healthWriter.writeDistance(samples)
-            samples.size
-        }
-    }
-
     private suspend fun syncDistance(
+        run: SyncRunState,
         stepsRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
     ) {
-        runMetric("distance") {
+        runMetric(run, "distance") {
             // Distance is embedded on the steps minute stream (bridge parity).
             val samples = MiFitnessParsers.parseHourlyDistanceFromSteps(
                 stepsRows.await().map { it.toRaw() },
@@ -510,58 +655,99 @@ class HealthRepository(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
-            if (adjusted.isNotEmpty()) healthWriter.writeDistance(adjusted)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_DISTANCE,
+                adjusted.size,
+                CloudRecordMapper.distance(adjusted, observedAt(), null, source = run.source),
+            )
             adjusted.size
         }
     }
 
     private suspend fun syncActiveCalories(
+        run: SyncRunState,
         from: String,
         to: String,
         overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
     ) {
-        runMetric("activeCalories") {
+        runMetric(run, "activeCalories") {
             val samples = MiFitnessParsers.parseHourlyActiveCalories(
-                fetchSemaphore.withPermit { fetchAllByTime("calories", from, to) }
+                fetchSemaphore.withPermit { fetchAllByTime(run, "calories", from, to) }
                     .map { it.toRaw() },
             )
             val adjusted = HealthDataNormalizer.subtractWorkoutCalories(
                 samples,
                 overlapWorkouts?.await().orEmpty(),
             )
-            if (adjusted.isNotEmpty()) healthWriter.writeActiveCalories(adjusted)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_ACTIVE_CALORIES,
+                adjusted.size,
+                CloudRecordMapper.activeCalories(adjusted, observedAt(), null, source = run.source),
+            )
             adjusted.size
         }
     }
 
-    suspend fun syncSpO2(from: String, to: String) {
-        runMetric("spo2") {
+    private suspend fun syncSpO2(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "spo2") {
             // Continuous stream plus legacy manual spot checks (APK ManualSpo2).
-            val byTime = fetchSemaphore.withPermit { fetchAllByTime("spo2", from, to) }
+            val byTime = fetchSemaphore.withPermit { fetchAllByTime(run, "spo2", from, to) }
                 .map { it.toRaw() }
             val manualByTime = try {
-                fetchSemaphore.withPermit { fetchAllByTime("single_spo2", from, to) }
+                fetchSemaphore.withPermit { fetchAllByTime(run, "single_spo2", from, to) }
                     .map { it.toRaw() }
             } catch (_: Exception) {
                 emptyList()
             }
-            val manualLatest = try {
-                fetchSemaphore.withPermit { api.getLatest("single_spo2", limit = 30) }
-                    .result?.dataList.orEmpty().map { it.toRaw() }
-            } catch (_: Exception) {
+            val manualLatest = if (windowBound) {
                 emptyList()
+            } else {
+                try {
+                    fetchSemaphore.withPermit { run.api.getLatest("single_spo2", limit = 30) }
+                        .result?.dataList.orEmpty().map { it.toRaw() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
             val samples = MiFitnessParsers.parseSpO2Samples(byTime + manualByTime + manualLatest)
-            if (samples.isNotEmpty()) healthWriter.writeSpO2(samples)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_SPO2,
+                samples.size,
+                CloudRecordMapper.spo2(samples, observedAt(), null, source = run.source),
+            )
             samples.size
         }
     }
 
-    private suspend fun syncWeightBidirectional() {
-        runMetric("weight") {
-            val miLatest = getMiLatestWeight()
+    /**
+     * History-period weight: every weigh-in inside the window, Mi to
+     * Health only. The bidirectional latest-only path stays for regular
+     * sync; running it per history period would repeat the same latest
+     * measurement and could upload during a backfill.
+     */
+    private suspend fun syncWeightWindow(run: SyncRunState, from: String, to: String) {
+        runMetric(run, "weight") {
+            val rows = fetchSemaphore.withPermit { fetchAllByTime(run, "weight", from, to) }
+                .map { it.toRaw() }
+            val measurements = HealthDataNormalizer.normalizeWeight(
+                MiFitnessParsers.parseWeightMeasurements(rows),
+            )
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_WEIGHT,
+                measurements.size,
+                CloudRecordMapper.weight(measurements, observedAt(), null, source = run.source),
+            )
+            measurements.size
+        }
+    }
+
+    private suspend fun syncWeightBidirectional(run: SyncRunState) {
+        runMetric(run, "weight") {
+            val miLatest = getMiLatestWeight(run)
             val hcLatest = try {
-                healthWriter.readLatestWeight()
+                healthWeightReader.readLatestWeight()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -571,12 +757,34 @@ class HealthRepository(
                 WeightCompositionSync.direction(
                     miLatest,
                     hcLatest,
-                    healthWriter.supportedWeightCompositionFields(),
+                    healthWeightReader.supportedWeightCompositionFields(),
                 )
             ) {
-                WeightSyncDirection.NONE -> 0
+                WeightSyncDirection.NONE -> {
+                    // No new measurement to ingest, but a pending
+                    // weight record from an earlier failed write still
+                    // retries from the store.
+                    pipeline.ingestAndDestinationWrite(run,
+                        CloudRecordMapper.METRIC_WEIGHT,
+                        fetchedCount = 0,
+                        records = emptyList(),
+                    )
+                    0
+                }
                 WeightSyncDirection.MI_TO_HEALTH -> {
-                    healthWriter.writeWeight(listOfNotNull(miLatest))
+                    // Only the Mi-to-Health direction ingests: a
+                    // Health-originated measurement uploaded to Mi is
+                    // already in Health and is not cloud data.
+                    pipeline.ingestAndDestinationWrite(run,
+                        CloudRecordMapper.METRIC_WEIGHT,
+                        fetchedCount = 1,
+                        records = CloudRecordMapper.weight(
+                            listOfNotNull(miLatest),
+                            observedAt(),
+                            null,
+                            source = run.source,
+                        ),
+                    )
                     1
                 }
                 WeightSyncDirection.HEALTH_TO_MI -> {
@@ -589,7 +797,7 @@ class HealthRepository(
                     } else {
                         healthMeasurement
                     }
-                    when (val result = api.uploadWeight(upload)) {
+                    when (val result = run.api.uploadWeight(upload)) {
                         WeightUploadResult.Accepted -> 1
                         is WeightUploadResult.AcceptedWithoutComposition -> {
                             // Weight is stored; surface the composition
@@ -613,13 +821,10 @@ class HealthRepository(
         }
     }
 
-    /** Legacy window-based weight (kept for tests); now delegates to bidirectional. */
-    suspend fun syncWeight(from: String, to: String) { syncWeightBidirectional() }
-
-    private suspend fun getMiLatestWeight(): WeightMeasurement? {
+    private suspend fun getMiLatestWeight(run: SyncRunState): WeightMeasurement? {
         // Primary: getLatest (server-side latest regardless of time)
         val latestViaLatest = try {
-            val res = fetchSemaphore.withPermit { api.getLatest("weight", limit = 5) }
+            val res = fetchSemaphore.withPermit { run.api.getLatest("weight", limit = 5) }
             val list = MiFitnessParsers.parseWeightMeasurements(res.result?.dataList.orEmpty().map { it.toRaw() })
             HealthDataNormalizer.normalizeWeight(list).maxByOrNull { it.timestamp }
         } catch (_: Exception) { null }
@@ -630,366 +835,121 @@ class HealthRepository(
             val from = "1970-01-01T00:00:00Z"
             val to = Clock.System.now().toString()
             val list = MiFitnessParsers.parseWeightMeasurements(
-                fetchSemaphore.withPermit { fetchAllByTime("weight", from, to) }.map { it.toRaw() },
+                fetchSemaphore.withPermit { fetchAllByTime(run, "weight", from, to) }.map { it.toRaw() },
             )
             HealthDataNormalizer.normalizeWeight(list).maxByOrNull { it.timestamp }
         } catch (_: Exception) { null }
     }
-
-    suspend fun syncWorkouts(from: String, to: String) {
-        runMetric("workouts") {
-            val syncedState = captureSyncedWorkoutState(session.activeUserIdOrNull)
-            val parsed = MiFitnessParsers.parseWorkouts(
-                api.getSportRecordsByTime(activityFrom(from), to),
-            )
-            // HR samples in range — attach as series when FDS record is sparse.
-            // Include manual spot checks (single_heart_rate) like the main HR sync.
-            val hrRaw = try {
-                fetchAllByTime("heart_rate", from, to).map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val hrManualRaw = try {
-                fetchAllByTime("single_heart_rate", from, to).map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val hrSamples = MiFitnessParsers.parseHeartRateSamples(hrRaw + hrManualRaw)
-            processWorkouts(parsed, hrSamples, syncedState)
-        }
-    }
-
     private suspend fun syncWorkouts(
-        from: String,
-        to: String,
+        run: SyncRunState,
+        sportWorkouts: SharedFetch<List<WorkoutSession>>,
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         syncedState: Result<BoundSyncedWorkoutState>,
     ) {
-        runMetric("workouts") {
-            val parsed = MiFitnessParsers.parseWorkouts(
-                fetchSemaphore.withPermit { api.getSportRecordsByTime(activityFrom(from), to) },
-            )
+        runMetric(run, "workouts") {
+            val parsed = sportWorkouts.get()
             // Shared HR rows including manual spot checks — attach when FDS is sparse.
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(
                 hrRows.await().map { it.toRaw() } + hrManualRows.await().map { it.toRaw() },
             )
-            processWorkouts(parsed, hrSamples, syncedState)
+            workoutSyncer.processWorkouts(run, parsed, hrSamples, syncedState)
         }
     }
 
-    /** Synced-mark snapshot bound to the account it was captured for. */
-    private data class BoundSyncedWorkoutState(
-        val state: SyncedWorkoutState,
-        val userId: String?,
-    )
-
-    /**
-     * Reads the synced-workout marks with their account generation.
-     * Captured before fetching account data, for [userId], so the
-     * snapshot and the bound data source belong to the same
-     * session. If the active session is not [userId] before or
-     * after the read, the snapshot could belong to another
-     * account and is rejected. Failures are returned, not
-     * thrown, so other metrics still run; the workouts metric
-     * rethrows before writing or skipping anything.
-     */
-    private suspend fun captureSyncedWorkoutState(
-        userId: String?,
-    ): Result<BoundSyncedWorkoutState> =
-        try {
-            if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
-                    userId,
-                    session.activeUserIdOrNull,
-                )
-            ) {
-                throw IllegalStateException("Account changed during sync")
-            }
-            val state = syncedWorkouts.syncedWorkoutState()
-            if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
-                    userId,
-                    session.activeUserIdOrNull,
-                )
-            ) {
-                throw IllegalStateException("Account changed during sync")
-            }
-            Result.success(BoundSyncedWorkoutState(state, userId))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-
-    /**
-     * Enriches and writes only workouts that are new or changed since the
-     * last successful write. Unchanged workouts skip FDS downloads and the
-     * Health write entirely; rewriting tens of thousands of per-second
-     * samples on every sync is what made workout sync look stuck.
-     * Returns the number of workouts in range.
-     */
-    private suspend fun processWorkouts(
-        parsed: List<WorkoutSession>,
-        hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
-        syncedState: Result<BoundSyncedWorkoutState>,
-    ): Int {
-        if (parsed.isEmpty()) return 0
-        // Marks and generation were captured before fetching: if
-        // logout or an account change lands mid-sync, the
-        // generation advances and this run's mark writes are
-        // rejected instead of recreating the previous account's
-        // history. If the read failed, stop before any destructive
-        // rewrite: without the marks I cannot invalidate them
-        // first, and a failed replacement could leave a stale mark
-        // skipping the restore.
-        val boundState = syncedState.getOrThrow()
-        // The generation check guards mark mutations, not the
-        // skip path: re-verify the snapshot still belongs to the
-        // active session before letting it suppress an import.
-        // A stale snapshot fails the metric; the next sync, bound
-        // to the successor, imports without the old marks.
-        // Re-read the generation too: logout clears marks and
-        // advances it, so a same-account sign-out/sign-in during
-        // the fetch makes this snapshot stale even though the
-        // user id matches again.
-        val currentGeneration = syncedWorkouts.syncedWorkoutState().generation
-        if (!WorkoutWritePlanner.isMarkSnapshotCurrent(
-                boundState.userId,
-                session.activeUserIdOrNull,
-                boundState.state.generation,
-                currentGeneration,
-            )
-        ) {
-            throw IllegalStateException("Account changed during sync")
-        }
-        val storedState = boundState.state
-        val stored = storedState.entries
-        // Destination ids are keyed by start alone; collapse
-        // same-start workouts to the batch winner first so a
-        // displaced workout is never written or marked synced.
-        // Attach cloud HR next: it is part of the fingerprint.
-        val withCloud = WorkoutWritePlanner.dedupeByDestination(parsed)
-            .map { attachCloudHeartRate(it, hrSamples) }
-        val pending = withCloud.filterNot {
-            WorkoutWritePlanner.isUnchanged(it, stored)
-        }
-        if (pending.isEmpty()) return parsed.size
-
-        // Invalidate existing marks for pending workouts before the
-        // destructive rewrite: if the replacement write fails after
-        // deleting the old records, a stale mark would skip restoring
-        // the workout on the next sync.
-        val staleIds = pending.map { WorkoutWritePlanner.identity(it) }
-            .filter { it in stored }
-            .toSet()
-        if (staleIds.isNotEmpty()) {
-            syncedWorkouts.removeSyncedWorkouts(staleIds, storedState.generation)
-        }
-
-        val enriched = enrichWorkouts(pending, hrSamples)
-        val failures = mutableListOf<Exception>()
-        enriched.forEachIndexed { index, enrichment ->
-            val session = enrichment.session
-            setState("workouts", SyncState.Progress(index, enriched.size))
-            // Capture before the write: writers normalize (clamp) at
-            // write start, so checking the clock afterward could mark
-            // a shortened interval once time catches up during a long
-            // write.
-            val writeStartedSec = HealthTimePolicy.nowEpochSeconds()
-            try {
-                val writeComplete = withTimeout(WORKOUT_WRITE_TIMEOUT_MS) {
-                    healthWriter.writeWorkouts(listOf(session))
-                }
-                // Only mark after a complete write, only when
-                // enrichment got the detail a later sync could still
-                // add, and only when normalization did not clamp the
-                // interval to a shortened copy. A partial write
-                // (route failed transiently) stays unmarked so the
-                // next sync retries the missing part.
-                if (enrichment.complete && writeComplete &&
-                    !WorkoutWritePlanner.isTimeClamped(session, writeStartedSec)
-                ) {
-                    // Persist each confirmed mark before the next
-                    // write: cancelling during a later workout
-                    // must not lose marks for workouts Health
-                    // already confirmed.
-                    try {
-                        syncedWorkouts.markWorkoutsSynced(
-                            mapOf(
-                                WorkoutWritePlanner.identity(session) to
-                                    WorkoutWritePlanner.entryFor(pending[index], session),
-                            ),
-                            storedState.generation,
-                        )
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // Marks are an optimization; failing to
-                        // persist one only means the next sync
-                        // rewrites this workout.
-                    }
-                }
-                if (!writeComplete) {
-                    // Partial write: core workout saved, part of it
-                    // (route, recover HR, or a confirmed replacement)
-                    // did not land. Stay unmarked for retry, and
-                    // report the run as a partial failure instead
-                    // of success. Remaining workouts still run and
-                    // successful marks flush below before throwing.
-                    failures += IllegalStateException(
-                        "Workout write incomplete; will retry on next sync",
-                    )
-                }
-            } catch (e: TimeoutCancellationException) {
-                failures += IllegalStateException(
-                    "Workout write timed out after " +
-                        "${WORKOUT_WRITE_TIMEOUT_MS / 1000}s",
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failures += e
-            }
-        }
-        setState("workouts", SyncState.Progress(enriched.size, enriched.size))
-        if (failures.isNotEmpty()) {
-            throw IllegalStateException(
-                "${failures.size} of ${enriched.size} workout writes failed: " +
-                    (failures.first().message ?: "unknown error"),
-            )
-        }
-        return parsed.size
-    }
-
-    /**
-     * FDS GPS/record/recover + cloud HR overlap. Failures leave partial detail so summary still syncs.
-     * One shared FDS client per sync (engine/TLS setup once, not per workout).
-     */
-    private suspend fun enrichWorkouts(
-        sessions: List<WorkoutSession>,
-        hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
-    ): List<MiDirectApi.WorkoutEnrichment> {
-        if (sessions.isEmpty()) return emptyList()
-        val fds = com.mifitness.miclient.fds.FdsClient(api.dataClient())
-        try {
-            return sessions.map { session ->
-                enrichOneWorkout(session, hrSamples, fds)
-            }
-        } finally {
-            fds.close()
-        }
-    }
-
-    private fun attachCloudHeartRate(
-        session: WorkoutSession,
-        hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
-    ): WorkoutSession {
-        val fromCloud = MiFitnessParsers.heartRateInWindow(
-            hrSamples,
-            session.startTime,
-            session.endTime,
-        )
-        return if (fromCloud.size > session.heartRateSeries.size) {
-            session.copy(heartRateSeries = fromCloud)
-        } else {
-            session
-        }
-    }
-
-    private suspend fun enrichOneWorkout(
-        session: WorkoutSession,
-        hrSamples: List<com.bettermifitness.sync.data.api.HeartRateSample>,
-        fds: com.mifitness.miclient.fds.FdsClient,
-    ): MiDirectApi.WorkoutEnrichment {
-        var out = session
-        // Cloud HR overlapping the workout window
-        val fromCloud = MiFitnessParsers.heartRateInWindow(
-            hrSamples,
-            session.startTime,
-            session.endTime,
-        )
-        if (fromCloud.size > out.heartRateSeries.size) {
-            out = out.copy(heartRateSeries = fromCloud)
-        }
-        // FDS GPS + record + recover. A failure here keeps the workout
-        // unmarked so the next sync retries enrichment.
-        var complete = true
-        if (!session.gpsDeviceSid.isNullOrBlank()) {
-            try {
-                val enrichment = api.enrichWorkoutDetails(out, fds, closeFds = false)
-                out = enrichment.session
-                complete = enrichment.complete
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                complete = false
-            }
-        }
-        // Prefer denser HR after FDS
-        if (fromCloud.size > out.heartRateSeries.size) {
-            out = out.copy(heartRateSeries = fromCloud)
-        }
-        return MiDirectApi.WorkoutEnrichment(out, complete)
-    }
-
-    suspend fun syncBloodPressure(from: String, to: String) {
-        runMetric("bloodPressure") {
+    private suspend fun syncBloodPressure(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "bloodPressure") {
             // Fitness key plus medical key (APK BloodPressureBiz merges both; medical rows
             // live behind get_medical_data_by_time / get_latest_medical_data, same
             // BloodPressureItem shape). Medical endpoints may 404 for regions/users
             // without medical data — fall back to fitness-only.
-            val fitness = fetchSemaphore.withPermit { fetchAllByTime("blood_pressure", from, to) }
+            val fitness = fetchSemaphore.withPermit { fetchAllByTime(run, "blood_pressure", from, to) }
                 .map { it.toRaw() }
             val medicalByTime = try {
-                fetchSemaphore.withPermit { fetchAllMedicalByTime("mc_blood_pressure", from, to) }
+                fetchSemaphore.withPermit { fetchAllMedicalByTime(run, "mc_blood_pressure", from, to) }
                     .map { it.toRaw() }
             } catch (_: Exception) {
                 emptyList()
             }
-            val medicalLatest = try {
-                fetchSemaphore.withPermit { api.getLatestMedical("mc_blood_pressure", limit = 30) }
-                    .result?.dataList.orEmpty().map { it.toRaw() }
-            } catch (_: Exception) {
+            val medicalLatest = if (windowBound) {
                 emptyList()
+            } else {
+                try {
+                    fetchSemaphore.withPermit {
+                        run.api.getLatestMedical("mc_blood_pressure", limit = 30)
+                    }.result?.dataList.orEmpty().map { it.toRaw() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
             val samples = MiFitnessParsers.parseBloodPressureSamples(fitness + medicalByTime + medicalLatest)
-            if (samples.isNotEmpty()) healthWriter.writeBloodPressure(samples)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_BLOOD_PRESSURE,
+                samples.size,
+                CloudRecordMapper.bloodPressure(samples, observedAt(), null, source = run.source),
+            )
             samples.size
         }
     }
 
-    suspend fun syncTemperature(from: String, to: String) {
-        runMetric("temperature") {
+    private suspend fun syncTemperature(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "temperature") {
             // Prefer by-time series; also merge manual single_temperature latest if present.
             val byTime = fetchSemaphore.withPermit {
-                fetchAllByTime("temperature_characteristic", from, to)
+                fetchAllByTime(run, "temperature_characteristic", from, to)
             }.map { it.toRaw() }
-            val manual = try {
+            // Manual spot checks by time in history windows (latest
+            // would only return recent rows and miss older ones).
+            val manual: List<RawFitnessEntry> = try {
                 fetchSemaphore.withPermit {
-                    api.getLatest("single_temperature", limit = 30)
-                }.result?.dataList.orEmpty().map { it.toRaw() }
+                    if (windowBound) {
+                        fetchAllByTime(run, "single_temperature", from, to).map { it.toRaw() }
+                    } else {
+                        run.api.getLatest("single_temperature", limit = 30)
+                            .result?.dataList.orEmpty().map { it.toRaw() }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 emptyList()
             }
             val samples = MiFitnessParsers.parseTemperatureSamples(byTime + manual)
-            if (samples.isNotEmpty()) healthWriter.writeTemperature(samples)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_TEMPERATURE,
+                samples.size,
+                CloudRecordMapper.temperature(samples, observedAt(), null, source = run.source),
+            )
             samples.size
         }
     }
 
-    suspend fun syncVo2Max(from: String, to: String) {
-        runMetric("vo2Max") {
+    private suspend fun syncVo2Max(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
+        runMetric(run, "vo2Max") {
             val byTime = fetchSemaphore.withPermit {
-                fetchAllByTime("vo2_max", from, to)
+                fetchAllByTime(run, "vo2_max", from, to)
             }.map { it.toRaw() }
-            val latest = try {
-                fetchSemaphore.withPermit {
-                    api.getLatest("vo2_max", limit = 30)
-                }.result?.dataList.orEmpty().map { it.toRaw() }
-            } catch (_: Exception) {
+            val latest = if (windowBound) {
                 emptyList()
+            } else {
+                try {
+                    fetchSemaphore.withPermit {
+                        run.api.getLatest("vo2_max", limit = 30)
+                    }.result?.dataList.orEmpty().map { it.toRaw() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
             val samples = MiFitnessParsers.parseVo2MaxSamples(byTime + latest)
-            if (samples.isNotEmpty()) healthWriter.writeVo2Max(samples)
+            pipeline.ingestAndDestinationWrite(run,
+                CloudRecordMapper.METRIC_VO2_MAX,
+                samples.size,
+                CloudRecordMapper.vo2Max(samples, observedAt(), null, source = run.source),
+            )
             samples.size
         }
     }
@@ -999,34 +959,34 @@ class HealthRepository(
     }
 
     private suspend fun fetchAllByTime(
+        run: SyncRunState,
         key: String,
         from: String,
         to: String,
-        maxPages: Int = 60,
     ): List<HeartRateEntry> {
         // Fetch the complete oldest hour before replacing legacy hourly activity records.
         val activity = key == "steps" || key == "calories"
         val queryFrom = if (activity) activityFrom(from) else from
         val all = mutableListOf<HeartRateEntry>()
         var next: String? = null
-        var pages = 0
-        while (pages < maxPages) {
-            val res = api.getDataByTime(key, queryFrom, to, next).result
+        // No page cap, same as the official app: follow next_key until
+        // the server says there is no more. A repeated cursor stops the
+        // loop so a misbehaving server cannot spin forever; activity
+        // data treats that as incomplete instead of silently truncating.
+        while (true) {
+            val res = run.api.getDataByTime(key, queryFrom, to, next).result
             if (res == null) {
                 check(!activity) { "Missing $key data page" }
                 return all
             }
             all += res.dataList
-            pages++
             if (!res.hasMore) return all
-            if (res.nextKey.isNullOrEmpty()) {
+            if (res.nextKey.isNullOrEmpty() || res.nextKey == next) {
                 check(!activity) { "Missing $key page cursor" }
                 return all
             }
             next = res.nextKey
         }
-        check(!activity) { "Incomplete $key data after $maxPages pages" }
-        return all
     }
 
     private fun activityFrom(from: String): String {
@@ -1035,115 +995,49 @@ class HealthRepository(
     }
 
     private suspend fun fetchAllMedicalByTime(
+        run: SyncRunState,
         key: String,
         from: String,
         to: String,
-        maxPages: Int = 60,
     ): List<HeartRateEntry> {
         val all = mutableListOf<HeartRateEntry>()
         var next: String? = null
-        var pages = 0
-        while (pages < maxPages) {
-            val res = api.getMedicalDataByTime(key, from, to, next).result ?: break
+        while (true) {
+            val res = run.api.getMedicalDataByTime(key, from, to, next).result ?: break
             all += res.dataList
-            pages++
-            if (!res.hasMore || res.nextKey.isNullOrEmpty()) break
+            if (!res.hasMore || res.nextKey.isNullOrEmpty() || res.nextKey == next) break
             next = res.nextKey
         }
         return all
     }
 
-    private suspend fun runMetric(metric: String, block: suspend () -> Int) {
+    override suspend fun hasHistoryDataBefore(
+        endEpochSeconds: Long,
+        enabled: Set<String>,
+    ): Boolean {
+        if (!runMutex.tryLock()) {
+            throw IllegalStateException("A sync run is already in progress")
+        }
+        try {
+            return historyProbe.hasHistoryDataBefore(endEpochSeconds, enabled)
+        } finally {
+            runMutex.unlock()
+        }
+    }
+
+    private suspend fun runMetric(run: SyncRunState, metric: String, block: suspend () -> Int) {
         setState(metric, SyncState.InProgress)
         try {
-            setState(metric, SyncState.Success(executeWithAuthRetry(block)))
+            setState(metric, SyncState.Success(run.authRetry.execute(block)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            recordFailure(e)
-            setState(metric, SyncState.Error(friendlyMessage(e)))
+            run.failures.recordFailure(e)
+            setState(metric, SyncState.Error(run.failures.friendlyMessage(e)))
         }
     }
-
-    /**
-     * Runs [block], healing an expired session once per sync run.
-     *
-     * Every metric that observes [MiApiException.AuthExpired] joins the same shared
-     * refresh: on success each of them retries once against the renewed session instead
-     * of only the first failure recovering while the rest report auth errors.
-     */
-    private suspend fun executeWithAuthRetry(block: suspend () -> Int): Int {
-        return try {
-            block()
-        } catch (e: MiApiException.AuthExpired) {
-            // Do not mark sawAuthFailure yet: if refresh succeeds and the
-            // retry fails for a retryable reason, the run must stay
-            // retryable. recordFailure marks terminal auth failures.
-            when (val refresh = sharedRefresh.refreshOnce()) {
-                SessionRefreshResult.Success -> {
-                    stateMutex.withLock {
-                        lastRefreshUserMessage = null
-                        lastRefreshRetryable = false
-                    }
-                    return block()
-                }
-                else -> {
-                    noteRefreshOutcome(refresh)
-                    throw e
-                }
-            }
-        }
-    }
-
-    private suspend fun noteRefreshOutcome(refresh: SessionRefreshResult) {
-        val message = if (refresh is SessionRefreshResult.NeedsVerification) {
-            // Include verification URL so UI can open Xiaomi WebView directly,
-            // matching Mi Fitness behavior where 70016 shows “Verify” link.
-            val url = refresh.notificationUrl?.takeIf { it.isNotBlank() }
-            if (url != null) "${refresh.reason} — Verify at: $url" else refresh.userMessage
-        } else {
-            refresh.userMessage
-        }
-        val retryable = refresh is SessionRefreshResult.TransientFailure
-        stateMutex.withLock {
-            lastRefreshUserMessage = message
-            lastRefreshRetryable = retryable
-        }
-    }
-
-    private suspend fun recordFailure(e: Exception) {
-        stateMutex.withLock {
-            when (e) {
-                is MiApiException.AuthExpired -> {
-                    sawAuthFailure = true
-                    retryableFailures += lastRefreshRetryable
-                }
-                is MiApiException -> retryableFailures += e.isRetryable
-                else -> retryableFailures += true
-            }
-        }
-    }
-
-    private fun friendlyMessage(e: Exception): String {
-        return when (e) {
-            is MiApiException.AuthExpired ->
-                lastRefreshUserMessage
-                    ?: e.message?.takeIf { it.isNotBlank() }
-                    ?: "Session expired — sign in again"
-            is MiApiException.Network ->
-                e.message?.takeIf { it.isNotBlank() } ?: "Network error"
-            is MiApiException.RateLimited ->
-                "Mi cloud rate limited — try again later"
-            is MiApiException.Server ->
-                e.message?.takeIf { it.isNotBlank() } ?: "Mi cloud error (${e.httpOrBusinessCode})"
-            is MiApiException.Unexpected ->
-                e.message?.takeIf { it.isNotBlank() } ?: "Unexpected Mi API error"
-            else -> e.message ?: e::class.simpleName ?: "Unknown error"
-        }
-    }
-
     private suspend fun setState(metric: String, state: SyncState) {
-        stateMutex.withLock {
+        progressMutex.withLock {
             syncProgress.value = syncProgress.value.withMetric(metric, state)
         }
     }
@@ -1151,36 +1045,5 @@ class HealthRepository(
     companion object {
         /** Max concurrent Mi cloud requests during parallel sync (rate-limit safety). */
         const val MAX_CONCURRENT_FETCHES = 3
-        private const val WORKOUT_WRITE_TIMEOUT_MS = 180_000L
-    }
-}
-
-/**
- * Fetch-once sharing between metrics (sleep/HRV) with auth-retry semantics.
- *
- * A successful result is cached and shared. A non-auth failure is cached too,
- * so the second metric reports the same recorded failure without a duplicate
- * request. [MiApiException.AuthExpired] is deliberately not cached: after
- * `executeWithAuthRetry` refreshes the session, the retry must fetch again
- * rather than observe the pre-refresh failure.
- */
-private class SharedFetch<T>(private val fetch: suspend () -> T) {
-    private val mutex = Mutex()
-    private var cached: T? = null
-    private var failure: Exception? = null
-
-    suspend fun get(): T = mutex.withLock {
-        cached?.let { return it }
-        failure?.let { throw it }
-        try {
-            fetch().also { cached = it }
-        } catch (e: MiApiException.AuthExpired) {
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            failure = e
-            throw e
-        }
     }
 }

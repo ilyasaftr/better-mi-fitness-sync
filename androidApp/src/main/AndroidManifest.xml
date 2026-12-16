@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- History backfill foreground service + progress / Live Update -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- Health Connect data types we write -->
     <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
@@ -102,6 +109,21 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- WorkManager long-running worker host for history sync. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- Stop action on the history sync notification. -->
+        <receiver
+            android:name="com.bettermifitness.sync.sync.HistorySyncStopReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.bettermifitness.sync.HISTORY_SYNC_STOP" />
+            </intent-filter>
+        </receiver>
 
         <!-- Required so Health Connect can show this app in App permissions -->
         <activity-alias

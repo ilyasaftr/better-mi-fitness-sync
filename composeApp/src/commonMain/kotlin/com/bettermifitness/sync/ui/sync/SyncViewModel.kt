@@ -2,14 +2,18 @@ package com.bettermifitness.sync.ui.sync
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.bettermifitness.sync.data.preferences.SyncPreferences
-import com.bettermifitness.sync.data.repository.HealthRepository
+import com.bettermifitness.sync.data.preferences.UserPrefsSnapshotPort
 import com.bettermifitness.sync.data.repository.SyncProgress
 import com.bettermifitness.sync.data.repository.SyncState
+import com.bettermifitness.sync.data.repository.stateForKey
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.data.preferences.HistoryRangeChoice
+import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncCoordinator
+import com.bettermifitness.sync.ui.HistoryUiState
+import com.bettermifitness.sync.ui.toUiState
 import com.bettermifitness.sync.sync.SyncOutcome
 import com.bettermifitness.sync.ui.SyncMetric
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +42,7 @@ data class SyncUiState(
     val prefsReady: Boolean = false,
     val progress: SyncProgress = SyncProgress(),
     val readinessChecked: Boolean = false,
+    val history: HistoryUiState = HistoryUiState(),
 ) {
     val visibleMetrics: List<SyncMetric>
         get() = SyncMetric.entries.filter { it.key in enabledMetrics }
@@ -48,11 +53,11 @@ data class SyncUiState(
  * Does **not** own single-flight — [SyncCoordinator.run] is the only gate.
  */
 class SyncViewModel(
-    private val repository: HealthRepository,
     private val healthAvailability: HealthAvailability,
     private val healthPermissions: HealthPermissionRequester,
-    private val syncPreferences: SyncPreferences,
+    private val syncPreferences: UserPrefsSnapshotPort,
     private val syncCoordinator: SyncCoordinator,
+    private val historyEngine: HistorySyncEngine,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(
@@ -61,10 +66,11 @@ class SyncViewModel(
 
     val uiState: StateFlow<SyncUiState> = combine(
         local,
-        repository.syncProgress,
+        syncCoordinator.syncProgress,
         syncPreferences.snapshot,
         syncCoordinator.isRunning,
-    ) { local, progress, snap, running ->
+        historyEngine.state,
+    ) { local, progress, snap, running, history ->
         SyncUiState(
             // App-wide: still true after leaving and re-entering Sync.
             isSyncing = running,
@@ -80,13 +86,20 @@ class SyncViewModel(
             prefsReady = snap.ready,
             progress = progress,
             readinessChecked = local.readinessChecked,
+            history = history.toUiState(),
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
+        // Seed from the hot snapshot so the subtitle never flashes the
+        // 7-day default before the first combine emission lands.
         initialValue = SyncUiState(
             healthServiceName = healthAvailability.healthServiceName(),
             isSyncing = syncCoordinator.isRunning.value,
+            rangeDays = syncPreferences.snapshot.value.syncRangeDays,
+            enabledMetrics = syncPreferences.snapshot.value.enabledMetrics,
+            prefsReady = syncPreferences.snapshot.value.ready,
+            history = historyEngine.state.value.toUiState(),
         ),
     )
 
@@ -172,10 +185,30 @@ class SyncViewModel(
         }
     }
 
+    fun startHistorySync(
+        choice: String,
+        customStartEpochSeconds: Long,
+        customEndEpochSeconds: Long,
+    ) {
+        historyEngine.start(
+            HistoryRangeChoice.fromName(choice),
+            customStartEpochSeconds.takeIf { it > 0L },
+            customEndEpochSeconds.takeIf { it > 0L },
+        )
+    }
+
+    fun resumeHistorySync() {
+        historyEngine.resume()
+    }
+
+    fun stopHistorySync() {
+        historyEngine.stop()
+    }
+
     fun startSync() {
         viewModelScope.launch {
             // Fast path — coordinator still enforces single-flight.
-            if (syncCoordinator.isRunning.value) return@launch
+            if (syncCoordinator.isRunning.value || historyEngine.isRunning) return@launch
             runSync()
         }
     }
@@ -194,22 +227,8 @@ class SyncViewModel(
         }
     }
 
-    fun stateFor(progress: SyncProgress, key: String): SyncState = when (key) {
-        "heart_rate" -> progress.heartRate
-        "resting_heart_rate" -> progress.restingHeartRate
-        "sleep" -> progress.sleep
-        "hrv" -> progress.hrv
-        "steps" -> progress.steps
-        "distance" -> progress.distance
-        "active_calories" -> progress.activeCalories
-        "spo2" -> progress.spo2
-        "weight" -> progress.weight
-        "workouts" -> progress.workouts
-        "blood_pressure" -> progress.bloodPressure
-        "temperature" -> progress.temperature
-        "vo2_max" -> progress.vo2Max
-        else -> SyncState.Idle
-    }
+    fun stateFor(progress: SyncProgress, key: String): SyncState =
+        progress.stateForKey(key) ?: SyncState.Idle
 
     /** Health check only — never auto-starts sync on screen enter (spam-safe). */
     private suspend fun checkHealthReadiness() {

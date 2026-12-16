@@ -58,3 +58,5 @@ detekt-baseline*.xml
 
 # Local API capture / binary GPS research (may contain personal health data)
 research/
+
+.kotlin/

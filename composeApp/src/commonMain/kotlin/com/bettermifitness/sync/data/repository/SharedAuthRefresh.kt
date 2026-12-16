@@ -15,18 +15,14 @@ import kotlinx.coroutines.sync.withLock
  * becomes the leader and performs [refresh]; every other caller awaits the same outcome
  * and retries on success, so one refresh heals the whole run with a single passport call.
  *
- * One instance serves one sync run: call [reset] at the start of each run. [reset] is
- * only called from the run owner before fan-out, so it needs no locking.
+ * One instance serves exactly one sync run; the run owner creates a fresh
+ * instance per run instead of resetting shared state.
  */
 class SharedAuthRefresh(
     private val refresh: suspend () -> SessionRefreshResult,
 ) {
     private val mutex = Mutex()
     private var flight: CompletableDeferred<SessionRefreshResult>? = null
-
-    fun reset() {
-        flight = null
-    }
 
     /**
      * Runs [refresh] at most once per run and returns its outcome to every caller.

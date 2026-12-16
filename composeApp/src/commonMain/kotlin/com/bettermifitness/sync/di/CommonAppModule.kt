@@ -10,16 +10,30 @@ import com.bettermifitness.sync.data.preferences.ReloginStateStore
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
+import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
+import com.bettermifitness.sync.data.preferences.UserPrefsSnapshotPort
+import com.bettermifitness.sync.data.localstore.CloudIngestor
+import com.bettermifitness.sync.data.localstore.HealthDestinationWriter
+import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
+import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.data.preferences.AvatarStore
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.repository.HealthRepository
 import com.bettermifitness.sync.data.repository.HealthSyncRunner
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
+import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.health.HealthStore
+import com.bettermifitness.sync.health.HealthWeightReader
 import com.bettermifitness.sync.health.HealthWriter
+import com.bettermifitness.sync.data.preferences.HistorySyncStore
+import com.bettermifitness.sync.sync.DirectBleSyncRunner
+import com.bettermifitness.sync.sync.HistorySyncEngine
+import com.bettermifitness.sync.sync.MiCloudSyncRunner
 import com.bettermifitness.sync.sync.SyncCoordinator
+import com.bettermifitness.sync.sync.SyncMethod
+import com.bettermifitness.sync.sync.SyncSourceRunner
 import com.bettermifitness.sync.ui.home.HomeViewModel
 import com.bettermifitness.sync.ui.login.LoginViewModel
 import com.bettermifitness.sync.ui.settings.SettingsViewModel
@@ -38,6 +52,8 @@ fun commonAppModule(): Module = module {
     single<CredentialsPort> { get<CredentialsStore>() }
     single { SyncPreferences(get()) }
     single<SyncPreferencesPort> { get<SyncPreferences>() }
+    single<UserPrefsSnapshotPort> { get<SyncPreferences>() }
+    single<SyncedWorkoutStore> { get<SyncPreferences>() }
     single { ReloginStateStore(get()) }
     single<ReloginStatePort> { get<ReloginStateStore>() }
     single {
@@ -70,20 +86,61 @@ fun commonAppModule(): Module = module {
     // Platform module registers HealthWriter; bind ISP ports to the same instance.
     single<HealthStore> { get<HealthWriter>() }
     single<HealthSampleWriter> { get<HealthWriter>() }
-    single<com.bettermifitness.sync.health.HealthWeightReader> { get<HealthWriter>() }
+    single<HealthWeightReader> { get<HealthWriter>() }
     single<HealthAvailability> { get<HealthWriter>() }
     single<HealthPermissionRequester> { get<HealthWriter>() }
+    single<HealthRecordDeleter> { get<HealthWriter>() }
 
-    single { HealthRepository(get(), get<HealthStore>(), get<SyncPreferences>()) }
+    // Local-first record store. Cloud sync ingests into it and Health
+    // is written from it by the destination writer (PR B).
+    single { HealthRecordDatabase(get()) }
+    single { LocalHealthRecordStore(get(), get()) }
+
+    // Stateless local-store pipeline stages, shared as singles.
+    single { CloudIngestor(get()) }
+    single {
+        HealthDestinationWriter(
+            store = get(),
+            healthWriter = get<HealthSampleWriter>(),
+            deleter = get<HealthRecordDeleter>(),
+        )
+    }
+    single {
+        HealthRepository(
+            session = get(),
+            healthWeightReader = get(),
+            syncedWorkouts = get<SyncedWorkoutStore>(),
+            localStore = get(),
+            ingestor = get(),
+            destinationWriter = get(),
+        )
+    }
     single<HealthSyncRunner> { get<HealthRepository>() }
+
+    // One runner per configured sync method; the coordinator
+    // dispatches by SyncMethod and never falls back to the other
+    // source. Direct BLE is a Skipped stub until BLE ingest lands.
+    single {
+        MiCloudSyncRunner(
+            session = get<SyncSessionPort>(),
+            credentials = get<CredentialsPort>(),
+            repository = get<HealthSyncRunner>(),
+        )
+    }
+    single { DirectBleSyncRunner() }
+    single<Map<SyncMethod, SyncSourceRunner>> {
+        mapOf(
+            SyncMethod.MI_CLOUD to get<MiCloudSyncRunner>(),
+            SyncMethod.DIRECT_BLE to get<DirectBleSyncRunner>(),
+        )
+    }
     single {
         SyncCoordinator(
             session = get<SyncSessionPort>(),
-            credentials = get<CredentialsPort>(),
             syncPreferences = get<SyncPreferencesPort>(),
             healthAvailability = get<HealthAvailability>(),
             healthPermissions = get<HealthPermissionRequester>(),
-            repository = get<HealthSyncRunner>(),
+            runners = get(),
         )
     }
 
@@ -96,6 +153,16 @@ fun commonAppModule(): Module = module {
             silentRelogin = get(),
         )
     }
+    single<HistorySyncStore> { get<SyncPreferences>() }
+    single {
+        HistorySyncEngine(
+            coordinator = get(),
+            store = get<HistorySyncStore>(),
+            session = get<SyncSessionPort>(),
+            syncPreferences = get<SyncPreferencesPort>(),
+        )
+    }
+
     viewModelOf(::HomeViewModel)
     viewModelOf(::SyncViewModel)
     viewModelOf(::SettingsViewModel)

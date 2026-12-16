@@ -1,7 +1,10 @@
 package com.bettermifitness.sync.data.preferences
 
+import com.bettermifitness.sync.sync.SyncMethod
 import com.mifitness.miclient.auth.MiCredentials
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 
 /** ISP: auth token + credentials used by sync policy. */
 interface CredentialsPort {
@@ -58,6 +61,11 @@ interface CredentialsPort {
 
 /** ISP: sync settings + last-run outcome persistence. */
 interface SyncPreferencesPort {
+    /**
+     * The one configured sync method. Defaults to [SyncMethod.MI_CLOUD]
+     * (current behavior) for fakes and any port that does not persist it.
+     */
+    val syncMethod: Flow<SyncMethod> get() = flowOf(SyncMethod.MI_CLOUD)
     val autoSync: Flow<Boolean>
     val enabledMetrics: Flow<Set<String>>
     val syncRangeDays: Flow<Int>
@@ -65,6 +73,11 @@ interface SyncPreferencesPort {
     suspend fun updateLastBackgroundSync(timestamp: String)
     suspend fun updateLastSyncOutcome(status: String, message: String?)
     suspend fun updateLastBackgroundSyncOutcome(status: String, message: String?)
+}
+
+/** ISP: read-only hot preferences snapshot for screens. */
+interface UserPrefsSnapshotPort {
+    val snapshot: StateFlow<UserPrefsSnapshot>
 }
 
 /**

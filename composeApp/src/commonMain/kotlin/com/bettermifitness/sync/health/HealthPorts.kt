@@ -133,5 +133,32 @@ interface HealthWeightReader {
     fun supportedWeightCompositionFields(): Set<WeightCompositionField>
 }
 
+/**
+ * One Health-side record to delete before a correction rewrite.
+ * [candidateIds] holds every ID the record may have been written under;
+ * platforms delete the ones they actually wrote (Android heart rate is
+ * a 5-minute window record, iOS a per-sample record; sleep differs too).
+ */
+data class HealthRecordRef(
+    val metric: String,
+    val timestampSeconds: Long,
+    val externalId: String,
+    val candidateIds: List<String>,
+)
+
+/**
+ * ISP: delete own Health records by external ID. Best-effort per record:
+ * a missing record (user deleted it in Health) must not block the
+ * replacement insert, which upserts by the same ID anyway.
+ */
+interface HealthRecordDeleter {
+    suspend fun deleteRecords(refs: List<HealthRecordRef>)
+}
+
 /** Full platform health façade (writes + availability + permissions + weight reads). */
-interface HealthStore : HealthSampleWriter, HealthWeightReader, HealthAvailability, HealthPermissionRequester
+interface HealthStore :
+    HealthSampleWriter,
+    HealthRecordDeleter,
+    HealthWeightReader,
+    HealthAvailability,
+    HealthPermissionRequester

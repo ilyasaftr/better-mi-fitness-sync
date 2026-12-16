@@ -139,6 +139,16 @@ enum L10n {
     static var settingsLastBackgroundSync: String { s(strings.settings_last_background_sync) }
     static var settingsShortcutsHelp: String { s(strings.settings_shortcuts_help) }
     static var settingsLogOut: String { s(strings.settings_log_out) }
+    static var settingsLogOutConfirm: String { s(strings.settings_log_out_confirm) }
+    static var settingsSectionLocalData: String { s(strings.settings_section_local_data) }
+    static func settingsLocalRecords(_ countLabel: String, _ sizeLabel: String) -> String {
+        f(strings.settings_local_records, [countLabel, sizeLabel])
+    }
+    static var settingsEraseLocalData: String { s(strings.settings_erase_local_data) }
+    static func settingsEraseLocalDataConfirm(_ service: String) -> String {
+        f(strings.settings_erase_local_data_confirm, [service])
+    }
+    static var commonCancel: String { s(strings.common_cancel) }
     static var settingsVersion: String { s(strings.settings_version) }
     static var settingsCredit: String { s(strings.settings_credit) }
     static var settingsCreditName: String { s(strings.settings_credit_name) }
@@ -147,4 +157,47 @@ enum L10n {
     static var backgroundOff: String { s(strings.background_off) }
     static var backgroundRestricted: String { s(strings.background_restricted) }
     static var backgroundUnknown: String { s(strings.background_unknown) }
+
+    // History sync
+    static var historySyncOlder: String { s(strings.history_sync_older) }
+    static var historySyncOlderDetail: String { s(strings.history_sync_older_detail) }
+    static func historySheetDetail(_ days: Int) -> String { f(strings.history_sheet_detail, [days]) }
+    static var historyEntire: String { s(strings.history_entire) }
+    static var historyEntireDetail: String { s(strings.history_entire_detail) }
+    static var historyLast90: String { s(strings.history_last_90) }
+    static var historyLast90Detail: String { s(strings.history_last_90_detail) }
+    static var historyLastYear: String { s(strings.history_last_year) }
+    static var historyLastYearDetail: String { s(strings.history_last_year_detail) }
+    static var historyCustom: String { s(strings.history_custom) }
+    static var historyCustomDetail: String { s(strings.history_custom_detail) }
+    static var historyStart: String { s(strings.history_start) }
+    static var historyResume: String { s(strings.history_resume) }
+    static var historyRetryRemaining: String { s(strings.history_retry_remaining) }
+    static var historyStop: String { s(strings.history_stop) }
+    static var historySyncing: String { s(strings.history_syncing) }
+    static func historyNowSyncing(_ period: String) -> String { f(strings.history_now_syncing, [period]) }
+    static func historyPeriodsDone(_ n: Int) -> String { f(strings.history_periods_done, [n]) }
+    static func historyPeriodsDoneTotal(_ done: Int, _ total: Int) -> String { f(strings.history_periods_done_total, [done, total]) }
+    static func historyRunningDetail(_ period: String) -> String { f(strings.history_running_detail, [period]) }
+    static func historyStoppedDetail(_ period: String) -> String { f(strings.history_stopped_detail, [period]) }
+    static var historyFailedTitle: String { s(strings.history_failed_title) }
+    static func historyFailedDetail(_ n: Int) -> String { f(strings.history_failed_detail, [n]) }
+    static var historyEntireSyncedTitle: String { s(strings.history_entire_synced_title) }
+    static func historyEntireSyncedDetail(_ date: String) -> String { f(strings.history_entire_synced_detail, [date]) }
+    static var historyFinishedTitle: String { s(strings.history_finished_title) }
+    static func historyFinishedDetail(_ date: String) -> String { f(strings.history_finished_detail, [date]) }
+    static var historyNoNewDataTitle: String { s(strings.history_no_new_data_title) }
+    static var historyNoNewDataDetail: String { s(strings.history_no_new_data_detail) }
+    static func historySyncedRangeDetail(_ range: String) -> String { f(strings.history_synced_range_detail, [range]) }
+    static func historyScopedSyncedDetail(_ range: String, _ date: String) -> String { f(strings.history_scoped_synced_detail, [range, date]) }
+    static var historyNoOlderTitle: String { s(strings.history_no_older_title) }
+    static var historyNoOlderDetail: String { s(strings.history_no_older_detail) }
+    static var historyNeedOlder: String { s(strings.history_need_older) }
+    static func historySince(_ date: String) -> String { f(strings.history_since, [date]) }
+    static func historyRangeLabel(_ from: String, _ to: String) -> String { f(strings.history_range_label, [from, to]) }
+    static var historyFrom: String { s(strings.history_from) }
+    static var historyTo: String { s(strings.history_to) }
+    static var historyFromDate: String { s(strings.history_from_date) }
+    static var historyToDate: String { s(strings.history_to_date) }
+    static var historyPickDate: String { s(strings.history_pick_date) }
 }

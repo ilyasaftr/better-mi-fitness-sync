@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.bettermifitness.sync.health.WorkoutWritePlanner
+import com.bettermifitness.sync.sync.MetricKeys
+import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,7 +37,7 @@ private val prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
  */
 class SyncPreferences(
     private val dataStore: DataStore<Preferences>,
-) : SyncPreferencesPort, SyncedWorkoutStore {
+) : SyncPreferencesPort, SyncedWorkoutStore, HistorySyncStore, UserPrefsSnapshotPort {
     val lastSyncTime: Flow<String?> = dataStore.data.map { it[LAST_SYNC_KEY] }
 
     val lastBackgroundSyncTime: Flow<String?> = dataStore.data.map { it[LAST_BACKGROUND_SYNC_KEY] }
@@ -50,6 +52,16 @@ class SyncPreferences(
 
     val lastBackgroundSyncMessage: Flow<String?> =
         dataStore.data.map { it[LAST_BACKGROUND_SYNC_MESSAGE_KEY] }
+
+    /**
+     * The one configured sync method (exactly one source per user).
+     * Not exposed in UI yet; defaults to Mi Cloud so current behavior is
+     * unchanged. Linked to the phone like other user settings, so it
+     * survives logout.
+     */
+    override val syncMethod: Flow<SyncMethod> = dataStore.data.map {
+        SyncMethod.fromStorage(it[SYNC_METHOD_KEY])
+    }
 
     override val autoSync: Flow<Boolean> = dataStore.data.map {
         it[AUTO_SYNC_KEY]?.toBooleanStrictOrNull() ?: false
@@ -74,7 +86,7 @@ class SyncPreferences(
      * draw; collectors created later observe the latest value immediately.
      * Sync/config writes still go through the suspend setters below.
      */
-    val snapshot: StateFlow<UserPrefsSnapshot> = combine(
+    override val snapshot: StateFlow<UserPrefsSnapshot> = combine(
         enabledMetrics,
         syncRangeDays,
         autoSync,
@@ -97,6 +109,68 @@ class SyncPreferences(
         started = SharingStarted.Eagerly,
         initialValue = UserPrefsSnapshot(),
     )
+
+    override val historyState: Flow<HistorySyncState> = dataStore.data.map { prefs ->
+        val status = prefs[HISTORY_STATUS_KEY]
+            ?.let { name -> HistorySyncStatus.entries.firstOrNull { it.name == name } }
+            ?: HistorySyncStatus.IDLE
+        HistorySyncState(
+            status = status,
+            choice = HistoryRangeChoice.fromName(prefs[HISTORY_CHOICE_KEY]),
+            startEpochSeconds = prefs[HISTORY_START_KEY],
+            endEpochSeconds = prefs[HISTORY_END_KEY] ?: 0L,
+            cursorEpochSeconds = prefs[HISTORY_CURSOR_KEY] ?: 0L,
+            currentPeriodStartEpochSeconds = prefs[HISTORY_CURRENT_PERIOD_KEY] ?: 0L,
+            periodsDone = prefs[HISTORY_PERIODS_DONE_KEY]?.toIntOrNull() ?: 0,
+            totalPeriods = prefs[HISTORY_TOTAL_PERIODS_KEY]?.toIntOrNull() ?: 0,
+            failedPeriodStarts = prefs[HISTORY_FAILED_KEY].orEmpty()
+                .mapNotNull { it.toLongOrNull() }.toSet(),
+            enabledMetrics = prefs[HISTORY_ENABLED_KEY] ?: emptySet(),
+            userId = prefs[HISTORY_USER_KEY],
+            foundData = prefs[HISTORY_FOUND_DATA_KEY]?.toBooleanStrictOrNull() ?: false,
+            emptyStreak = prefs[HISTORY_EMPTY_STREAK_KEY]?.toIntOrNull() ?: 0,
+            message = prefs[HISTORY_MESSAGE_KEY],
+            completedAtEpochSeconds = prefs[HISTORY_COMPLETED_AT_KEY] ?: 0L,
+            interrupted = prefs[HISTORY_INTERRUPTED_KEY]?.toBooleanStrictOrNull() ?: false,
+        )
+    }
+
+    override suspend fun saveHistoryState(state: HistorySyncState) {
+        dataStore.edit { prefs ->
+            prefs[HISTORY_STATUS_KEY] = state.status.name
+            prefs[HISTORY_CHOICE_KEY] = state.choice.name
+            if (state.startEpochSeconds == null) {
+                prefs.remove(HISTORY_START_KEY)
+            } else {
+                prefs[HISTORY_START_KEY] = state.startEpochSeconds
+            }
+            prefs[HISTORY_END_KEY] = state.endEpochSeconds
+            prefs[HISTORY_CURSOR_KEY] = state.cursorEpochSeconds
+            prefs[HISTORY_CURRENT_PERIOD_KEY] = state.currentPeriodStartEpochSeconds
+            prefs[HISTORY_PERIODS_DONE_KEY] = state.periodsDone.toString()
+            prefs[HISTORY_TOTAL_PERIODS_KEY] = state.totalPeriods.toString()
+            prefs[HISTORY_FAILED_KEY] = state.failedPeriodStarts.map { it.toString() }.toSet()
+            prefs[HISTORY_ENABLED_KEY] = state.enabledMetrics
+            if (state.userId == null) {
+                prefs.remove(HISTORY_USER_KEY)
+            } else {
+                prefs[HISTORY_USER_KEY] = state.userId
+            }
+            prefs[HISTORY_FOUND_DATA_KEY] = state.foundData.toString()
+            prefs[HISTORY_EMPTY_STREAK_KEY] = state.emptyStreak.toString()
+            if (state.message.isNullOrBlank()) {
+                prefs.remove(HISTORY_MESSAGE_KEY)
+            } else {
+                prefs[HISTORY_MESSAGE_KEY] = state.message.take(400)
+            }
+            prefs[HISTORY_COMPLETED_AT_KEY] = state.completedAtEpochSeconds
+            prefs[HISTORY_INTERRUPTED_KEY] = state.interrupted.toString()
+        }
+    }
+
+    override suspend fun clearHistoryState() {
+        dataStore.edit { it.removeHistoryState() }
+    }
 
     override suspend fun updateLastSync(timestamp: String) {
         dataStore.edit { it[LAST_SYNC_KEY] = timestamp }
@@ -126,6 +200,10 @@ class SyncPreferences(
                 prefs[LAST_BACKGROUND_SYNC_MESSAGE_KEY] = message.take(400)
             }
         }
+    }
+
+    suspend fun setSyncMethod(method: SyncMethod) {
+        dataStore.edit { it[SYNC_METHOD_KEY] = method.name }
     }
 
     suspend fun setAutoSync(enabled: Boolean) {
@@ -180,17 +258,10 @@ class SyncPreferences(
                 entries.mapValues { (id, entry) ->
                     "$id=${entry.summaryFingerprint}=${entry.contentFingerprint}"
                 }).values
-            // Identity starts with the workout start time; keep the newest
-            // entries so the set cannot grow without bound.
-            prefs[SYNCED_WORKOUTS_KEY] = merged
-                .sortedByDescending {
-                    // Identity is the destination start; legacy
-                    // entries carry start:activityType. Parse the
-                    // start from either format.
-                    it.substringBefore("=").substringBefore(":").toLongOrNull() ?: 0L
-                }
-                .take(MAX_SYNCED_WORKOUTS)
-                .toSet()
+            // No cap: an entire-history backfill can sync more workouts
+            // than any fixed mark limit, and evicting old marks would
+            // rewrite those workouts on the next run.
+            prefs[SYNCED_WORKOUTS_KEY] = merged.toSet()
         }
     }
 
@@ -253,24 +324,31 @@ class SyncPreferences(
         this[SYNCED_WORKOUTS_GENERATION_KEY] =
             (this[SYNCED_WORKOUTS_GENERATION_KEY] ?: 0L) + 1
         remove(SYNCED_WORKOUTS_KEY)
+        // History backfill state belongs to the previous account too.
+        removeHistoryState()
+    }
+
+    internal fun MutablePreferences.removeHistoryState() {
+        remove(HISTORY_STATUS_KEY)
+        remove(HISTORY_CHOICE_KEY)
+        remove(HISTORY_START_KEY)
+        remove(HISTORY_END_KEY)
+        remove(HISTORY_CURSOR_KEY)
+        remove(HISTORY_CURRENT_PERIOD_KEY)
+        remove(HISTORY_PERIODS_DONE_KEY)
+        remove(HISTORY_TOTAL_PERIODS_KEY)
+        remove(HISTORY_FAILED_KEY)
+        remove(HISTORY_ENABLED_KEY)
+        remove(HISTORY_USER_KEY)
+        remove(HISTORY_FOUND_DATA_KEY)
+        remove(HISTORY_EMPTY_STREAK_KEY)
+        remove(HISTORY_MESSAGE_KEY)
+        remove(HISTORY_COMPLETED_AT_KEY)
+        remove(HISTORY_INTERRUPTED_KEY)
     }
 
     companion object {
-        val ALL_METRIC_KEYS = setOf(
-            "heart_rate",
-            "resting_heart_rate",
-            "sleep",
-            "hrv",
-            "steps",
-            "distance",
-            "active_calories",
-            "spo2",
-            "weight",
-            "workouts",
-            "blood_pressure",
-            "temperature",
-            "vo2_max",
-        )
+        val ALL_METRIC_KEYS: Set<String> = MetricKeys.ALL
 
         private val LAST_SYNC_KEY = stringPreferencesKey("last_sync_time")
         private val LAST_BACKGROUND_SYNC_KEY = stringPreferencesKey("last_background_sync_time")
@@ -281,12 +359,34 @@ class SyncPreferences(
         private val LAST_BACKGROUND_SYNC_MESSAGE_KEY =
             stringPreferencesKey("last_background_sync_message")
         private val AUTO_SYNC_KEY = stringPreferencesKey("auto_sync")
+        private val SYNC_METHOD_KEY = stringPreferencesKey("sync_method")
         private val ENABLED_METRICS_KEY = stringSetPreferencesKey("enabled_metrics")
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
         private val DYNAMIC_COLOR_KEY = stringPreferencesKey("dynamic_color")
         private val SYNCED_WORKOUTS_KEY = stringSetPreferencesKey("synced_workouts")
         private val SYNCED_WORKOUTS_GENERATION_KEY =
             longPreferencesKey("synced_workouts_generation")
-        private const val MAX_SYNCED_WORKOUTS = 1000
+        private val HISTORY_STATUS_KEY = stringPreferencesKey("history_sync_status")
+        private val HISTORY_CHOICE_KEY = stringPreferencesKey("history_sync_choice")
+        private val HISTORY_START_KEY = longPreferencesKey("history_sync_start")
+        private val HISTORY_END_KEY = longPreferencesKey("history_sync_end")
+        private val HISTORY_CURSOR_KEY = longPreferencesKey("history_sync_cursor")
+        private val HISTORY_CURRENT_PERIOD_KEY =
+            longPreferencesKey("history_sync_current_period")
+        private val HISTORY_PERIODS_DONE_KEY =
+            stringPreferencesKey("history_sync_periods_done")
+        private val HISTORY_TOTAL_PERIODS_KEY =
+            stringPreferencesKey("history_sync_total_periods")
+        private val HISTORY_FAILED_KEY = stringSetPreferencesKey("history_sync_failed")
+        private val HISTORY_ENABLED_KEY = stringSetPreferencesKey("history_sync_enabled")
+        private val HISTORY_USER_KEY = stringPreferencesKey("history_sync_user")
+        private val HISTORY_FOUND_DATA_KEY = stringPreferencesKey("history_sync_found_data")
+        private val HISTORY_EMPTY_STREAK_KEY =
+            stringPreferencesKey("history_sync_empty_streak")
+        private val HISTORY_MESSAGE_KEY = stringPreferencesKey("history_sync_message")
+        private val HISTORY_COMPLETED_AT_KEY =
+            longPreferencesKey("history_sync_completed_at")
+        private val HISTORY_INTERRUPTED_KEY =
+            stringPreferencesKey("history_sync_interrupted")
     }
 }

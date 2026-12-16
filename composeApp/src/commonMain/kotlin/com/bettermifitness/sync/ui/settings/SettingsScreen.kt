@@ -58,6 +58,9 @@ import com.bettermifitness.sync.platform.supportsPerAppLanguage
 import com.bettermifitness.sync.theme.BrandShapes
 import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.SyncMetric
+import com.bettermifitness.sync.ui.HistoryUiState
+import com.bettermifitness.sync.ui.components.HistoryActionRow
+import com.bettermifitness.sync.ui.components.HistoryRangeSheet
 import com.bettermifitness.sync.ui.components.StatusBanner
 import com.bettermifitness.sync.ui.components.StatusTone
 import com.bettermifitness.sync.ui.icons.AppIcon
@@ -71,8 +74,25 @@ private const val CREDIT_URL = "https://github.com/ilyasaftr"
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: () -> Unit = {}) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onBack: () -> Unit,
+    onLogout: () -> Unit = {},
+    onOpenSync: () -> Unit = {},
+) {
     val state by viewModel.uiState.collectAsState()
+    var showHistorySheet by rememberSaveable { mutableStateOf(false) }
+    if (showHistorySheet) {
+        HistoryRangeSheet(
+            rangeDays = state.rangeDays,
+            onDismiss = { showHistorySheet = false },
+            onStart = { choice, customStart, customEnd ->
+                showHistorySheet = false
+                viewModel.startHistorySync(choice, customStart, customEnd)
+                onOpenSync()
+            },
+        )
+    }
     val healthName = state.healthServiceName.ifBlank { L10n.string(L10n.healthFallback) }
 
     LaunchedEffect(state.loggedOut) {
@@ -133,6 +153,17 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                 HowFarBackCard(
                     rangeDays = state.rangeDays,
                     onRangeSelected = viewModel::setSyncRangeDays,
+                    history = state.history,
+                    onHistoryClick = {
+                        when {
+                            state.history.isRunning -> onOpenSync()
+                            state.history.canResume -> {
+                                viewModel.resumeHistorySync()
+                                onOpenSync()
+                            }
+                            else -> showHistorySheet = true
+                        }
+                    },
                 )
                 AutoSyncCard(
                     state = state,
@@ -165,6 +196,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onLogout: (
                 ShortcutsHelpCard()
             }
 
+            LocalDataCard(
+                state = state,
+                healthName = healthName,
+                onErase = viewModel::eraseLocalData,
+            )
             AccountCard(onLogout = viewModel::logout, logoutError = state.logoutError)
             AboutCard()
 
@@ -314,7 +350,12 @@ private fun WhatToSyncCard(
 }
 
 @Composable
-private fun HowFarBackCard(rangeDays: Int, onRangeSelected: (Int) -> Unit) {
+private fun HowFarBackCard(
+    rangeDays: Int,
+    onRangeSelected: (Int) -> Unit,
+    history: HistoryUiState,
+    onHistoryClick: () -> Unit,
+) {
     val options = listOf(1, 7, 14, 30)
     SettingsGroup(title = L10n.string(L10n.settingsSectionSyncRange)) {
         SingleChoiceSegmentedButtonRow(
@@ -346,6 +387,11 @@ private fun HowFarBackCard(rangeDays: Int, onRangeSelected: (Int) -> Unit) {
                 )
             }
         }
+        HorizontalDivider(
+            Modifier.padding(start = 14.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        )
+        HistoryActionRow(history = history, onClick = onHistoryClick)
     }
 }
 
@@ -412,6 +458,84 @@ private fun ShortcutsHelpCard() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         )
+    }
+}
+
+@Composable
+private fun LocalDataCard(
+    state: SettingsUiState,
+    healthName: String,
+    onErase: () -> Unit,
+) {
+    var showEraseConfirm by rememberSaveable { mutableStateOf(false) }
+    if (showEraseConfirm) {
+        AlertDialog(
+            onDismissRequest = { showEraseConfirm = false },
+            title = { Text(L10n.string(L10n.settingsEraseLocalData)) },
+            text = {
+                Text(L10n.stringFmt(L10n.settingsEraseLocalDataConfirm, healthName))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showEraseConfirm = false
+                        onErase()
+                    },
+                ) {
+                    Text(
+                        L10n.string(L10n.settingsEraseLocalData),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEraseConfirm = false }) {
+                    Text(L10n.string(L10n.commonCancel))
+                }
+            },
+        )
+    }
+    SettingsGroup(title = L10n.string(L10n.settingsSectionLocalData)) {
+        Text(
+            text = state.localDataLabel ?: L10n.string(L10n.healthChecking),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+        HorizontalDivider(
+            Modifier.padding(start = 14.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        )
+        TextButton(
+            onClick = { showEraseConfirm = true },
+            enabled = !state.erasingLocalData && (state.localRecordCount ?: 0L) > 0L,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+        ) {
+            if (state.erasingLocalData) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(8.dp))
+            }
+            Text(
+                L10n.string(L10n.settingsEraseLocalData),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+        state.localDataMessage?.let { message ->
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.localDataIsError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+        }
     }
 }
 

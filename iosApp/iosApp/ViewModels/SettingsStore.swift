@@ -32,6 +32,12 @@ final class SettingsStore: ObservableObject {
         var healthNeedsAction: Bool = false
         var loggedOut: Bool = false
         var logoutError: String?
+        var localRecordCount: Int64?
+        var localDataLabel: String?
+        var erasingLocalData: Bool = false
+        var localDataMessage: String?
+        var localDataIsError: Bool = false
+        var history: HistoryUiState = HistoryUiStates.shared.idle
     }
 
     let metricKeys: [String]
@@ -85,6 +91,12 @@ final class SettingsStore: ObservableObject {
         snap.healthNeedsAction = s.healthNeedsAction
         snap.loggedOut = s.loggedOut
         snap.logoutError = s.logoutError
+        snap.localRecordCount = s.localRecordCount?.int64Value
+        snap.localDataLabel = s.localDataLabel
+        snap.erasingLocalData = s.erasingLocalData
+        snap.localDataMessage = s.localDataMessage
+        snap.localDataIsError = s.localDataIsError
+        snap.history = s.history
         state = snap
     }
 
@@ -100,9 +112,20 @@ final class SettingsStore: ObservableObject {
         vm.setAutoSync(enabled: on)
     }
 
+    func startHistory(choice: String, customStartEpochSeconds: Int64, customEndEpochSeconds: Int64) {
+        vm.startHistorySync(
+            choice: choice,
+            customStartEpochSeconds: customStartEpochSeconds,
+            customEndEpochSeconds: customEndEpochSeconds
+        )
+    }
+
+    func resumeHistory() { vm.resumeHistorySync() }
+
     func refreshHealth() { vm.refreshHealth() }
     func openHealth() { vm.openHealthService() }
     func runBgTest() { vm.runBackgroundRefreshTest() }
+    func eraseLocalData() { vm.eraseLocalData() }
     func logout() { vm.logout() }
     func consumeLoggedOut() { vm.consumeLoggedOut() }
 }

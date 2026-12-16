@@ -4,10 +4,12 @@ config:
 complexity:
   LargeClass:
     active: true
-    # HealthRepository is a metric orchestrator by design (one function per metric).
+    # HealthRepository is a metric orchestrator by design (one function per metric),
+    # and CloudRecordMapper is its encode/decode counterpart (one pair per metric).
     # Test classes grow with coverage by design; class-size limits don't apply to them.
     excludes:
       - '**/data/repository/HealthRepository.kt'
+      - '**/data/localstore/CloudRecordMapper.kt'
       - '**/commonTest/**'
       - '**/androidTest/**'
       - '**/iosTest/**'

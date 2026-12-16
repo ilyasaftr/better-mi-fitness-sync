@@ -47,7 +47,7 @@ class SharedAuthRefreshTest {
     }
 
     @Test
-    fun reset_allowsOneRefreshPerRun() = runTest {
+    fun freshInstance_allowsOneRefreshPerRun() = runTest {
         var refreshCalls = 0
         val gate = SharedAuthRefresh {
             refreshCalls++
@@ -56,8 +56,11 @@ class SharedAuthRefreshTest {
         gate.refreshOnce()
         gate.refreshOnce()
         assertEquals(1, refreshCalls)
-        gate.reset()
-        gate.refreshOnce()
+        // A new run gets a fresh instance, which may refresh again.
+        SharedAuthRefresh {
+            refreshCalls++
+            SessionRefreshResult.Success
+        }.refreshOnce()
         assertEquals(2, refreshCalls)
     }
 

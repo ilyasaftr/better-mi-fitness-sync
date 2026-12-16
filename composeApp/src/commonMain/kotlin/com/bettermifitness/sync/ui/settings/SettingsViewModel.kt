@@ -3,15 +3,22 @@ package com.bettermifitness.sync.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.i18n.L10nPlatform
+import com.bettermifitness.sync.util.LocalDataSizeFormatter
 import com.bettermifitness.sync.AutoSyncPlatform
 import com.bettermifitness.sync.data.MiSessionManager
+import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
 import com.bettermifitness.sync.data.preferences.SyncPreferences
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.data.preferences.UserPrefsSnapshot
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
 import com.bettermifitness.sync.health.HealthReadiness
+import com.bettermifitness.sync.data.preferences.HistoryRangeChoice
+import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncOutcomeLabels
+import com.bettermifitness.sync.ui.HistoryUiState
+import com.bettermifitness.sync.ui.toUiState
 import com.bettermifitness.sync.util.RelativeTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +61,18 @@ data class SettingsUiState(
     val healthWeightReadMissing: Boolean = false,
     val loggedOut: Boolean = false,
     val logoutError: String? = null,
+    /** Records in the local store for the signed-in account; null while loading. */
+    val localRecordCount: Long? = null,
+    /**
+     * Preformatted "6,835 records · 4.2 MB": the count is the signed-in
+     * account's, the size is the whole local database's used pages.
+     * Null while loading.
+     */
+    val localDataLabel: String? = null,
+    val erasingLocalData: Boolean = false,
+    val localDataMessage: String? = null,
+    val localDataIsError: Boolean = false,
+    val history: HistoryUiState = HistoryUiState(),
 )
 
 internal fun SettingsUiState.withPreferences(snapshot: UserPrefsSnapshot): SettingsUiState = copy(
@@ -70,6 +89,8 @@ class SettingsViewModel(
     private val healthPermissions: HealthPermissionRequester,
     private val tokenStore: TokenStore,
     private val session: MiSessionManager,
+    private val localStore: LocalHealthRecordStore,
+    private val historyEngine: HistorySyncEngine,
 ) : ViewModel() {
 
     /** Hot snapshot: single DataStore subscription, shared with all screens. */
@@ -124,18 +145,22 @@ class SettingsViewModel(
     )
 
     val uiState: StateFlow<SettingsUiState> = combine(
-        configBundle,
+        combine(configBundle, historyEngine.state) { config, history ->
+            config to history.toUiState()
+        },
         lastSyncBundle,
         lastBgBundle,
         localState,
         healthState,
-    ) { config, lastSync, lastBg, local, health ->
+    ) { configAndHistory, lastSync, lastBg, local, health ->
+        val config = configAndHistory.first
         SettingsUiState(
             enabledMetrics = config.first.enabledMetrics,
             prefsReady = config.second,
             rangeDays = config.first.rangeDays,
             autoSync = config.first.autoSync,
             dynamicColor = config.first.dynamicColor,
+            history = configAndHistory.second,
             lastBackgroundSyncLabel = RelativeTime.format(lastBg.first),
             lastBackgroundStatusTitle = SyncOutcomeLabels.title(lastBg.second),
             lastBackgroundDetail = SyncOutcomeLabels.detail(lastBg.second, lastBg.third),
@@ -157,6 +182,11 @@ class SettingsViewModel(
             healthWeightReadMissing = health.weightReadPermissionsMissing,
             loggedOut = local.loggedOut,
             logoutError = local.logoutError,
+            localRecordCount = local.localRecordCount,
+            localDataLabel = local.localDataLabel,
+            erasingLocalData = local.erasingLocalData,
+            localDataMessage = local.localDataMessage,
+            localDataIsError = local.localDataIsError,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -176,7 +206,105 @@ class SettingsViewModel(
     )
 
     init {
+        historyEngine.validateAccount()
         refreshHealth()
+        refreshLocalData()
+    }
+
+    fun refreshLocalData() {
+        viewModelScope.launch {
+            val accountId = session.activeUserIdOrNull
+            var count: Long? = null
+            var label: String? = null
+            if (accountId != null) {
+                try {
+                    count = localStore.recordCount(accountId)
+                    val sizeLabel = try {
+                        LocalDataSizeFormatter.format(
+                            localStore.databaseSizeBytes(),
+                            L10nPlatform.decimalSeparator(),
+                        )
+                    } catch (_: Exception) {
+                        // Count still shows; only the size is unknown.
+                        "—"
+                    }
+                    label = L10n.textFmt(
+                        L10n.settingsLocalRecords,
+                        L10nPlatform.groupedCount(count),
+                        sizeLabel,
+                    )
+                } catch (_: Exception) {
+                    count = null
+                    label = null
+                }
+            }
+            localState.update { it.copy(localRecordCount = count, localDataLabel = label) }
+        }
+    }
+
+    /**
+     * Erases the signed-in account's local-store records. Health and
+     * Mi Fitness data are untouched; logout alone never does this.
+     * Synced-workout marks are cleared too, so workouts re-enter the
+     * store on the next sync instead of staying skipped.
+     */
+    fun eraseLocalData() {
+        if (localState.value.erasingLocalData) return
+        val accountId = session.activeUserIdOrNull
+        if (accountId == null) {
+            localState.update {
+                it.copy(
+                    localDataMessage = L10n.text(L10n.settingsEraseLocalDataFailed),
+                    localDataIsError = true,
+                )
+            }
+            return
+        }
+        localState.update { it.copy(erasingLocalData = true, localDataMessage = null) }
+        viewModelScope.launch {
+            try {
+                localStore.clearAccount(accountId)
+                syncPreferences.clearSyncedWorkouts()
+                localState.update {
+                    it.copy(
+                        erasingLocalData = false,
+                        localRecordCount = 0L,
+                        localDataMessage = L10n.text(L10n.settingsLocalDataErased),
+                        localDataIsError = false,
+                    )
+                }
+                // Used pages shrink once the rows are gone; re-read the
+                // count and size instead of leaving the old label up.
+                refreshLocalData()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                localState.update {
+                    it.copy(
+                        erasingLocalData = false,
+                        localDataMessage = L10n.text(L10n.settingsEraseLocalDataFailed),
+                        localDataIsError = true,
+                    )
+                }
+                refreshLocalData()
+            }
+        }
+    }
+
+    fun startHistorySync(
+        choice: String,
+        customStartEpochSeconds: Long,
+        customEndEpochSeconds: Long,
+    ) {
+        historyEngine.start(
+            HistoryRangeChoice.fromName(choice),
+            customStartEpochSeconds.takeIf { it > 0L },
+            customEndEpochSeconds.takeIf { it > 0L },
+        )
+    }
+
+    fun resumeHistorySync() {
+        historyEngine.resume()
     }
 
     fun refreshHealth() {
@@ -259,6 +387,7 @@ class SettingsViewModel(
     }
 
     fun logout() {
+        historyEngine.stop()
         viewModelScope.launch {
             var committed = false
             try {
@@ -278,7 +407,7 @@ class SettingsViewModel(
                 // Stored credentials are still restorable: stay signed in
                 // and let the user retry instead of reporting a logout
                 // that a later restore would silently undo.
-                localState.update { it.copy(logoutError = "Logout failed — try again") }
+                localState.update { it.copy(logoutError = L10n.text(L10n.settingsLogOutFailed)) }
             }
         }
     }
@@ -302,5 +431,10 @@ class SettingsViewModel(
         val bgTestRunning: Boolean = false,
         val loggedOut: Boolean = false,
         val logoutError: String? = null,
+        val localRecordCount: Long? = null,
+        val localDataLabel: String? = null,
+        val erasingLocalData: Boolean = false,
+        val localDataMessage: String? = null,
+        val localDataIsError: Boolean = false,
     )
 }

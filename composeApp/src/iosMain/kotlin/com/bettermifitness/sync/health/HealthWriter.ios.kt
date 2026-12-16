@@ -49,6 +49,9 @@ import platform.HealthKit.HKQuantityTypeIdentifierVO2Max
 import platform.HealthKit.HKQueryOptionNone
 import platform.HealthKit.HKMetadataKeySyncIdentifier
 import platform.HealthKit.HKMetadataKeySyncVersion
+import platform.HealthKit.HKObjectType
+import platform.HealthKit.HKSampleType
+import platform.Foundation.NSLog
 import platform.HealthKit.HKUnit
 import platform.HealthKit.predicateForSamplesWithStartDate
 import platform.HealthKit.HKCategorySample
@@ -516,6 +519,117 @@ actual class HealthWriter : HealthStore {
             )
         }
         saveSamples(hkSamples)
+    }
+
+    /**
+     * Best-effort delete by sync identifier before a correction rewrite.
+     * A type/ID pair with no matching sample is not an error here: the
+     * replacement insert upserts by the same sync identifier anyway.
+     */
+    actual override suspend fun deleteRecords(refs: List<HealthRecordRef>) {
+        val byType = mutableMapOf<HKSampleType, MutableSet<String>>()
+        fun add(type: HKSampleType?, ids: List<String>) {
+            if (type != null && ids.isNotEmpty()) {
+                byType.getOrPut(type) { mutableSetOf() } += ids
+            }
+        }
+        fun quantity(identifier: String?): HKSampleType? =
+            identifier?.let { HKQuantityType.quantityTypeForIdentifier(it) }
+        for (ref in refs) {
+            when (ref.metric) {
+                // iOS heart rate is per-sample; the window ID is Android-only.
+                "heart_rate" -> add(
+                    quantity(HKQuantityTypeIdentifierHeartRate),
+                    listOf(HealthRecordIds.heartRateSample(ref.timestampSeconds)),
+                )
+                "resting_heart_rate" -> add(
+                    quantity(HKQuantityTypeIdentifierRestingHeartRate),
+                    ref.candidateIds,
+                )
+                // Sleep is in-bed plus stage samples; the session ID is
+                // Android-only.
+                "sleep" -> add(
+                    HKCategoryType.categoryTypeForIdentifier(
+                        HKCategoryTypeIdentifierSleepAnalysis,
+                    ),
+                    ref.candidateIds.filter {
+                        it.startsWith("mifit-sleep-inbed-") ||
+                            it.startsWith("mifit-sleep-stage-")
+                    },
+                )
+                "steps" -> add(quantity(HKQuantityTypeIdentifierStepCount), ref.candidateIds)
+                "distance" -> add(
+                    quantity(HKQuantityTypeIdentifierDistanceWalkingRunning),
+                    ref.candidateIds,
+                )
+                "active_calories" -> add(
+                    quantity(HKQuantityTypeIdentifierActiveEnergyBurned),
+                    ref.candidateIds,
+                )
+                "spo2" -> add(quantity(HKQuantityTypeIdentifierOxygenSaturation), ref.candidateIds)
+                "hrv" -> add(
+                    quantity(HKQuantityTypeIdentifierHeartRateVariabilitySDNN),
+                    ref.candidateIds,
+                )
+                "vo2_max" -> add(quantity(HKQuantityTypeIdentifierVO2Max), ref.candidateIds)
+                "weight" -> add(quantity(HKQuantityTypeIdentifierBodyMass), ref.candidateIds)
+                "body_fat_percent" -> add(
+                    quantity(HKQuantityTypeIdentifierBodyFatPercentage),
+                    ref.candidateIds,
+                )
+                "lean_body_mass" -> add(
+                    quantity(HKQuantityTypeIdentifierLeanBodyMass),
+                    ref.candidateIds,
+                )
+                "bmi" -> add(quantity(HKQuantityTypeIdentifierBodyMassIndex), ref.candidateIds)
+                "blood_pressure_systolic", "blood_pressure_diastolic", "blood_pressure_pulse" -> {
+                    add(
+                        HKCorrelationType.correlationTypeForIdentifier(
+                            HKCorrelationTypeIdentifierBloodPressure,
+                        ),
+                        ref.candidateIds,
+                    )
+                    add(quantity(HKQuantityTypeIdentifierBloodPressureSystolic), ref.candidateIds)
+                    add(quantity(HKQuantityTypeIdentifierBloodPressureDiastolic), ref.candidateIds)
+                }
+                "body_temperature", "skin_temperature" -> add(
+                    quantity(HKQuantityTypeIdentifierBodyTemperature),
+                    ref.candidateIds,
+                )
+                "workouts" -> add(HKObjectType.workoutType(), ref.candidateIds)
+                // Remaining composition values are not written to
+                // HealthKit; nothing to delete for them.
+                else -> Unit
+            }
+        }
+        for ((type, ids) in byType) {
+            for (chunk in ids.chunked(IOS_SAVE_CHUNK_SIZE)) {
+                val predicate = HKQuery.predicateForObjectsWithMetadataKey(
+                    HKMetadataKeySyncIdentifier,
+                    chunk,
+                )
+                try {
+                    suspendCancellableCoroutine { continuation ->
+                        healthStore.deleteObjectsOfType(type, predicate) { success, _, error ->
+                            if (success) {
+                                continuation.resume(Unit)
+                            } else {
+                                continuation.resumeWithException(
+                                    Exception(
+                                        error?.localizedDescription
+                                            ?: "Failed to delete before rewrite",
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    NSLog("BetterMi: delete before rewrite failed: ${e.message}")
+                }
+            }
+        }
     }
 
     actual override suspend fun readLatestWeight(): WeightMeasurement? {

@@ -1,0 +1,429 @@
+package com.bettermifitness.sync.data.localstore
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.bettermifitness.sync.data.api.ActiveCaloriesSample
+import com.bettermifitness.sync.data.api.BloodPressureSample
+import com.bettermifitness.sync.data.api.DistanceSample
+import com.bettermifitness.sync.data.api.HeartRateSample
+import com.bettermifitness.sync.data.api.HrvSample
+import com.bettermifitness.sync.data.api.SleepSession
+import com.bettermifitness.sync.data.api.SleepStage
+import com.bettermifitness.sync.data.api.SpO2Sample
+import com.bettermifitness.sync.data.api.StepsRecord
+import com.bettermifitness.sync.data.api.TemperatureSample
+import com.bettermifitness.sync.data.api.Vo2MaxSample
+import com.bettermifitness.sync.data.api.WeightMeasurement
+import com.bettermifitness.sync.data.api.WorkoutSession
+import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
+import com.bettermifitness.sync.health.HealthRecordDeleter
+import com.bettermifitness.sync.health.HealthRecordRef
+import com.bettermifitness.sync.health.HealthSampleWriter
+import com.bettermifitness.sync.sync.SyncMethod
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+class HealthDestinationWriterTest {
+
+    private val now = 1_800_000_000L
+    private val t = 1_700_000_100L // inside a 5-minute HR window
+
+    private class FakeHealthWriter : HealthSampleWriter, HealthRecordDeleter {
+        var failNextWrite = false
+        val heartRateWrites = mutableListOf<List<HeartRateSample>>()
+        val stepsWrites = mutableListOf<List<StepsRecord>>()
+        val weightWrites = mutableListOf<List<WeightMeasurement>>()
+        val sleepWrites = mutableListOf<List<SleepSession>>()
+        val workoutWrites = mutableListOf<List<WorkoutSession>>()
+        var workoutComplete = true
+        val deletedRefs = mutableListOf<HealthRecordRef>()
+
+        private fun maybeFail() {
+            if (failNextWrite) {
+                failNextWrite = false
+                throw IllegalStateException("health unavailable")
+            }
+        }
+
+        override suspend fun writeHeartRate(samples: List<HeartRateSample>) {
+            maybeFail()
+            heartRateWrites += samples
+        }
+
+        override suspend fun writeRestingHeartRate(samples: List<HeartRateSample>) = maybeFail()
+        override suspend fun writeSleep(sessions: List<SleepSession>) {
+            maybeFail()
+            sleepWrites += sessions
+        }
+        override suspend fun writeSteps(records: List<StepsRecord>) {
+            maybeFail()
+            stepsWrites += records
+        }
+
+        override suspend fun writeDistance(samples: List<DistanceSample>) = maybeFail()
+        override suspend fun writeActiveCalories(samples: List<ActiveCaloriesSample>) = maybeFail()
+        override suspend fun writeSpO2(samples: List<SpO2Sample>) = maybeFail()
+        override suspend fun writeWeight(measurements: List<WeightMeasurement>) {
+            maybeFail()
+            weightWrites += measurements
+        }
+
+        override suspend fun writeWorkouts(sessions: List<WorkoutSession>): Boolean {
+            maybeFail()
+            workoutWrites += sessions
+            return workoutComplete
+        }
+
+        override suspend fun writeBloodPressure(samples: List<BloodPressureSample>) = maybeFail()
+        override suspend fun writeTemperature(samples: List<TemperatureSample>) = maybeFail()
+        override suspend fun writeVo2Max(samples: List<Vo2MaxSample>) = maybeFail()
+        override suspend fun writeHrv(samples: List<HrvSample>) = maybeFail()
+
+        override suspend fun deleteRecords(refs: List<HealthRecordRef>) {
+            deletedRefs += refs
+        }
+    }
+
+    @Test
+    fun pendingWritesMarkWrittenAndDoNotRewrite() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            val result = writer.writePending("account-a", setOf("steps"))
+            assertEquals(1, result.written)
+            assertEquals(0, result.failed)
+            assertEquals(1200, fake.stepsWrites.single().single().steps)
+            assertEquals(0L, store.pendingCount("account-a"))
+
+            // Second pass has nothing pending: no rewrite.
+            val again = writer.writePending("account-a", setOf("steps"))
+            assertEquals(0, again.written)
+            assertEquals(1, fake.stepsWrites.size)
+        }
+    }
+
+    @Test
+    fun failedWriteStaysPendingAndRetriesFromStore() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            fake.failNextWrite = true
+            val failed = writer.writePending("account-a", setOf("steps"))
+            assertEquals(0, failed.written)
+            assertEquals(1, failed.failed)
+            assertEquals("health unavailable", failed.firstError)
+            assertEquals(1L, store.pendingCount("account-a"))
+
+            // Retry needs no refetch: the record is read from the store.
+            val retried = writer.writePending("account-a", setOf("steps"))
+            assertEquals(1, retried.written)
+            assertEquals(1200, fake.stepsWrites.single().single().steps)
+            assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
+    @Test
+    fun correctionDeletesOldHealthRecordBeforeRewrite() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            writer.writePending("account-a", setOf("steps"))
+            assertTrue(fake.deletedRefs.isEmpty())
+
+            // Corrected value for the same bucket: rewrite with delete.
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(StepsRecord(date = t.toString(), steps = 1150, endTime = t + 899)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            val result = writer.writePending("account-a", setOf("steps"))
+            assertEquals(1, result.written)
+            assertEquals(1, fake.deletedRefs.size)
+            assertEquals("mifit-steps-$t:15m", fake.deletedRefs.single().externalId)
+            assertEquals(1150, fake.stepsWrites.last().single().steps)
+            assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
+    @Test
+    fun heartRateCorrectionRewritesWholeWindow() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val samples = listOf(
+                HeartRateSample(t, 70),
+                HeartRateSample(t + 60, 72),
+                HeartRateSample(t + 120, 74),
+            )
+            store.upsert("account-a", CloudRecordMapper.heartRate(samples, now, null, source = SyncMethod.MI_CLOUD))
+            writer.writePending("account-a", setOf("heart_rate"))
+            assertEquals(3, fake.heartRateWrites.single().size)
+
+            // One corrected sample must not replace the Android window
+            // record with a single sample.
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.heartRate(listOf(HeartRateSample(t + 60, 80)), now, null, source = SyncMethod.MI_CLOUD),
+            )
+            val result = writer.writePending("account-a", setOf("heart_rate"))
+            assertEquals(1, result.written)
+            val rewritten = fake.heartRateWrites.last()
+            assertEquals(3, rewritten.size)
+            assertEquals(80, rewritten.single { it.timestamp == t + 60 }.bpm)
+            assertEquals(1, fake.deletedRefs.size)
+        }
+    }
+
+    @Test
+    fun weightCompanionCorrectionRecombinesSiblings() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.weight(
+                    listOf(WeightMeasurement(t, 70.0, bodyFatPercent = 18.5)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            writer.writePending("account-a", CloudRecordMapper.familyMetrics("weight"))
+            assertEquals(70.0, fake.weightWrites.single().single().weightKg)
+
+            // Only body fat changes; the write still carries the weight.
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.weight(
+                    listOf(WeightMeasurement(t, 70.0, bodyFatPercent = 18.0)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            val result = writer.writePending(
+                "account-a",
+                CloudRecordMapper.familyMetrics("weight"),
+            )
+            assertEquals(1, result.written)
+            val rewritten = fake.weightWrites.last().single()
+            assertEquals(70.0, rewritten.weightKg)
+            assertEquals(18.0, rewritten.bodyFatPercent)
+        }
+    }
+
+    @Test
+    fun partialWorkoutWriteStaysFailedForRetry() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val session = WorkoutSession(
+                startTime = t,
+                endTime = t + 3600,
+                activityType = "running",
+                distanceMeters = 10_000.0,
+            )
+            val record = CloudRecordMapper.workout(session, 42L, complete = true, now, null, source = SyncMethod.MI_CLOUD)
+            assertTrue(record != null)
+            store.upsert("account-a", listOf(record))
+
+            fake.workoutComplete = false
+            val partial = writer.writePending("account-a", setOf("workouts"))
+            assertEquals(0, partial.written)
+            assertEquals(1, partial.failed)
+            assertEquals(1L, store.pendingCount("account-a"))
+
+            fake.workoutComplete = true
+            val retried = writer.writePending("account-a", setOf("workouts"))
+            assertEquals(1, retried.written)
+            assertEquals(0L, store.pendingCount("account-a"))
+            assertEquals(2, fake.workoutWrites.size)
+        }
+    }
+
+    @Test
+    fun eraseIsAccountScoped() = runBlocking {
+        withStore { store ->
+            val records = CloudRecordMapper.steps(
+                listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
+                now,
+                null,
+                source = SyncMethod.MI_CLOUD,
+            )
+            store.upsert("account-a", records)
+            store.upsert("account-b", records)
+            store.clearAccount("account-a")
+            assertEquals(0L, store.recordCount("account-a"))
+            assertEquals(1L, store.recordCount("account-b"))
+            assertEquals(1L, store.pendingCount("account-b"))
+        }
+    }
+
+    @Test
+    fun historyPeriodRerun_insertsNothingAndWritesNothingNew() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val ingestor = CloudIngestor(store)
+            // One history period's worth of records, ingested and
+            // checkpointed to Health as the period completes.
+            val period = listOf(
+                CloudRecordMapper.METRIC_STEPS to CloudRecordMapper.steps(
+                    listOf(
+                        StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899),
+                        StepsRecord(date = (t + 900).toString(), steps = 800, endTime = t + 1799),
+                    ),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+                CloudRecordMapper.METRIC_WEIGHT to CloudRecordMapper.weight(
+                    listOf(
+                        WeightMeasurement(timestamp = t, weightKg = 70.0),
+                        WeightMeasurement(timestamp = t + 86_400, weightKg = 70.4),
+                    ),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            var inserted = 0
+            for ((metric, records) in period) {
+                inserted += ingestor.ingest("account-a", metric, records.size, records, source = SyncMethod.MI_CLOUD).inserted
+                writer.writePending("account-a", CloudRecordMapper.familyMetrics(metric))
+            }
+            assertEquals(4, inserted)
+            assertEquals(0L, store.pendingCount("account-a"))
+            val stepsWrites = fake.stepsWrites.size
+            val weightWrites = fake.weightWrites.size
+
+            // Interruption + resume re-runs the same period: identity
+            // dedupe inserts 0 new and Health is not rewritten.
+            for ((metric, records) in period) {
+                val rerun = ingestor.ingest("account-a", metric, records.size, records, source = SyncMethod.MI_CLOUD)
+                assertEquals(0, rerun.inserted, metric)
+                assertEquals(records.size, rerun.duplicatesSkipped, metric)
+                val written = writer.writePending(
+                    "account-a",
+                    CloudRecordMapper.familyMetrics(metric),
+                )
+                assertEquals(0, written.written, metric)
+            }
+            assertEquals(stepsWrites, fake.stepsWrites.size)
+            assertEquals(weightWrites, fake.weightWrites.size)
+            assertEquals(4L, store.recordCount("account-a"))
+        }
+    }
+
+    @Test
+    fun undecodableSleepFailsWithoutBlockingBatch() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val good = CloudRecordMapper.sleep(
+                listOf(
+                    SleepSession(
+                        startTime = t,
+                        endTime = t + 28_800,
+                        stages = listOf(SleepStage(t, t + 28_800, 3)),
+                    ),
+                ),
+                now,
+                null,
+                source = SyncMethod.MI_CLOUD,
+            ).single()
+            val corrupt = CloudRecordMapper.sleep(
+                listOf(
+                    SleepSession(
+                        startTime = t + 86_400,
+                        endTime = t + 115_200,
+                        stages = listOf(SleepStage(t + 86_400, t + 115_200, 3)),
+                    ),
+                ),
+                now,
+                null,
+                source = SyncMethod.MI_CLOUD,
+            ).single().copy(payloadJson = "{not json")
+            store.upsert("account-a", listOf(good, corrupt))
+
+            val result = writer.writePending("account-a", setOf("sleep"))
+            assertEquals(1, result.written)
+            assertEquals(1, result.failed)
+            assertEquals(setOf(corrupt.fingerprint), result.failedFingerprints)
+            assertEquals(1, fake.sleepWrites.single().size)
+            // Corrupt record stays pending for retry, never WRITTEN.
+            assertEquals(1L, store.pendingCount("account-a"))
+        }
+    }
+
+    @Test
+    fun siblingMissingWeightFailsInsteadOfMarkingWritten() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val companionOnly = CloudRecordMapper.weight(
+                listOf(WeightMeasurement(t, 70.0, bodyFatPercent = 18.5)),
+                now,
+                null,
+                source = SyncMethod.MI_CLOUD,
+            ).filter { it.metric != "weight" }
+            store.upsert("account-a", companionOnly)
+
+            val result = writer.writePending(
+                "account-a",
+                CloudRecordMapper.familyMetrics("weight"),
+            )
+            assertEquals(0, result.written)
+            assertEquals(companionOnly.size, result.failed)
+            assertTrue(fake.weightWrites.isEmpty())
+            assertEquals(companionOnly.size.toLong(), store.pendingCount("account-a"))
+        }
+    }
+
+    private fun writer(
+        store: LocalHealthRecordStore,
+        fake: FakeHealthWriter,
+    ) = HealthDestinationWriter(store, fake, fake)
+
+    private suspend fun withStore(block: suspend (LocalHealthRecordStore) -> Unit) {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            HealthRecordDatabase.Schema.create(driver)
+            block(LocalHealthRecordStore(HealthRecordDatabase(driver), driver))
+        } finally {
+            driver.close()
+        }
+    }
+}

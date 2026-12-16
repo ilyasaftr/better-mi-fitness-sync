@@ -30,7 +30,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -48,8 +51,12 @@ import androidx.compose.ui.unit.dp
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.data.repository.SyncState
 import com.bettermifitness.sync.theme.BrandSpacing
+import com.bettermifitness.sync.ui.HistoryPrimaryAction
 import com.bettermifitness.sync.ui.SyncMetric
+import com.bettermifitness.sync.ui.components.HistoryProgressCard
+import com.bettermifitness.sync.ui.components.HistoryRangeSheet
 import com.bettermifitness.sync.ui.components.PrimaryButton
+import com.bettermifitness.sync.ui.components.SecondaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
@@ -87,7 +94,55 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
 
     val healthName = state.healthServiceName.ifBlank { L10n.string(L10n.healthFallback) }
     val metrics = state.visibleMetrics
-    val daysLabel = if (state.rangeDays == 1) L10n.string(L10n.syncLastOneDay) else L10n.stringFmt(L10n.syncLastNDays, state.rangeDays)
+    var showHistorySheet by rememberSaveable { mutableStateOf(false) }
+    if (showHistorySheet) {
+        HistoryRangeSheet(
+            rangeDays = state.rangeDays,
+            onDismiss = { showHistorySheet = false },
+            onStart = { choice, customStart, customEnd ->
+                showHistorySheet = false
+                viewModel.startHistorySync(choice, customStart, customEnd)
+            },
+        )
+    }
+    val history = state.history
+    // A completed history result is transient: it shows only when the
+    // run finishes while this screen is open, and a later standard
+    // sync clears it so it never leaks into standard sync.
+    var historyCompletedThisSession by remember { mutableStateOf(false) }
+    // Track having seen the run in progress, not just the previous
+    // status value: opening this screen mid-run must still count, so
+    // the subtitle keeps naming the history range through completion
+    // instead of reverting to the standard range.
+    var sawHistoryRunning by remember { mutableStateOf(history.isRunning) }
+    LaunchedEffect(history.status) {
+        if (history.isRunning) sawHistoryRunning = true
+        if (sawHistoryRunning && history.isCompleted) {
+            historyCompletedThisSession = true
+        }
+    }
+    LaunchedEffect(state.isSyncing) {
+        if (state.isSyncing) historyCompletedThisSession = false
+    }
+    val daysLabel = when {
+        history.showsHistorySubtitle(historyCompletedThisSession) ->
+            when (history.choice) {
+            "DAYS_90" -> L10n.string(L10n.historyLast90)
+            "YEAR_1" -> L10n.string(L10n.historyLastYear)
+            "CUSTOM" -> L10n.stringFmt(
+                L10n.historyRangeLabel,
+                com.bettermifitness.sync.ui.components.historyDateLabel(
+                    history.startEpochSeconds,
+                ),
+                com.bettermifitness.sync.ui.components.historyDateLabel(
+                    history.endEpochSeconds,
+                ),
+            )
+            else -> L10n.string(L10n.historyEntire)
+        }
+        state.rangeDays == 1 -> L10n.string(L10n.syncLastOneDay)
+        else -> L10n.stringFmt(L10n.syncLastNDays, state.rangeDays)
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -110,13 +165,36 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
         bottomBar = {
             StickyCtaBar(modifier = Modifier.navigationBarsPadding()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton(
-                        text = if (state.isSyncing) L10n.string(L10n.homeSyncing) else L10n.string(L10n.syncNow),
-                        onClick = viewModel::startSync,
-                        enabled = state.healthAvailable && metrics.isNotEmpty() && !state.isSyncing,
-                        loading = state.isSyncing,
-                        icon = AppIcons.Sync,
+                    val primaryEnabled = history.primaryEnabled(
+                        state.isSyncing, state.healthAvailable, metrics.isNotEmpty(),
                     )
+                    when (history.primaryAction) {
+                        HistoryPrimaryAction.STOP -> SecondaryButton(
+                            text = L10n.string(L10n.historyStop),
+                            onClick = viewModel::stopHistorySync,
+                            enabled = primaryEnabled,
+                        )
+                        HistoryPrimaryAction.RESUME,
+                        HistoryPrimaryAction.RETRY -> PrimaryButton(
+                            text = L10n.string(
+                                if (history.primaryAction == HistoryPrimaryAction.RETRY) {
+                                    L10n.historyRetryRemaining
+                                } else L10n.historyResume,
+                            ),
+                            onClick = viewModel::resumeHistorySync,
+                            enabled = primaryEnabled,
+                            icon = AppIcons.Sync,
+                        )
+                        HistoryPrimaryAction.SYNC -> PrimaryButton(
+                            text = L10n.string(
+                                if (state.isSyncing) L10n.homeSyncing else L10n.syncNow,
+                            ),
+                            onClick = viewModel::startSync,
+                            enabled = primaryEnabled,
+                            loading = state.isSyncing,
+                            icon = AppIcons.Sync,
+                        )
+                    }
                     if (!state.healthAvailable) {
                         TextButton(
                             onClick = viewModel::openHealthService,
@@ -143,6 +221,25 @@ fun SyncScreen(viewModel: SyncViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val standardSyncDone = metrics.isNotEmpty() && metrics.all { metric ->
+                viewModel.stateFor(state.progress, metric.key) is SyncState.Success
+            }
+            if (history.showsNeedOlderEntry(
+                    standardSyncing = state.isSyncing,
+                    standardSyncDone = standardSyncDone,
+                    hasMetrics = metrics.isNotEmpty(),
+                )
+            ) {
+                TextButton(
+                    onClick = { showHistorySheet = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(L10n.string(L10n.historyNeedOlder))
+                }
+            }
+            if (history.showsProgressCard(state.isSyncing, historyCompletedThisSession)) {
+                HistoryProgressCard(history = history)
+            }
 
             state.permissionError?.let { err ->
                 CompactBanner(err, isError = true)
