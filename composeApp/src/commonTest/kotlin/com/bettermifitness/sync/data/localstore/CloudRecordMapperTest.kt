@@ -13,6 +13,7 @@ import com.bettermifitness.sync.data.api.TemperatureSample
 import com.bettermifitness.sync.data.api.Vo2MaxSample
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
+import com.bettermifitness.sync.sync.SyncMethod
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -25,7 +26,7 @@ class CloudRecordMapperTest {
 
     @Test
     fun pointSamplesUseTypedValueAndNoPayload() {
-        val hr = CloudRecordMapper.heartRate(listOf(HeartRateSample(t, 72, 28)), now, "run-1")
+        val hr = CloudRecordMapper.heartRate(listOf(HeartRateSample(t, 72, 28)), now, "run-1", source = SyncMethod.MI_CLOUD)
         assertEquals(1, hr.size)
         assertEquals("heart_rate", hr.single().metric)
         assertEquals(72.0, hr.single().value)
@@ -36,21 +37,74 @@ class CloudRecordMapperTest {
             CloudRecordMapper.toHeartRateSamples(hr),
         )
 
-        val resting = CloudRecordMapper.restingHeartRate(listOf(HeartRateSample(t, 55)), now, null)
+        val resting = CloudRecordMapper.restingHeartRate(listOf(HeartRateSample(t, 55)), now, null, source = SyncMethod.MI_CLOUD)
         assertEquals("resting_heart_rate", resting.single().metric)
         assertNotEquals(hr.single().fingerprint, resting.single().fingerprint)
 
-        val spo2 = CloudRecordMapper.spo2(listOf(SpO2Sample(t, 98)), now, null)
+        val spo2 = CloudRecordMapper.spo2(listOf(SpO2Sample(t, 98)), now, null, source = SyncMethod.MI_CLOUD)
         assertEquals(98.0, spo2.single().value)
         assertEquals(listOf(SpO2Sample(t, 98)), CloudRecordMapper.toSpO2Samples(spo2))
 
-        val hrv = CloudRecordMapper.hrv(listOf(HrvSample(t, 42.5)), now, null)
+        val hrv = CloudRecordMapper.hrv(listOf(HrvSample(t, 42.5)), now, null, source = SyncMethod.MI_CLOUD)
         assertEquals(42.5, hrv.single().value)
         assertEquals(listOf(HrvSample(t, 42.5)), CloudRecordMapper.toHrvSamples(hrv))
 
-        val vo2 = CloudRecordMapper.vo2Max(listOf(Vo2MaxSample(t, 38.0)), now, null)
+        val vo2 = CloudRecordMapper.vo2Max(listOf(Vo2MaxSample(t, 38.0)), now, null, source = SyncMethod.MI_CLOUD)
         assertEquals(38.0, vo2.single().value)
         assertEquals(listOf(Vo2MaxSample(t, 38.0)), CloudRecordMapper.toVo2MaxSamples(vo2))
+    }
+
+    @Test
+    fun sourceIsStampedFromParameter() {
+        val cloud = CloudRecordMapper.heartRate(
+            listOf(HeartRateSample(t, 72)),
+            now,
+            null,
+            source = SyncMethod.MI_CLOUD,
+        )
+        assertEquals(SyncMethod.MI_CLOUD, cloud.single().source)
+
+        val ble = CloudRecordMapper.heartRate(
+            listOf(HeartRateSample(t, 72)),
+            now,
+            null,
+            source = SyncMethod.DIRECT_BLE,
+        )
+        assertEquals(SyncMethod.DIRECT_BLE, ble.single().source)
+        // Provenance is not identity: same record, either source.
+        assertEquals(cloud.single().fingerprint, ble.single().fingerprint)
+
+        val sleep = CloudRecordMapper.sleep(
+            listOf(
+                SleepSession(
+                    startTime = t,
+                    endTime = t + 28_800,
+                    inBedStart = t,
+                    inBedEnd = t + 28_800,
+                    stages = listOf(SleepStage(t, t + 28_800, 3)),
+                ),
+            ),
+            now,
+            null,
+            source = SyncMethod.DIRECT_BLE,
+        )
+        assertEquals(SyncMethod.DIRECT_BLE, sleep.single().source)
+
+        val workout = CloudRecordMapper.workout(
+            WorkoutSession(
+                startTime = t,
+                endTime = t + 3600,
+                activityType = "running",
+                distanceMeters = 10_000.0,
+                totalSteps = 9_000,
+            ),
+            summaryFingerprint = 123L,
+            complete = true,
+            now,
+            null,
+            source = SyncMethod.DIRECT_BLE,
+        )
+        assertEquals(SyncMethod.DIRECT_BLE, workout?.source)
     }
 
     @Test
@@ -59,6 +113,7 @@ class CloudRecordMapperTest {
             listOf(HeartRateSample(t, 72), HeartRateSample(t + 60, 300)),
             now,
             null,
+            source = SyncMethod.MI_CLOUD,
         )
         assertEquals(1, records.size)
     }
@@ -77,6 +132,7 @@ class CloudRecordMapperTest {
             ),
             now,
             null,
+            source = SyncMethod.MI_CLOUD,
         )
         val record = steps.single()
         assertEquals("steps", record.metric)
@@ -93,6 +149,7 @@ class CloudRecordMapperTest {
             listOf(DistanceSample(t, t + 899, 850.5, workoutAdjusted = true)),
             now,
             null,
+            source = SyncMethod.MI_CLOUD,
         )
         assertEquals(850.5, CloudRecordMapper.toDistanceSamples(distance).single().meters)
         assertTrue(CloudRecordMapper.toDistanceSamples(distance).single().workoutAdjusted)
@@ -101,6 +158,7 @@ class CloudRecordMapperTest {
             listOf(ActiveCaloriesSample(t, t + 899, 42.0)),
             now,
             null,
+            source = SyncMethod.MI_CLOUD,
         )
         assertEquals(
             42.0,
@@ -119,7 +177,7 @@ class CloudRecordMapperTest {
             avgHrvMs = 45,
             tzIn15Min = 28,
         )
-        val records = CloudRecordMapper.sleep(listOf(session), now, null)
+        val records = CloudRecordMapper.sleep(listOf(session), now, null, source = SyncMethod.MI_CLOUD)
         assertEquals(1, records.size)
         assertTrue(records.single().payloadJson.contains("\"v\":1"))
         assertEquals(session, CloudRecordMapper.toSleepSessions(records).single())
@@ -137,7 +195,7 @@ class CloudRecordMapperTest {
             totalSteps = 9_000,
             tzIn15Min = 28,
         )
-        val record = CloudRecordMapper.workout(workout, summaryFingerprint = 123L, complete = true, now, null)
+        val record = CloudRecordMapper.workout(workout, summaryFingerprint = 123L, complete = true, now, null, source = SyncMethod.MI_CLOUD)
         assertTrue(record != null)
         val payload = CloudRecordMapper.toWorkoutPayload(record)
         assertEquals(123L, payload?.summaryFingerprint)
@@ -158,7 +216,7 @@ class CloudRecordMapperTest {
             basalMetabolismKcal = 1650.0,
             tzIn15Min = 28,
         )
-        val records = CloudRecordMapper.weight(listOf(measurement), now, null)
+        val records = CloudRecordMapper.weight(listOf(measurement), now, null, source = SyncMethod.MI_CLOUD)
         assertEquals(6, records.size)
         assertTrue(records.all { it.payloadJson.isEmpty() })
         assertEquals(
@@ -172,7 +230,7 @@ class CloudRecordMapperTest {
     @Test
     fun bloodPressureAndTemperatureSplitAndRecombine() {
         val bp = BloodPressureSample(t, 120, 80, pulseBpm = 62, tzIn15Min = 28)
-        val bpRecords = CloudRecordMapper.bloodPressure(listOf(bp), now, null)
+        val bpRecords = CloudRecordMapper.bloodPressure(listOf(bp), now, null, source = SyncMethod.MI_CLOUD)
         assertEquals(3, bpRecords.size)
         assertTrue(bpRecords.all { it.payloadJson.isEmpty() })
         assertEquals(bp, CloudRecordMapper.toBloodPressureSamples(bpRecords).single())
@@ -182,7 +240,7 @@ class CloudRecordMapperTest {
         )
 
         val temp = TemperatureSample(t, bodyCelsius = 36.6, skinCelsius = 33.2)
-        val tempRecords = CloudRecordMapper.temperature(listOf(temp), now, null)
+        val tempRecords = CloudRecordMapper.temperature(listOf(temp), now, null, source = SyncMethod.MI_CLOUD)
         assertEquals(2, tempRecords.size)
         assertEquals(temp, CloudRecordMapper.toTemperatureSamples(tempRecords).single())
     }
@@ -193,11 +251,13 @@ class CloudRecordMapperTest {
             listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
             now,
             null,
+            source = SyncMethod.MI_CLOUD,
         ).single()
         val corrected = CloudRecordMapper.steps(
             listOf(StepsRecord(date = t.toString(), steps = 1150, endTime = t + 899)),
             now + 3600,
             null,
+            source = SyncMethod.MI_CLOUD,
         ).single()
         assertEquals(first.fingerprint, corrected.fingerprint)
         assertEquals(
@@ -218,7 +278,7 @@ class CloudRecordMapperTest {
             stages = listOf(SleepStage(t, t + 28_800, 3)),
             tzIn15Min = 28,
         )
-        val record = CloudRecordMapper.sleep(listOf(session), now, null).single()
+        val record = CloudRecordMapper.sleep(listOf(session), now, null, source = SyncMethod.MI_CLOUD).single()
         val legacy = record.copy(
             payloadJson = """{"startTime":$t,"endTime":${t + 28_800},""" +
                 """"stages":[{"startTime":$t,"endTime":${t + 28_800},"stage":3}],"tzIn15Min":28}""",
@@ -232,7 +292,7 @@ class CloudRecordMapperTest {
             tzIn15Min = 28,
         )
         val workoutRecord =
-            CloudRecordMapper.workout(workout, 7L, complete = true, now, null)!!
+            CloudRecordMapper.workout(workout, 7L, complete = true, now, null, source = SyncMethod.MI_CLOUD)!!
         assertTrue(workoutRecord.payloadJson.contains("\"v\":1"))
         val legacyWorkout = workoutRecord.copy(
             payloadJson = """{"summaryFingerprint":7,"complete":true,"session":""" +
@@ -245,7 +305,7 @@ class CloudRecordMapperTest {
     @Test
     fun unknownPayloadVersionIsUnreadableNotDropped() {
         val session = SleepSession(startTime = t, endTime = t + 28_800, stages = listOf(SleepStage(t, t + 28_800, 3)))
-        val record = CloudRecordMapper.sleep(listOf(session), now, null).single()
+        val record = CloudRecordMapper.sleep(listOf(session), now, null, source = SyncMethod.MI_CLOUD).single()
             .copy(payloadJson = """{"v":99,"data":{"startTime":$t,"endTime":${t + 28_800}}}""")
         assertTrue(CloudRecordMapper.toSleepSessions(listOf(record)).isEmpty())
         val reasons = CloudRecordMapper.unreadableReasons("sleep", listOf(record), listOf(record))
@@ -258,6 +318,7 @@ class CloudRecordMapperTest {
             listOf(WeightMeasurement(t, 70.0, bodyFatPercent = 18.5)),
             now,
             null,
+            source = SyncMethod.MI_CLOUD,
         )
         val companionOnly = weightRecords.filter { it.metric != "weight" }
         assertEquals(
@@ -272,6 +333,7 @@ class CloudRecordMapperTest {
             listOf(BloodPressureSample(t, 120, 80, pulseBpm = 62)),
             now,
             null,
+            source = SyncMethod.MI_CLOUD,
         )
         val noDiastolic = bpRecords.filter { it.metric != "blood_pressure_diastolic" }
         assertEquals(

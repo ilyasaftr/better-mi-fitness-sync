@@ -18,6 +18,7 @@ import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthRecordRef
 import com.bettermifitness.sync.health.HealthSampleWriter
+import com.bettermifitness.sync.sync.SyncMethod
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -95,6 +96,7 @@ class HealthDestinationWriterTest {
                     listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
                     now,
                     null,
+                    source = SyncMethod.MI_CLOUD,
                 ),
             )
             val result = writer.writePending("account-a", setOf("steps"))
@@ -121,6 +123,7 @@ class HealthDestinationWriterTest {
                     listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
                     now,
                     null,
+                    source = SyncMethod.MI_CLOUD,
                 ),
             )
             fake.failNextWrite = true
@@ -149,6 +152,7 @@ class HealthDestinationWriterTest {
                     listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
                     now,
                     null,
+                    source = SyncMethod.MI_CLOUD,
                 ),
             )
             writer.writePending("account-a", setOf("steps"))
@@ -161,6 +165,7 @@ class HealthDestinationWriterTest {
                     listOf(StepsRecord(date = t.toString(), steps = 1150, endTime = t + 899)),
                     now,
                     null,
+                    source = SyncMethod.MI_CLOUD,
                 ),
             )
             val result = writer.writePending("account-a", setOf("steps"))
@@ -182,7 +187,7 @@ class HealthDestinationWriterTest {
                 HeartRateSample(t + 60, 72),
                 HeartRateSample(t + 120, 74),
             )
-            store.upsert("account-a", CloudRecordMapper.heartRate(samples, now, null))
+            store.upsert("account-a", CloudRecordMapper.heartRate(samples, now, null, source = SyncMethod.MI_CLOUD))
             writer.writePending("account-a", setOf("heart_rate"))
             assertEquals(3, fake.heartRateWrites.single().size)
 
@@ -190,7 +195,7 @@ class HealthDestinationWriterTest {
             // record with a single sample.
             store.upsert(
                 "account-a",
-                CloudRecordMapper.heartRate(listOf(HeartRateSample(t + 60, 80)), now, null),
+                CloudRecordMapper.heartRate(listOf(HeartRateSample(t + 60, 80)), now, null, source = SyncMethod.MI_CLOUD),
             )
             val result = writer.writePending("account-a", setOf("heart_rate"))
             assertEquals(1, result.written)
@@ -212,6 +217,7 @@ class HealthDestinationWriterTest {
                     listOf(WeightMeasurement(t, 70.0, bodyFatPercent = 18.5)),
                     now,
                     null,
+                    source = SyncMethod.MI_CLOUD,
                 ),
             )
             writer.writePending("account-a", CloudRecordMapper.familyMetrics("weight"))
@@ -224,6 +230,7 @@ class HealthDestinationWriterTest {
                     listOf(WeightMeasurement(t, 70.0, bodyFatPercent = 18.0)),
                     now,
                     null,
+                    source = SyncMethod.MI_CLOUD,
                 ),
             )
             val result = writer.writePending(
@@ -248,7 +255,7 @@ class HealthDestinationWriterTest {
                 activityType = "running",
                 distanceMeters = 10_000.0,
             )
-            val record = CloudRecordMapper.workout(session, 42L, complete = true, now, null)
+            val record = CloudRecordMapper.workout(session, 42L, complete = true, now, null, source = SyncMethod.MI_CLOUD)
             assertTrue(record != null)
             store.upsert("account-a", listOf(record))
 
@@ -273,6 +280,7 @@ class HealthDestinationWriterTest {
                 listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
                 now,
                 null,
+                source = SyncMethod.MI_CLOUD,
             )
             store.upsert("account-a", records)
             store.upsert("account-b", records)
@@ -299,6 +307,7 @@ class HealthDestinationWriterTest {
                     ),
                     now,
                     null,
+                    source = SyncMethod.MI_CLOUD,
                 ),
                 CloudRecordMapper.METRIC_WEIGHT to CloudRecordMapper.weight(
                     listOf(
@@ -307,11 +316,12 @@ class HealthDestinationWriterTest {
                     ),
                     now,
                     null,
+                    source = SyncMethod.MI_CLOUD,
                 ),
             )
             var inserted = 0
             for ((metric, records) in period) {
-                inserted += ingestor.ingest("account-a", metric, records.size, records).inserted
+                inserted += ingestor.ingest("account-a", metric, records.size, records, source = SyncMethod.MI_CLOUD).inserted
                 writer.writePending("account-a", CloudRecordMapper.familyMetrics(metric))
             }
             assertEquals(4, inserted)
@@ -322,7 +332,7 @@ class HealthDestinationWriterTest {
             // Interruption + resume re-runs the same period: identity
             // dedupe inserts 0 new and Health is not rewritten.
             for ((metric, records) in period) {
-                val rerun = ingestor.ingest("account-a", metric, records.size, records)
+                val rerun = ingestor.ingest("account-a", metric, records.size, records, source = SyncMethod.MI_CLOUD)
                 assertEquals(0, rerun.inserted, metric)
                 assertEquals(records.size, rerun.duplicatesSkipped, metric)
                 val written = writer.writePending(
@@ -352,6 +362,7 @@ class HealthDestinationWriterTest {
                 ),
                 now,
                 null,
+                source = SyncMethod.MI_CLOUD,
             ).single()
             val corrupt = CloudRecordMapper.sleep(
                 listOf(
@@ -363,6 +374,7 @@ class HealthDestinationWriterTest {
                 ),
                 now,
                 null,
+                source = SyncMethod.MI_CLOUD,
             ).single().copy(payloadJson = "{not json")
             store.upsert("account-a", listOf(good, corrupt))
 
@@ -385,6 +397,7 @@ class HealthDestinationWriterTest {
                 listOf(WeightMeasurement(t, 70.0, bodyFatPercent = 18.5)),
                 now,
                 null,
+                source = SyncMethod.MI_CLOUD,
             ).filter { it.metric != "weight" }
             store.upsert("account-a", companionOnly)
 

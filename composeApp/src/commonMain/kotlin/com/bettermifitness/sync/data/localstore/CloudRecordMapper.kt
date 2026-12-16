@@ -35,6 +35,11 @@ import kotlinx.serialization.Serializable
  *
  * Fingerprints reuse [HealthRecordIds] where a record maps to one Health
  * record, so the fingerprint doubles as the destination external ID.
+ *
+ * Every encode function takes the dispatching run's [SyncMethod] as
+ * `source` and stamps it as record provenance; nothing here assumes
+ * Mi Cloud, so the stored value is whatever the configured source is
+ * (MI_CLOUD for cloud runs, unchanged from before).
  */
 object CloudRecordMapper {
 
@@ -83,6 +88,7 @@ object CloudRecordMapper {
         samples: List<HeartRateSample>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeHeartRate(samples).map { sample ->
         point(
             fingerprint = HealthRecordIds.heartRateSample(sample.timestamp),
@@ -92,6 +98,7 @@ object CloudRecordMapper {
             value = sample.bpm.toDouble(),
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
+            source = source,
         )
     }
 
@@ -99,6 +106,7 @@ object CloudRecordMapper {
         samples: List<HeartRateSample>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeHeartRate(samples).map { sample ->
         point(
             fingerprint = HealthRecordIds.restingHeartRate(sample.timestamp),
@@ -108,6 +116,7 @@ object CloudRecordMapper {
             value = sample.bpm.toDouble(),
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
+            source = source,
         )
     }
 
@@ -115,6 +124,7 @@ object CloudRecordMapper {
         samples: List<SpO2Sample>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeSpO2(samples).map { sample ->
         point(
             fingerprint = HealthRecordIds.spo2(sample.timestamp),
@@ -124,6 +134,7 @@ object CloudRecordMapper {
             value = sample.percentage.toDouble(),
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
+            source = source,
         )
     }
 
@@ -131,6 +142,7 @@ object CloudRecordMapper {
         samples: List<HrvSample>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeHrv(samples).map { sample ->
         point(
             fingerprint = HealthRecordIds.hrv(sample.timestamp),
@@ -140,6 +152,7 @@ object CloudRecordMapper {
             value = sample.hrvMs,
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
+            source = source,
         )
     }
 
@@ -147,6 +160,7 @@ object CloudRecordMapper {
         samples: List<Vo2MaxSample>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeVo2Max(samples).map { sample ->
         point(
             fingerprint = HealthRecordIds.vo2Max(sample.timestamp),
@@ -156,6 +170,7 @@ object CloudRecordMapper {
             value = sample.mlPerKgMin,
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
+            source = source,
         )
     }
 
@@ -163,6 +178,7 @@ object CloudRecordMapper {
         records: List<StepsRecord>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeSteps(records).map { record ->
         val start = record.date.toLong()
         interval(
@@ -175,6 +191,7 @@ object CloudRecordMapper {
             workoutAdjusted = record.workoutAdjusted,
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
+            source = source,
         )
     }
 
@@ -182,6 +199,7 @@ object CloudRecordMapper {
         samples: List<DistanceSample>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeDistance(samples).map { sample ->
         interval(
             fingerprint = HealthRecordIds.distance(sample.startTime) + ":15m",
@@ -193,6 +211,7 @@ object CloudRecordMapper {
             workoutAdjusted = sample.workoutAdjusted,
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
+            source = source,
         )
     }
 
@@ -200,6 +219,7 @@ object CloudRecordMapper {
         samples: List<ActiveCaloriesSample>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeActiveCalories(samples).map { sample ->
         interval(
             fingerprint = HealthRecordIds.activeCalories(sample.startTime) + ":15m",
@@ -211,6 +231,7 @@ object CloudRecordMapper {
             workoutAdjusted = sample.workoutAdjusted,
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
+            source = source,
         )
     }
 
@@ -218,6 +239,7 @@ object CloudRecordMapper {
         sessions: List<SleepSession>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeSleep(sessions).map { session ->
         LocalHealthRecord(
             fingerprint = HealthRecordIds.sleepSession(session.startTime),
@@ -226,7 +248,7 @@ object CloudRecordMapper {
             endTimestampSeconds = session.endTime,
             timezoneQuarterHours = session.tzIn15Min,
             value = (session.endTime - session.startTime) / 60.0,
-            source = SyncMethod.MI_CLOUD,
+            source = source,
             payloadJson = encodePayload(SleepSession.serializer(), session),
             observedAtSeconds = observedAtSeconds,
             ingestRunId = ingestRunId,
@@ -246,6 +268,7 @@ object CloudRecordMapper {
         complete: Boolean,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): LocalHealthRecord? {
         val normalized = HealthDataNormalizer.normalizeWorkouts(listOf(session)).singleOrNull()
             ?: return null
@@ -256,7 +279,7 @@ object CloudRecordMapper {
             endTimestampSeconds = normalized.endTime,
             timezoneQuarterHours = normalized.tzIn15Min,
             value = (normalized.endTime - normalized.startTime).toDouble(),
-            source = SyncMethod.MI_CLOUD,
+            source = source,
             payloadJson = encodePayload(
                 WorkoutPayload.serializer(),
                 WorkoutPayload(summaryFingerprint, complete, normalized),
@@ -270,6 +293,7 @@ object CloudRecordMapper {
         measurements: List<WeightMeasurement>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> =
         HealthDataNormalizer.normalizeWeight(measurements).flatMap { measurement ->
             WEIGHT_FAMILY.mapNotNull { field ->
@@ -282,6 +306,7 @@ object CloudRecordMapper {
                     value = value,
                     observedAtSeconds = observedAtSeconds,
                     ingestRunId = ingestRunId,
+                    source = source,
                 )
             }
         }
@@ -290,6 +315,7 @@ object CloudRecordMapper {
         samples: List<BloodPressureSample>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> =
         HealthDataNormalizer.normalizeBloodPressure(samples).flatMap { sample ->
             val base = HealthRecordIds.bloodPressure(sample.timestamp)
@@ -302,6 +328,7 @@ object CloudRecordMapper {
                     value = sample.systolicMmhg.toDouble(),
                     observedAtSeconds = observedAtSeconds,
                     ingestRunId = ingestRunId,
+                    source = source,
                 ),
                 point(
                     fingerprint = "$base:dia",
@@ -311,6 +338,7 @@ object CloudRecordMapper {
                     value = sample.diastolicMmhg.toDouble(),
                     observedAtSeconds = observedAtSeconds,
                     ingestRunId = ingestRunId,
+                    source = source,
                 ),
                 sample.pulseBpm?.let { pulse ->
                     point(
@@ -321,6 +349,7 @@ object CloudRecordMapper {
                         value = pulse.toDouble(),
                         observedAtSeconds = observedAtSeconds,
                         ingestRunId = ingestRunId,
+                        source = source,
                     )
                 },
             )
@@ -330,6 +359,7 @@ object CloudRecordMapper {
         samples: List<TemperatureSample>,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ): List<LocalHealthRecord> =
         HealthDataNormalizer.normalizeTemperature(samples).flatMap { sample ->
             listOfNotNull(
@@ -342,6 +372,7 @@ object CloudRecordMapper {
                         value = body,
                         observedAtSeconds = observedAtSeconds,
                         ingestRunId = ingestRunId,
+                        source = source,
                     )
                 },
                 sample.skinCelsius?.let { skin ->
@@ -353,6 +384,7 @@ object CloudRecordMapper {
                         value = skin,
                         observedAtSeconds = observedAtSeconds,
                         ingestRunId = ingestRunId,
+                        source = source,
                     )
                 },
             )
@@ -552,13 +584,14 @@ object CloudRecordMapper {
         value: Double,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ) = LocalHealthRecord(
         fingerprint = fingerprint,
         metric = metric,
         timestampSeconds = timestampSeconds,
         timezoneQuarterHours = timezoneQuarterHours,
         value = value,
-        source = SyncMethod.MI_CLOUD,
+        source = source,
         payloadJson = "",
         observedAtSeconds = observedAtSeconds,
         ingestRunId = ingestRunId,
@@ -574,6 +607,7 @@ object CloudRecordMapper {
         workoutAdjusted: Boolean,
         observedAtSeconds: Long,
         ingestRunId: String?,
+        source: SyncMethod,
     ) = LocalHealthRecord(
         fingerprint = fingerprint,
         metric = metric,
@@ -581,7 +615,7 @@ object CloudRecordMapper {
         endTimestampSeconds = endSeconds,
         timezoneQuarterHours = timezoneQuarterHours,
         value = value,
-        source = SyncMethod.MI_CLOUD,
+        source = source,
         payloadJson = "",
         observedAtSeconds = observedAtSeconds,
         ingestRunId = ingestRunId,

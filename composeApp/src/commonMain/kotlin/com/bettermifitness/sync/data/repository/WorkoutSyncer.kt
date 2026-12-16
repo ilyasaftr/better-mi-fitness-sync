@@ -16,7 +16,6 @@ import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.health.HealthDataNormalizer
 import com.bettermifitness.sync.health.HealthTimePolicy
 import com.bettermifitness.sync.health.WorkoutWritePlanner
-import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -170,7 +169,7 @@ internal class WorkoutSyncer(
         val runId = context?.id ?: pipeline.newRunId()
         val runStartedAt = HealthTimePolicy.nowEpochSeconds()
         if (context == null) {
-            localStore.startSyncRun(SyncRun(runId, accountId, SyncMethod.MI_CLOUD, runStartedAt))
+            localStore.startSyncRun(SyncRun(runId, accountId, run.source, runStartedAt))
         }
         val ingestNow = HealthTimePolicy.nowEpochSeconds()
         val workoutRecordsByIndex = enriched.mapIndexed { index, enrichment ->
@@ -181,6 +180,7 @@ internal class WorkoutSyncer(
                     !WorkoutWritePlanner.isTimeClamped(enrichment.session, ingestNow),
                 observedAtSeconds = ingestNow,
                 ingestRunId = runId,
+                source = run.source,
             )
         }
         val workoutRecords = workoutRecordsByIndex.filterNotNull()
@@ -193,10 +193,11 @@ internal class WorkoutSyncer(
                 metricKey = CloudRecordMapper.METRIC_WORKOUTS,
                 fetchedCount = pending.size,
                 records = workoutRecords,
+                source = run.source,
             )
         } catch (e: Exception) {
             pipeline.recordRunCounts(
-                context, runId, accountId, runStartedAt,
+                context, runId, accountId, run.source, runStartedAt,
                 0, 0, 0, 0, workoutRecords.size, e.message,
             )
             throw e
@@ -266,7 +267,7 @@ internal class WorkoutSyncer(
                     "healthWritten=$writtenWorkouts healthFailed=$failedWorkouts",
             )
             pipeline.recordRunCounts(
-                context, runId, accountId, runStartedAt,
+                context, runId, accountId, run.source, runStartedAt,
                 ingestResult.inserted,
                 ingestResult.duplicatesSkipped,
                 ingestResult.corrected,

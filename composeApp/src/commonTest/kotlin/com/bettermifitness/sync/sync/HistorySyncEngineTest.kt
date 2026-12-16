@@ -329,6 +329,7 @@ class HistorySyncEngineTest {
         engine.resume()
         delay(300)
         assertTrue(runner.windows.isEmpty())
+        assertTrue(runner.sources.isEmpty())
     }
 
     private suspend fun awaitStatus(
@@ -354,13 +355,20 @@ class HistorySyncEngineTest {
         method: SyncMethod = SyncMethod.MI_CLOUD,
     ): HistorySyncEngine {
         val prefs = FakePrefs(method)
+        val session = FakeSession()
         val coordinator = SyncCoordinator(
-            session = FakeSession(),
-            credentials = FakeCredentials(),
+            session = session,
             syncPreferences = prefs,
             healthAvailability = FakeHealth(),
             healthPermissions = FakeHealth(),
-            repository = runner,
+            runners = mapOf(
+                SyncMethod.MI_CLOUD to MiCloudSyncRunner(
+                    session = session,
+                    credentials = FakeCredentials(),
+                    repository = runner,
+                ),
+                SyncMethod.DIRECT_BLE to DirectBleSyncRunner(),
+            ),
         )
         return HistorySyncEngine(
             coordinator = coordinator,
@@ -377,6 +385,7 @@ class HistorySyncEngineTest {
         private val handler: suspend (from: String, windowBound: Boolean) -> SyncRunResult,
     ) : HealthSyncRunner {
         val windows = mutableListOf<Pair<String, Boolean>>()
+        val sources = mutableListOf<SyncMethod>()
         private val progress = MutableStateFlow(SyncProgress())
         override val syncProgress: StateFlow<SyncProgress> = progress.asStateFlow()
         override suspend fun syncAll(
@@ -385,8 +394,10 @@ class HistorySyncEngineTest {
             enabled: Set<String>,
             expectedUserId: String?,
             windowBound: Boolean,
+            source: SyncMethod,
         ): SyncRunResult {
             windows += from to windowBound
+            sources += source
             return handler(from, windowBound)
         }
         override suspend fun hasHistoryDataBefore(

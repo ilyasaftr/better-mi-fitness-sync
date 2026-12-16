@@ -28,8 +28,12 @@ import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthWeightReader
 import com.bettermifitness.sync.health.HealthWriter
 import com.bettermifitness.sync.data.preferences.HistorySyncStore
+import com.bettermifitness.sync.sync.DirectBleSyncRunner
 import com.bettermifitness.sync.sync.HistorySyncEngine
+import com.bettermifitness.sync.sync.MiCloudSyncRunner
 import com.bettermifitness.sync.sync.SyncCoordinator
+import com.bettermifitness.sync.sync.SyncMethod
+import com.bettermifitness.sync.sync.SyncSourceRunner
 import com.bettermifitness.sync.ui.home.HomeViewModel
 import com.bettermifitness.sync.ui.login.LoginViewModel
 import com.bettermifitness.sync.ui.settings.SettingsViewModel
@@ -112,14 +116,31 @@ fun commonAppModule(): Module = module {
         )
     }
     single<HealthSyncRunner> { get<HealthRepository>() }
+
+    // One runner per configured sync method; the coordinator
+    // dispatches by SyncMethod and never falls back to the other
+    // source. Direct BLE is a Skipped stub until BLE ingest lands.
+    single {
+        MiCloudSyncRunner(
+            session = get<SyncSessionPort>(),
+            credentials = get<CredentialsPort>(),
+            repository = get<HealthSyncRunner>(),
+        )
+    }
+    single { DirectBleSyncRunner() }
+    single<Map<SyncMethod, SyncSourceRunner>> {
+        mapOf(
+            SyncMethod.MI_CLOUD to get<MiCloudSyncRunner>(),
+            SyncMethod.DIRECT_BLE to get<DirectBleSyncRunner>(),
+        )
+    }
     single {
         SyncCoordinator(
             session = get<SyncSessionPort>(),
-            credentials = get<CredentialsPort>(),
             syncPreferences = get<SyncPreferencesPort>(),
             healthAvailability = get<HealthAvailability>(),
             healthPermissions = get<HealthPermissionRequester>(),
-            repository = get<HealthSyncRunner>(),
+            runners = get(),
         )
     }
 

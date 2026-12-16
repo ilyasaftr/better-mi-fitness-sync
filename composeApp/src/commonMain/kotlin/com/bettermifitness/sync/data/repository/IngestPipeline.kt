@@ -50,7 +50,7 @@ internal class IngestPipeline(
         val startedAt = HealthTimePolicy.nowEpochSeconds()
         if (context == null) {
             localStore.startSyncRun(
-                SyncRun(runId, accountId, SyncMethod.MI_CLOUD, startedAt),
+                SyncRun(runId, accountId, run.source, startedAt),
             )
         }
         var inserted = 0
@@ -65,6 +65,7 @@ internal class IngestPipeline(
                 metricKey = metricKey,
                 fetchedCount = fetchedCount,
                 records = records.map { it.copy(ingestRunId = runId) },
+                source = run.source,
             )
             inserted = result.inserted
             duplicates = result.duplicatesSkipped
@@ -97,7 +98,7 @@ internal class IngestPipeline(
             throw e
         } finally {
             recordRunCounts(
-                context, runId, accountId, startedAt,
+                context, runId, accountId, run.source, startedAt,
                 inserted, duplicates, corrected, written, failed, error,
             )
         }
@@ -107,6 +108,7 @@ internal class IngestPipeline(
         context: RunLogContext?,
         runId: String,
         accountId: String,
+        source: SyncMethod,
         startedAtSeconds: Long,
         inserted: Int,
         duplicates: Int,
@@ -129,7 +131,7 @@ internal class IngestPipeline(
                     SyncRun(
                         id = runId,
                         accountId = accountId,
-                        method = SyncMethod.MI_CLOUD,
+                        method = source,
                         startedAtSeconds = startedAtSeconds,
                         finishedAtSeconds = HealthTimePolicy.nowEpochSeconds(),
                         insertedCount = inserted,

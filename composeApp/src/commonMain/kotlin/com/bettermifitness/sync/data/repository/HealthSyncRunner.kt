@@ -1,5 +1,6 @@
 package com.bettermifitness.sync.data.repository
 
+import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -14,6 +15,8 @@ interface HealthSyncRunner {
      * and written. History backfill periods use this so latest-only
      * fallbacks (which always return recent data) do not rewrite the
      * same recent records for every older period.
+     * @param source the configured sync method dispatching this run;
+     * recorded as provenance on ingested records and sync-run rows.
      */
     suspend fun syncAll(
         from: String,
@@ -21,6 +24,7 @@ interface HealthSyncRunner {
         enabled: Set<String>,
         expectedUserId: String? = null,
         windowBound: Boolean = false,
+        source: SyncMethod,
     ): SyncRunResult
 
     /**

@@ -293,6 +293,69 @@ class SyncCoordinatorTest {
             userInitiated = true,
         )
         assertEquals(1, runner.syncCalls)
+        // The cloud runner threads its method through as the source
+        // recorded on ingested records and sync-run rows.
+        assertEquals(SyncMethod.MI_CLOUD, runner.lastSource)
+    }
+
+    @Test
+    fun dispatch_picksRunnerForConfiguredMethod() = runBlocking {
+        val cloud = FakeSourceRunner(SyncMethod.MI_CLOUD)
+        val ble = FakeSourceRunner(
+            SyncMethod.DIRECT_BLE,
+            result = SyncSourceRunResult.Skipped,
+        )
+        val runners = mapOf(
+            SyncMethod.MI_CLOUD to cloud,
+            SyncMethod.DIRECT_BLE to ble,
+        )
+        val cloudOutcome = coordinator(
+            prefs = FakePrefs(method = SyncMethod.MI_CLOUD),
+            token = "t",
+            runners = runners,
+        ).run(requestHealthPermissions = false, userInitiated = true)
+        // Empty result maps to Skipped; dispatch is proven by the
+        // call counts, not the outcome.
+        assertEquals(SyncOutcome.Skipped, cloudOutcome)
+        assertEquals(1, cloud.runCalls)
+        assertEquals(0, ble.runCalls)
+
+        val bleOutcome = coordinator(
+            prefs = FakePrefs(method = SyncMethod.DIRECT_BLE),
+            token = "t",
+            runners = runners,
+        ).run(requestHealthPermissions = false, userInitiated = true)
+        assertEquals(SyncOutcome.Skipped, bleOutcome)
+        assertEquals(1, cloud.runCalls)
+        assertEquals(1, ble.runCalls)
+    }
+
+    @Test
+    fun missingRunnerForMethod_skipsWithoutFallback() = runBlocking {
+        val cloud = FakeSourceRunner(SyncMethod.MI_CLOUD)
+        val outcome = coordinator(
+            prefs = FakePrefs(method = SyncMethod.DIRECT_BLE),
+            token = "t",
+            runners = mapOf(SyncMethod.MI_CLOUD to cloud),
+        ).run(requestHealthPermissions = false, userInitiated = true)
+        // Exactly one source: no registered BLE runner must not run
+        // the cloud runner instead.
+        assertEquals(SyncOutcome.Skipped, outcome)
+        assertEquals(0, cloud.runCalls)
+    }
+
+    @Test
+    fun directBleStub_returnsSkipped() = runBlocking {
+        val stub = DirectBleSyncRunner()
+        assertEquals(SyncMethod.DIRECT_BLE, stub.method)
+        assertEquals(
+            SyncOutcome.Skipped,
+            stub.preflight(userInitiated = true, requireAutoSync = false),
+        )
+        val result = stub.run(
+            SyncSourceRequest(from = "from", to = "to", enabled = setOf("steps")),
+        )
+        assertEquals(SyncSourceRunResult.Skipped, result)
     }
 
     private fun coordinator(
@@ -302,13 +365,20 @@ class SyncCoordinatorTest {
         session: FakeSession = FakeSession(sessionOk),
         health: FakeHealth = FakeHealth(),
         runner: HealthSyncRunner = FakeSyncRunner(),
+        runners: Map<SyncMethod, SyncSourceRunner>? = null,
     ) = SyncCoordinator(
         session = session,
-        credentials = FakeCredentials(token),
         syncPreferences = prefs,
         healthAvailability = health,
         healthPermissions = health,
-        repository = runner,
+        runners = runners ?: mapOf(
+            SyncMethod.MI_CLOUD to MiCloudSyncRunner(
+                session = session,
+                credentials = FakeCredentials(token),
+                repository = runner,
+            ),
+            SyncMethod.DIRECT_BLE to DirectBleSyncRunner(),
+        ),
     )
 
     private class FakeSession(private val ok: Boolean) : SyncSessionPort {
@@ -384,6 +454,7 @@ class SyncCoordinatorTest {
     ) : HealthSyncRunner {
         var resetCalled = false
         var syncCalls = 0
+        var lastSource: SyncMethod? = null
         private val progress = MutableStateFlow(SyncProgress())
         override val syncProgress: StateFlow<SyncProgress> = progress.asStateFlow()
         override suspend fun syncAll(
@@ -392,8 +463,10 @@ class SyncCoordinatorTest {
             enabled: Set<String>,
             expectedUserId: String?,
             windowBound: Boolean,
+            source: SyncMethod,
         ): SyncRunResult {
             syncCalls++
+            lastSource = source
             return result
         }
         override fun resetProgress() {
@@ -422,6 +495,7 @@ class SyncCoordinatorTest {
             enabled: Set<String>,
             expectedUserId: String?,
             windowBound: Boolean,
+            source: SyncMethod,
         ): SyncRunResult {
             hold.complete(Unit)
             release.await()
@@ -436,5 +510,28 @@ class SyncCoordinatorTest {
             )
         }
         override fun resetProgress() = Unit
+    }
+
+    private class FakeSourceRunner(
+        override val method: SyncMethod,
+        private val result: SyncSourceRunResult = SyncSourceRunResult.Completed(
+            SyncRunResult(
+                attempted = 0,
+                succeeded = 0,
+                failed = 0,
+                totalRecords = 0,
+                hadRetryableFailure = false,
+                hadAuthFailure = false,
+                errorMessages = emptyList(),
+            ),
+        ),
+    ) : SyncSourceRunner {
+        var runCalls = 0
+        override val syncProgress: StateFlow<SyncProgress> =
+            MutableStateFlow(SyncProgress()).asStateFlow()
+        override suspend fun run(request: SyncSourceRequest): SyncSourceRunResult {
+            runCalls++
+            return result
+        }
     }
 }

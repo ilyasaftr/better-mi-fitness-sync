@@ -110,6 +110,7 @@ class HealthRepository(
         enabled: Set<String>,
         expectedUserId: String?,
         windowBound: Boolean,
+        source: SyncMethod,
     ): SyncRunResult {
         if (!runMutex.tryLock()) {
             throw IllegalStateException("A sync run is already in progress")
@@ -149,6 +150,7 @@ class HealthRepository(
             // runUserId by value, so it can never refresh a successor
             // account on behalf of this bound run.
             val run = SyncRunState(
+                source = source,
                 boundUserId = runUserId,
                 boundApi = boundApi,
                 resolveApi = {
@@ -178,7 +180,12 @@ class HealthRepository(
     ): SyncRunResult {
         val accountId = run.boundUserId ?: session.activeUserIdOrNull
         val context = accountId?.let {
-            RunLogContext(pipeline.newRunId(), it, HealthTimePolicy.nowEpochSeconds())
+            RunLogContext(
+                pipeline.newRunId(),
+                it,
+                run.source,
+                HealthTimePolicy.nowEpochSeconds(),
+            )
         }
         run.logContext = context
         if (context != null) {
@@ -187,7 +194,7 @@ class HealthRepository(
                     SyncRun(
                         id = context.id,
                         accountId = context.accountId,
-                        method = SyncMethod.MI_CLOUD,
+                        method = context.method,
                         startedAtSeconds = context.startedAtSeconds,
                     ),
                 )
@@ -416,7 +423,7 @@ class HealthRepository(
                     SyncRun(
                         id = context.id,
                         accountId = context.accountId,
-                        method = SyncMethod.MI_CLOUD,
+                        method = context.method,
                         startedAtSeconds = context.startedAtSeconds,
                         finishedAtSeconds = HealthTimePolicy.nowEpochSeconds(),
                         insertedCount = context.inserted,
@@ -462,7 +469,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_RESTING_HEART_RATE,
                 samples.size,
-                CloudRecordMapper.restingHeartRate(samples, observedAt(), null),
+                CloudRecordMapper.restingHeartRate(samples, observedAt(), null, source = run.source),
             )
             samples.size
         }
@@ -482,7 +489,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_HEART_RATE,
                 samples.size,
-                CloudRecordMapper.heartRate(samples, observedAt(), null),
+                CloudRecordMapper.heartRate(samples, observedAt(), null, source = run.source),
             )
             samples.size
         }
@@ -496,7 +503,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_SLEEP,
                 sessions.size,
-                CloudRecordMapper.sleep(sessions, observedAt(), null),
+                CloudRecordMapper.sleep(sessions, observedAt(), null, source = run.source),
             )
             sessions.size
         }
@@ -606,7 +613,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_HRV,
                 samples.size,
-                CloudRecordMapper.hrv(samples, observedAt(), null),
+                CloudRecordMapper.hrv(samples, observedAt(), null, source = run.source),
             )
             samples.size
         }
@@ -629,7 +636,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_STEPS,
                 adjusted.size,
-                CloudRecordMapper.steps(adjusted, observedAt(), null),
+                CloudRecordMapper.steps(adjusted, observedAt(), null, source = run.source),
             )
             adjusted.size
         }
@@ -651,7 +658,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_DISTANCE,
                 adjusted.size,
-                CloudRecordMapper.distance(adjusted, observedAt(), null),
+                CloudRecordMapper.distance(adjusted, observedAt(), null, source = run.source),
             )
             adjusted.size
         }
@@ -675,7 +682,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_ACTIVE_CALORIES,
                 adjusted.size,
-                CloudRecordMapper.activeCalories(adjusted, observedAt(), null),
+                CloudRecordMapper.activeCalories(adjusted, observedAt(), null, source = run.source),
             )
             adjusted.size
         }
@@ -708,7 +715,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_SPO2,
                 samples.size,
-                CloudRecordMapper.spo2(samples, observedAt(), null),
+                CloudRecordMapper.spo2(samples, observedAt(), null, source = run.source),
             )
             samples.size
         }
@@ -730,7 +737,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_WEIGHT,
                 measurements.size,
-                CloudRecordMapper.weight(measurements, observedAt(), null),
+                CloudRecordMapper.weight(measurements, observedAt(), null, source = run.source),
             )
             measurements.size
         }
@@ -775,6 +782,7 @@ class HealthRepository(
                             listOfNotNull(miLatest),
                             observedAt(),
                             null,
+                            source = run.source,
                         ),
                     )
                     1
@@ -880,7 +888,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_BLOOD_PRESSURE,
                 samples.size,
-                CloudRecordMapper.bloodPressure(samples, observedAt(), null),
+                CloudRecordMapper.bloodPressure(samples, observedAt(), null, source = run.source),
             )
             samples.size
         }
@@ -912,7 +920,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_TEMPERATURE,
                 samples.size,
-                CloudRecordMapper.temperature(samples, observedAt(), null),
+                CloudRecordMapper.temperature(samples, observedAt(), null, source = run.source),
             )
             samples.size
         }
@@ -940,7 +948,7 @@ class HealthRepository(
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_VO2_MAX,
                 samples.size,
-                CloudRecordMapper.vo2Max(samples, observedAt(), null),
+                CloudRecordMapper.vo2Max(samples, observedAt(), null, source = run.source),
             )
             samples.size
         }

@@ -2,6 +2,7 @@ package com.bettermifitness.sync.data.repository
 
 import com.bettermifitness.sync.data.SessionRefreshResult
 import com.bettermifitness.sync.data.api.MiDirectApi
+import com.bettermifitness.sync.sync.SyncMethod
 import com.mifitness.miclient.api.MiApiException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -10,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 internal class RunLogContext(
     val id: String,
     val accountId: String,
+    val method: SyncMethod,
     val startedAtSeconds: Long,
 ) {
     val mutex = Mutex()
@@ -155,9 +157,9 @@ internal class AuthRetryExecutor(
 }
 
 /**
- * Everything that belongs to one sync run and nothing else: the bound
- * account and its client, the shared auth refresh, failure tracking,
- * and the sync-run log counters. A fresh instance per run replaces the
+ * Everything that belongs to one sync run and nothing else: the
+ * dispatching [source], the bound account and its client, the shared
+ * auth refresh, failure tracking, and the sync-run log counters. A fresh instance per run replaces the
  * mutable singleton fields the repository used to reset by hand, so a
  * contended or successor run can never observe another run's state.
  *
@@ -167,6 +169,7 @@ internal class AuthRetryExecutor(
  * than falling back to the successor account.
  */
 internal class SyncRunState(
+    val source: SyncMethod,
     val boundUserId: String?,
     val boundApi: MiDirectApi?,
     private val resolveApi: () -> MiDirectApi,

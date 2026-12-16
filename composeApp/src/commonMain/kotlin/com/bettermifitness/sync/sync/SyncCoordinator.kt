@@ -1,9 +1,7 @@
 package com.bettermifitness.sync.sync
 
-import com.bettermifitness.sync.data.preferences.CredentialsPort
 import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
-import com.bettermifitness.sync.data.repository.HealthSyncRunner
 import com.bettermifitness.sync.data.repository.SyncProgress
 import com.bettermifitness.sync.data.repository.SyncRunResult
 import com.bettermifitness.sync.health.HealthAvailability
@@ -22,16 +20,21 @@ import kotlinx.coroutines.sync.Mutex
  * Shared sync policy for UI, background tasks, and Shortcuts.
  * Depends on ISP ports so unit tests inject fakes without DataStore / Health SDKs.
  *
+ * **Dispatch:** exactly one source per user, so each run goes to the
+ * [SyncSourceRunner] registered in [runners] for the configured
+ * [SyncMethod] and never falls back to the other source. The runner
+ * owns its source gate (Mi Cloud login, direct-BLE stub); this
+ * coordinator owns the generic policy around it.
+ *
  * **Single-flight:** only one [run] executes at a time. Concurrent callers get
  * [SyncOutcome.AlreadyRunning] immediately (no second Mi API / Health write storm).
  */
 class SyncCoordinator(
     private val session: SyncSessionPort,
-    private val credentials: CredentialsPort,
     private val syncPreferences: SyncPreferencesPort,
     private val healthAvailability: HealthAvailability,
     private val healthPermissions: HealthPermissionRequester,
-    private val repository: HealthSyncRunner,
+    private val runners: Map<SyncMethod, SyncSourceRunner>,
 ) {
     private val runMutex = Mutex()
 
@@ -50,9 +53,16 @@ class SyncCoordinator(
     val isRunning: StateFlow<Boolean>
         field = MutableStateFlow(false)
 
-    /** Per-metric progress of the current/last run, from the runner. */
+    private val emptyProgress = MutableStateFlow(SyncProgress())
+
+    /**
+     * Per-metric progress of the current/last run. Mi Cloud is the
+     * only runner that writes progress today (the direct-BLE stub
+     * never runs), so its flow is the observable in both modes,
+     * exactly as when the repository was injected directly.
+     */
     val syncProgress: StateFlow<SyncProgress>
-        get() = repository.syncProgress
+        get() = runners[SyncMethod.MI_CLOUD]?.syncProgress ?: emptyProgress
 
     /** Last finished outcome (not [SyncOutcome.AlreadyRunning]). */
     val lastOutcome: StateFlow<SyncOutcome?>
@@ -161,7 +171,8 @@ class SyncCoordinator(
     }
 
     /**
-     * Older-data probe for entire-history termination; see HealthSyncRunner.
+     * Older-data probe for entire-history termination; see
+     * [SyncSourceRunner.hasHistoryDataBefore].
      *
      * Waits for the single-flight lock like a tile run does: the probe is
      * a cloud request against the same session and fetch budget as a
@@ -175,13 +186,18 @@ class SyncCoordinator(
     ): Boolean {
         runMutex.lock()
         try {
-            // Same one-source gate as runInternal, checked under the lock
-            // so a method switch while waiting cannot slip a cloud probe
-            // into direct-Bluetooth mode.
-            check(syncPreferences.syncMethod.first() == SyncMethod.MI_CLOUD) {
+            // History is a Mi Cloud backfill: same one-source gate as
+            // runInternal, checked under the lock so a method switch
+            // while waiting cannot slip a cloud probe into
+            // direct-Bluetooth mode.
+            val method = syncPreferences.syncMethod.first()
+            check(method == SyncMethod.MI_CLOUD) {
                 "History sync requires the Mi Cloud sync method"
             }
-            return repository.hasHistoryDataBefore(endEpochSeconds, enabled)
+            val runner = checkNotNull(runners[method]) {
+                "No sync runner registered for $method"
+            }
+            return runner.hasHistoryDataBefore(endEpochSeconds, enabled)
         } finally {
             runMutex.unlock()
         }
@@ -200,11 +216,14 @@ class SyncCoordinator(
         enabledOverride: Set<String>? = null,
         windowBound: Boolean = false,
     ): InternalRun {
-        // Method gate first: history periods go through the same
-        // preflight as regular runs, so a DIRECT_BLE configuration
-        // makes zero cloud requests from history too.
-        preflightOutcome(userInitiated, requireAutoSync)?.let {
-            return InternalRun(it, totalRecords = 0)
+        // Dispatch first: the configured method's runner owns its
+        // source gate, checked before any generic gate so a
+        // DIRECT_BLE configuration makes zero cloud requests (regular
+        // runs and history periods alike) and a signed-out Mi Cloud
+        // run stops before session refresh.
+        val (runner, stopOutcome) = dispatchRunner(userInitiated, requireAutoSync)
+        if (runner == null || stopOutcome != null) {
+            return InternalRun(stopOutcome ?: SyncOutcome.Skipped, totalRecords = 0)
         }
         if (expectedUserId != null && session.activeUserIdOrNull != expectedUserId) {
             return InternalRun(SyncOutcome.Skipped, totalRecords = 0)
@@ -215,7 +234,7 @@ class SyncCoordinator(
         // keeps the passToken rotation chain alive for the next real sync. At most one
         // passport call per day; failures are swallowed here on purpose — the lazy 401
         // refresh inside the repository still owns error reporting.
-        session.refreshSessionIfStale()
+        runner.refreshSessionIfStale()
 
         if (requireAutoSync && !syncPreferences.autoSync.first()) {
             return InternalRun(SyncOutcome.Skipped, totalRecords = 0)
@@ -250,7 +269,7 @@ class SyncCoordinator(
         }
 
         return try {
-            if (resetProgress) repository.resetProgress()
+            if (resetProgress) runner.resetProgress()
             val now = Clock.System.now()
             val from = windowFromEpochSeconds
                 ?.let { kotlin.time.Instant.fromEpochSeconds(it).toString() }
@@ -258,13 +277,21 @@ class SyncCoordinator(
             val to = windowToEpochSeconds
                 ?.let { kotlin.time.Instant.fromEpochSeconds(it).toString() }
                 ?: now.toString()
-            val result = repository.syncAll(
-                from = from,
-                to = to,
-                enabled = enabled,
-                expectedUserId = expectedUserId,
-                windowBound = windowBound,
-            )
+            val result = when (
+                val sourceResult = runner.run(
+                    SyncSourceRequest(
+                        from = from,
+                        to = to,
+                        enabled = enabled,
+                        expectedUserId = expectedUserId,
+                        windowBound = windowBound,
+                    ),
+                )
+            ) {
+                is SyncSourceRunResult.Completed -> sourceResult.result
+                SyncSourceRunResult.Skipped ->
+                    return InternalRun(SyncOutcome.Skipped, totalRecords = 0)
+            }
             // History periods do not stamp last-sync per period; the
             // engine stamps once when the whole backfill finishes.
             val outcome = if (windowBound) {
@@ -299,26 +326,17 @@ class SyncCoordinator(
     }
 
     /**
-     * Method, login, and session gates that must pass before any cloud
-     * work. Returns the outcome to stop with, or null to proceed.
+     * The runner registered for the configured method plus its
+     * preflight stop outcome, if any. No runner registered means
+     * Skipped, never the other source.
      */
-    private suspend fun preflightOutcome(
+    private suspend fun dispatchRunner(
         userInitiated: Boolean,
         requireAutoSync: Boolean,
-    ): SyncOutcome? {
-        // Exactly one source per user: this coordinator is the Mi Cloud
-        // ingest, so it must not run at all when direct Bluetooth is the
-        // configured method. Checked before any token read or session
-        // refresh so Bluetooth mode makes zero cloud requests. No silent
-        // fallback in either direction.
-        if (syncPreferences.syncMethod.first() != SyncMethod.MI_CLOUD) {
-            return SyncOutcome.Skipped
-        }
-        val token = credentials.token.first()
-        if (token.isNullOrEmpty() || !session.ensureActive()) {
-            return notLoggedInOrSkipped(userInitiated, requireAutoSync)
-        }
-        return null
+    ): Pair<SyncSourceRunner?, SyncOutcome?> {
+        val runner = runners[syncPreferences.syncMethod.first()]
+            ?: return null to SyncOutcome.Skipped
+        return runner to runner.preflight(userInitiated, requireAutoSync)
     }
 
     private suspend fun recordOutcome(outcome: SyncOutcome, recordAsBackground: Boolean) {
@@ -375,13 +393,6 @@ class SyncCoordinator(
         }
     }
 
-    private fun notLoggedInOrSkipped(userInitiated: Boolean, requireAutoSync: Boolean): SyncOutcome {
-        return if (userInitiated && !requireAutoSync) {
-            SyncOutcome.NotLoggedIn
-        } else {
-            SyncOutcome.Skipped
-        }
-    }
 }
 
 sealed class SyncOutcome {
