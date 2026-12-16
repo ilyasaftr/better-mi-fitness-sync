@@ -30,16 +30,11 @@ import com.bettermifitness.sync.health.WeightSyncDirection
 import com.bettermifitness.sync.health.WorkoutWritePlanner
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.sync.SyncMethod
-import com.bettermifitness.sync.sync.HistoryProbeDecision
-import com.bettermifitness.sync.sync.HistoryProbeKeyOutcome
-import com.bettermifitness.sync.sync.HistoryProbeKeyResult
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.supervisorScope
@@ -81,6 +76,18 @@ class HealthRepository(
     // instead of each run getting its own.
     private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCHES)
 
+    private val historyProbe = HistoryProbe(
+        apiProvider = { session.api },
+        fetchSemaphore = fetchSemaphore,
+    )
+
+    // Internal single-flight guard for direct callers. The coordinator
+    // already serializes runs (and now the probe), so this is never
+    // contended on that path; a contended direct call fails fast
+    // instead of interleaving two runs over shared progress. Only the
+    // entry points (syncAll, hasHistoryDataBefore) acquire it.
+    private val runMutex = Mutex()
+
     private fun newRunId(): String =
         "run-" + HealthTimePolicy.nowEpochSeconds() + "-" +
             kotlin.random.Random.nextLong().toULong().toString(16)
@@ -92,54 +99,61 @@ class HealthRepository(
         expectedUserId: String?,
         windowBound: Boolean,
     ): SyncRunResult {
-        // Bind every fetch in this run to one account's client,
-        // even when the caller did not name the account: an
-        // unbound run would read the live client, so a successor
-        // sign-in mid-run could redirect fetches to the new
-        // account while the mark snapshot still belongs to the
-        // old one, and its marks could skip the successor's
-        // workouts. Binding both to the account active at start
-        // keeps snapshot and data source on the same session.
-        val runUserId = expectedUserId ?: session.activeUserIdOrNull
-        val boundApi = if (runUserId != null) {
-            session.apiFor(runUserId)
-                ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
-        } else {
-            null
+        if (!runMutex.tryLock()) {
+            throw IllegalStateException("A sync run is already in progress")
         }
-        // Bind the synced-workout marks to the account generation
-        // before any fetch starts, alongside the account client:
-        // if logout commits first and a successor signs in, this
-        // run must not capture the new generation and recreate
-        // the previous account's marks. A read failure is carried
-        // to the workouts metric, which stops before any
-        // destructive rewrite; other metrics still run.
-        val syncedState = if ("workouts" in enabled) {
-            captureSyncedWorkoutState(runUserId)
-        } else {
-            null
+        try {
+            // Bind every fetch in this run to one account's client,
+            // even when the caller did not name the account: an
+            // unbound run would read the live client, so a successor
+            // sign-in mid-run could redirect fetches to the new
+            // account while the mark snapshot still belongs to the
+            // old one, and its marks could skip the successor's
+            // workouts. Binding both to the account active at start
+            // keeps snapshot and data source on the same session.
+            val runUserId = expectedUserId ?: session.activeUserIdOrNull
+            val boundApi = if (runUserId != null) {
+                session.apiFor(runUserId)
+                    ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
+            } else {
+                null
+            }
+            // Bind the synced-workout marks to the account generation
+            // before any fetch starts, alongside the account client:
+            // if logout commits first and a successor signs in, this
+            // run must not capture the new generation and recreate
+            // the previous account's marks. A read failure is carried
+            // to the workouts metric, which stops before any
+            // destructive rewrite; other metrics still run.
+            val syncedState = if ("workouts" in enabled) {
+                captureSyncedWorkoutState(runUserId)
+            } else {
+                null
+            }
+            // Fresh per-run state, created only after binding and the mark
+            // capture above: the early return for a missing client and a
+            // capture cancellation both leave progress untouched, exactly
+            // as the old hand-reset fields did. The refresh closure captures
+            // runUserId by value, so it can never refresh a successor
+            // account on behalf of this bound run.
+            val run = SyncRunState(
+                boundUserId = runUserId,
+                boundApi = boundApi,
+                resolveApi = {
+                    runUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
+                },
+                sharedRefresh = SharedAuthRefresh {
+                    if (runUserId != null && session.activeUserIdOrNull != runUserId) {
+                        SessionRefreshResult.NeedsReLogin("Account changed during sync")
+                    } else {
+                        session.refreshSessionDetailed()
+                    }
+                },
+            )
+            return syncAllBound(run, from, to, enabled, syncedState, windowBound)
+        } finally {
+            runMutex.unlock()
         }
-        // Fresh per-run state, created only after binding and the mark
-        // capture above: the early return for a missing client and a
-        // capture cancellation both leave progress untouched, exactly
-        // as the old hand-reset fields did. The refresh closure captures
-        // runUserId by value, so it can never refresh a successor
-        // account on behalf of this bound run.
-        val run = SyncRunState(
-            boundUserId = runUserId,
-            boundApi = boundApi,
-            resolveApi = {
-                runUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
-            },
-            sharedRefresh = SharedAuthRefresh {
-                if (runUserId != null && session.activeUserIdOrNull != runUserId) {
-                    SessionRefreshResult.NeedsReLogin("Account changed during sync")
-                } else {
-                    session.refreshSessionDetailed()
-                }
-            },
-        )
-        return syncAllBound(run, from, to, enabled, syncedState, windowBound)
     }
 
     private suspend fun syncAllBound(
@@ -1433,118 +1447,18 @@ class HealthRepository(
         return all
     }
 
-    /**
-     * Older-data probe for entire-history backfill. Keys mirror what
-     * each enabled metric fetches by time, so a period only counts as
-     * the end of history when none of them has anything older. Every
-     * key is probed (no early exit) and each outcome plus the final
-     * decision is written to the debug log, so one device log capture
-     * shows why a backfill stopped or kept going. Keys an account does
-     * not support (open sleep, medical) are ignored; a failure on a
-     * core key propagates when nothing proved older data exists, so
-     * the run stops as failed instead of falsely reporting complete.
-     */
     override suspend fun hasHistoryDataBefore(
         endEpochSeconds: Long,
         enabled: Set<String>,
     ): Boolean {
-        val fitnessKeys = mutableSetOf<String>()
-        if ("steps" in enabled || "distance" in enabled) fitnessKeys += "steps"
-        if ("active_calories" in enabled) fitnessKeys += "calories"
-        if ("heart_rate" in enabled) fitnessKeys += listOf("heart_rate", "single_heart_rate")
-        if ("resting_heart_rate" in enabled) fitnessKeys += "resting_heart_rate"
-        if ("sleep" in enabled || "hrv" in enabled) {
-            fitnessKeys += listOf("sleep", "watch_night_sleep", "watch_daytime_sleep")
+        if (!runMutex.tryLock()) {
+            throw IllegalStateException("A sync run is already in progress")
         }
-        if ("spo2" in enabled) fitnessKeys += listOf("spo2", "single_spo2")
-        if ("weight" in enabled) fitnessKeys += "weight"
-        if ("blood_pressure" in enabled) fitnessKeys += "blood_pressure"
-        if ("temperature" in enabled) {
-            fitnessKeys += listOf("temperature_characteristic", "single_temperature")
+        try {
+            return historyProbe.hasHistoryDataBefore(endEpochSeconds, enabled)
+        } finally {
+            runMutex.unlock()
         }
-        if ("vo2_max" in enabled) fitnessKeys += "vo2_max"
-
-        val probes = mutableListOf<HistoryProbeSpec>()
-        for (key in fitnessKeys) {
-            probes += HistoryProbeSpec(key, optional = false) {
-                session.api.hasFitnessDataBefore(key, endEpochSeconds)
-            }
-        }
-        if ("sleep" in enabled || "hrv" in enabled) {
-            probes += HistoryProbeSpec(MiFitnessParsers.OPEN_SLEEP_KEY, optional = true) {
-                session.api.hasFitnessDataBefore(MiFitnessParsers.OPEN_SLEEP_KEY, endEpochSeconds)
-            }
-        }
-        if ("blood_pressure" in enabled) {
-            probes += HistoryProbeSpec("mc_blood_pressure", optional = true) {
-                session.api.hasMedicalDataBefore("mc_blood_pressure", endEpochSeconds)
-            }
-        }
-        if ("workouts" in enabled) {
-            probes += HistoryProbeSpec("sport_records", optional = false) {
-                session.api.hasSportRecordsBefore(endEpochSeconds)
-            }
-        }
-
-        // Probe keys in parallel; probeKey bounds each request with the fetch
-        // semaphore and logs its own outcome, and awaitAll keeps outcomes in
-        // probe order so the decision logic below is unchanged.
-        val outcomes = coroutineScope {
-            probes.map { spec -> async { probeKey(spec) } }.awaitAll()
-        }
-        LocalStoreLog.info(
-            HistoryProbeDecision.formatDecisionLine(endEpochSeconds, outcomes),
-        )
-        HistoryProbeDecision.fatalOutcome(outcomes)?.error?.let { throw it }
-        return HistoryProbeDecision.hasOlder(outcomes)
-    }
-
-    private class HistoryProbeSpec(
-        val key: String,
-        val optional: Boolean,
-        val fetch: suspend () -> Boolean,
-    )
-
-    private suspend fun probeKey(spec: HistoryProbeSpec): HistoryProbeKeyOutcome {
-        val outcome = try {
-            val found = fetchSemaphore.withPermit { spec.fetch() }
-            HistoryProbeKeyOutcome(
-                key = spec.key,
-                result = if (found) {
-                    HistoryProbeKeyResult.HAS_OLDER
-                } else {
-                    HistoryProbeKeyResult.EMPTY
-                },
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: MiApiException) {
-            // Optional keys an account does not support reject with a
-            // non-retryable server error: ignore those. Auth and
-            // retryable failures (including 429) stay fatal so the
-            // engine can back off or fail instead of completing early.
-            if (spec.optional && e !is MiApiException.AuthExpired && !e.isRetryable) {
-                HistoryProbeKeyOutcome(
-                    spec.key,
-                    HistoryProbeKeyResult.UNSUPPORTED,
-                    e,
-                )
-            } else {
-                HistoryProbeKeyOutcome(spec.key, HistoryProbeKeyResult.ERROR, e)
-            }
-        } catch (e: Exception) {
-            if (spec.optional) {
-                HistoryProbeKeyOutcome(
-                    spec.key,
-                    HistoryProbeKeyResult.UNSUPPORTED,
-                    e,
-                )
-            } else {
-                HistoryProbeKeyOutcome(spec.key, HistoryProbeKeyResult.ERROR, e)
-            }
-        }
-        LocalStoreLog.info(HistoryProbeDecision.formatKeyLine(outcome))
-        return outcome
     }
 
     private suspend fun runMetric(run: SyncRunState, metric: String, block: suspend () -> Int) {

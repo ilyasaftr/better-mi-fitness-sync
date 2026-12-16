@@ -15,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -222,6 +223,28 @@ class SyncCoordinatorTest {
     }
 
     @Test
+    fun historyProbe_waitsForRegularRun() = runBlocking {
+        val hold = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val runner = BlockingSyncRunner(hold, release, attempted = 0)
+        val coord = coordinator(prefs = FakePrefs(), token = "t", runner = runner)
+        val first = async {
+            coord.run(requestHealthPermissions = false, userInitiated = true)
+        }
+        hold.await()
+        val probe = async { coord.hasHistoryDataBefore(1_700_000_000, setOf("steps")) }
+        // The probe must queue behind the run instead of reaching the
+        // runner (and the Mi session) while the run holds the lock.
+        delay(50)
+        assertEquals(0, runner.probeCalls)
+        assertEquals(false, probe.isCompleted)
+        release.complete(Unit)
+        assertEquals(SyncOutcome.Skipped, first.await())
+        assertTrue(probe.await())
+        assertEquals(1, runner.probeCalls)
+    }
+
+    @Test
     fun activeSession_rollsPassportForwardBeforeSyncing() = runBlocking {
         val session = FakeSession(ok = true)
         val runner = FakeSyncRunner()
@@ -381,9 +404,18 @@ class SyncCoordinatorTest {
     private class BlockingSyncRunner(
         private val hold: kotlinx.coroutines.CompletableDeferred<Unit>,
         private val release: kotlinx.coroutines.CompletableDeferred<Unit>,
+        private val attempted: Int = 1,
     ) : HealthSyncRunner {
+        var probeCalls = 0
         private val progress = MutableStateFlow(SyncProgress())
         override val syncProgress: StateFlow<SyncProgress> = progress.asStateFlow()
+        override suspend fun hasHistoryDataBefore(
+            endEpochSeconds: Long,
+            enabled: Set<String>,
+        ): Boolean {
+            probeCalls++
+            return true
+        }
         override suspend fun syncAll(
             from: String,
             to: String,
@@ -394,8 +426,8 @@ class SyncCoordinatorTest {
             hold.complete(Unit)
             release.await()
             return SyncRunResult(
-                attempted = 1,
-                succeeded = 1,
+                attempted = attempted,
+                succeeded = attempted,
                 failed = 0,
                 totalRecords = 1,
                 hadRetryableFailure = false,

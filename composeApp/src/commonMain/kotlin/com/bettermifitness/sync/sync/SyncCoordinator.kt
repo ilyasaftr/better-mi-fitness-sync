@@ -160,17 +160,31 @@ class SyncCoordinator(
         }
     }
 
-    /** Older-data probe for entire-history termination; see HealthSyncRunner. */
+    /**
+     * Older-data probe for entire-history termination; see HealthSyncRunner.
+     *
+     * Waits for the single-flight lock like a tile run does: the probe is
+     * a cloud request against the same session and fetch budget as a
+     * sync run, so it must never interleave with one. Must not be called
+     * from inside [runInternal] (or anything it calls), which already
+     * holds the lock; that would deadlock waiting for itself.
+     */
     suspend fun hasHistoryDataBefore(
         endEpochSeconds: Long,
         enabled: Set<String>,
     ): Boolean {
-        // Same one-source gate as runInternal: the probe is a cloud
-        // request, so it must not run in direct-Bluetooth mode.
-        check(syncPreferences.syncMethod.first() == SyncMethod.MI_CLOUD) {
-            "History sync requires the Mi Cloud sync method"
+        runMutex.lock()
+        try {
+            // Same one-source gate as runInternal, checked under the lock
+            // so a method switch while waiting cannot slip a cloud probe
+            // into direct-Bluetooth mode.
+            check(syncPreferences.syncMethod.first() == SyncMethod.MI_CLOUD) {
+                "History sync requires the Mi Cloud sync method"
+            }
+            return repository.hasHistoryDataBefore(endEpochSeconds, enabled)
+        } finally {
+            runMutex.unlock()
         }
-        return repository.hasHistoryDataBefore(endEpochSeconds, enabled)
     }
 
     private suspend fun runInternal(
