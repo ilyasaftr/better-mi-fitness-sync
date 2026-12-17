@@ -3,6 +3,8 @@ package com.mifitness.miclient.auth
 import kotlin.random.Random
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -74,8 +76,40 @@ object PassportAuthUtils {
     }
 
     fun friendlySendOtpError(code: Int, desc: String): String = when (code) {
-        70022 -> "Email OTP is rate-limited by Xiaomi. Wait a while or use browser login."
-        else -> "Could not send verification email (code $code): $desc"
+        70022 -> "Verification code is rate-limited by Xiaomi. Wait a while or use browser login."
+        else -> "Could not send verification code (code $code): $desc"
+    }
+
+    /**
+     * Parses `identity/list` options into verification channels.
+     *
+     * Xiaomi reports the channels an account can actually verify with as
+     * flag values: 4 = phone (SMS), 8 = email. Assuming email for every
+     * account breaks phone-primary accounts (common on CN), where the email
+     * code is sent but verification is rejected. Unknown flags are ignored;
+     * an empty/unparseable response yields an empty list so callers can fall
+     * back to their previous default instead of guessing here.
+     */
+    fun parseIdentityOptions(body: String): List<OtpChannel> {
+        val obj = try {
+            json.parseToJsonElement(stripJsonPrefix(body)).jsonObject
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        val options = try {
+            obj["options"]?.jsonArray
+        } catch (_: Exception) {
+            null
+        } ?: return emptyList()
+        val flags = options.mapNotNull { element ->
+            try {
+                element.jsonPrimitive.intOrNull
+                    ?: element.jsonPrimitive.content.toIntOrNull()
+            } catch (_: Exception) {
+                null
+            }
+        }.toSet()
+        return OtpChannel.entries.filter { it.flag in flags }
     }
 
     fun friendlyCaptchaError(code: Int, desc: String): String = when (code) {
