@@ -25,6 +25,10 @@
     <string name="login_privacy">비밀번호는 로그인을 위해 Xiaomi에만 전송됩니다. 계정 토큰은 이 기기에 저장되며 제3자와 공유되지 않습니다.</string>
     <string name="login_verify_identity">본인 인증</string>
     <string name="login_check_email">이메일을 확인하세요</string>
+    <string name="login_check_phone">휴대폰을 확인하세요</string>
+    <string name="login_code_sent_phone">Mi 계정 휴대폰으로 SMS 인증 코드를 보냈습니다.</string>
+    <string name="login_use_email_code">대신 이메일 코드 사용</string>
+    <string name="login_use_phone_code">대신 SMS 코드 사용</string>
     <string name="login_code_sent">Mi Account로 인증 코드를 보냈습니다.</string>
     <string name="login_code_sent_to">인증 코드를 보냈습니다\n%s</string>
     <string name="login_verify">인증</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">인증 코드</string>
     <string name="login_empty">비어 있음</string>
     <string name="login_digits">%2$d자리 중 %1$d자리</string>
-    <string name="login_send_code_failed">인증 이메일을 보낼 수 없습니다. 브라우저 로그인을 사용하세요.</string>
+    <string name="login_send_code_failed">인증 코드를 보낼 수 없습니다. 브라우저 로그인을 사용하세요.</string>
     <string name="login_failed">로그인 실패</string>
     <string name="login_verification_failed">인증 실패</string>
     <string name="login_browser_required">이메일 코드가 승인되었지만, Xiaomi가 이 기기를 신뢰하려면 일회성 브라우저 로그인이 필요합니다. 아래에 리디렉션 URL을 붙여넣으세요.</string>

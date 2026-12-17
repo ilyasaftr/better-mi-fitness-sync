@@ -25,6 +25,10 @@
     <string name="login_privacy">رمز عبور شما فقط برای ورود به Xiaomi ارسال می‌شود. توکن‌های حساب در این دستگاه می‌مانند و هرگز با اشخاص ثالث به اشتراک گذاشته نمی‌شوند.</string>
     <string name="login_verify_identity">هویت خود را تأیید کنید</string>
     <string name="login_check_email">ایمیل خود را بررسی کنید</string>
+    <string name="login_check_phone">تلفن خود را بررسی کنید</string>
+    <string name="login_code_sent_phone">یک کد تأیید با پیامک به تلفن حساب Mi شما ارسال کردیم.</string>
+    <string name="login_use_email_code">به‌جای آن از کد ایمیل استفاده کنید</string>
+    <string name="login_use_phone_code">به‌جای آن از کد پیامکی استفاده کنید</string>
     <string name="login_code_sent">ما یک کد تأیید به Mi Account شما ارسال کردیم.</string>
     <string name="login_code_sent_to">ما یک کد تأیید ارسال کردیم\n%s</string>
     <string name="login_verify">تأیید</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">کد تأیید</string>
     <string name="login_empty">خالی</string>
     <string name="login_digits">%1$d از %2$d رقم</string>
-    <string name="login_send_code_failed">ارسال ایمیل تأیید ممکن نبود. از ورود با مرورگر استفاده کنید.</string>
+    <string name="login_send_code_failed">ارسال کد تأیید ممکن نشد. از ورود با مرورگر استفاده کنید.</string>
     <string name="login_failed">ورود ناموفق</string>
     <string name="login_verification_failed">تأیید ناموفق</string>
     <string name="login_browser_required">کد ایمیل پذیرفته شد، اما Xiaomi برای اعتماد به این دستگاه نیاز به یک ورود مرورگر دارد. URL بازهدایت را در زیر جای‌گذاری کنید.</string>

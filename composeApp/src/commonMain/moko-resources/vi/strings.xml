@@ -25,6 +25,10 @@
     <string name="login_privacy">Mật khẩu của bạn chỉ được gửi đến Xiaomi để đăng nhập. Token tài khoản được lưu trên thiết bị này và không bao giờ chia sẻ với bên thứ ba.</string>
     <string name="login_verify_identity">Xác minh danh tính</string>
     <string name="login_check_email">Kiểm tra email của bạn</string>
+    <string name="login_check_phone">Kiểm tra điện thoại của bạn</string>
+    <string name="login_code_sent_phone">Chúng tôi đã gửi mã xác minh qua SMS đến điện thoại của tài khoản Mi của bạn.</string>
+    <string name="login_use_email_code">Dùng mã qua email thay thế</string>
+    <string name="login_use_phone_code">Dùng mã qua SMS thay thế</string>
     <string name="login_code_sent">Chúng tôi đã gửi mã xác minh đến Mi Account của bạn.</string>
     <string name="login_code_sent_to">Chúng tôi đã gửi mã xác minh đến\n%s</string>
     <string name="login_verify">Xác minh</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">Mã xác minh</string>
     <string name="login_empty">Trống</string>
     <string name="login_digits">%1$d trên %2$d chữ số</string>
-    <string name="login_send_code_failed">Không thể gửi email xác minh. Sử dụng đăng nhập qua trình duyệt.</string>
+    <string name="login_send_code_failed">Không thể gửi mã xác minh. Hãy dùng đăng nhập bằng trình duyệt.</string>
     <string name="login_failed">Đăng nhập thất bại</string>
     <string name="login_verification_failed">Xác minh thất bại</string>
     <string name="login_browser_required">Mã email đã được chấp nhận, nhưng Xiaomi vẫn cần đăng nhập trình duyệt một lần để tin cậy thiết bị này. Dán URL chuyển hướng bên dưới.</string>

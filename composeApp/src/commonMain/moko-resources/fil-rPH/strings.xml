@@ -25,6 +25,10 @@
     <string name="login_privacy">Ang iyong password ay ipinapadala lamang sa Xiaomi para sa pag-sign in. Ang mga account token ay nananatili sa device na ito at hindi ibinabahagi sa mga third party.</string>
     <string name="login_verify_identity">I-verify ang iyong pagkakakilanlan</string>
     <string name="login_check_email">Tingnan ang iyong email</string>
+    <string name="login_check_phone">Tingnan ang iyong telepono</string>
+    <string name="login_code_sent_phone">Nagpadala kami ng verification code sa pamamagitan ng SMS sa telepono ng iyong Mi Account.</string>
+    <string name="login_use_email_code">Gamitin ang email code sa halip</string>
+    <string name="login_use_phone_code">Gamitin ang SMS code sa halip</string>
     <string name="login_code_sent">Nagpadala kami ng verification code sa iyong Mi Account.</string>
     <string name="login_code_sent_to">Nagpadala kami ng verification code sa\n%s</string>
     <string name="login_verify">I-verify</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">Code ng beripikasyon</string>
     <string name="login_empty">Walang laman</string>
     <string name="login_digits">%1$d sa %2$d digit</string>
-    <string name="login_send_code_failed">Hindi maipadala ang verification email. Gamitin ang browser login.</string>
+    <string name="login_send_code_failed">Hindi maipadala ang verification code. Gamitin ang browser login.</string>
     <string name="login_failed">Nabigo ang login</string>
     <string name="login_verification_failed">Nabigo ang verification</string>
     <string name="login_browser_required">Natanggap ang email code, pero kailangan pa ng Xiaomi ng isang beses na browser login para pagkatiwalaan ang device na ito. I-paste ang redirect URL sa baba.</string>

@@ -25,6 +25,10 @@
     <string name="login_privacy">Kata laluan anda hanya dihantar kepada Xiaomi untuk log masuk. Token akaun kekal pada peranti ini dan tidak dikongsi dengan pihak ketiga.</string>
     <string name="login_verify_identity">Sahkan identiti anda</string>
     <string name="login_check_email">Semak e-mel anda</string>
+    <string name="login_check_phone">Semak telefon anda</string>
+    <string name="login_code_sent_phone">Kami menghantar kod pengesahan melalui SMS ke telefon Akaun Mi anda.</string>
+    <string name="login_use_email_code">Gunakan kod e-mel sebaliknya</string>
+    <string name="login_use_phone_code">Gunakan kod SMS sebaliknya</string>
     <string name="login_code_sent">Kami telah menghantar kod pengesahan ke Mi Account anda.</string>
     <string name="login_code_sent_to">Kami telah menghantar kod pengesahan ke\n%s</string>
     <string name="login_verify">Sahkan</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">Kod pengesahan</string>
     <string name="login_empty">Kosong</string>
     <string name="login_digits">%1$d daripada %2$d digit</string>
-    <string name="login_send_code_failed">Tidak dapat menghantar e-mel pengesahan. Gunakan log masuk pelayar.</string>
+    <string name="login_send_code_failed">Tidak dapat menghantar kod pengesahan. Gunakan log masuk pelayar.</string>
     <string name="login_failed">Log masuk gagal</string>
     <string name="login_verification_failed">Pengesahan gagal</string>
     <string name="login_browser_required">Kod e-mel diterima, tetapi Xiaomi masih memerlukan log masuk pelayar sekali untuk mempercayai peranti ini. Tampal URL ubah hala di bawah.</string>

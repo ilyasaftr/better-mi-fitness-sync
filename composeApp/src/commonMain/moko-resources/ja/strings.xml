@@ -25,6 +25,10 @@
     <string name="login_privacy">パスワードはサインインのためにXiaomiにのみ送信されます。アカウントトークンはこのデバイスに保存され、第三者と共有されることはありません。</string>
     <string name="login_verify_identity">本人確認</string>
     <string name="login_check_email">メールを確認してください</string>
+    <string name="login_check_phone">電話を確認してください</string>
+    <string name="login_code_sent_phone">Miアカウントの電話番号にSMSで確認コードを送信しました。</string>
+    <string name="login_use_email_code">代わりにメールコードを使う</string>
+    <string name="login_use_phone_code">代わりにSMSコードを使う</string>
     <string name="login_code_sent">Mi Accountに確認コードを送信しました。</string>
     <string name="login_code_sent_to">確認コードを送信しました\n%s</string>
     <string name="login_verify">確認</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">確認コード</string>
     <string name="login_empty">空</string>
     <string name="login_digits">%2$d桁中%1$d桁</string>
-    <string name="login_send_code_failed">確認メールを送信できませんでした。ブラウザログインをお使いください。</string>
+    <string name="login_send_code_failed">確認コードを送信できませんでした。ブラウザログインを使ってください。</string>
     <string name="login_failed">ログイン失敗</string>
     <string name="login_verification_failed">確認に失敗しました</string>
     <string name="login_browser_required">メールコードは承認されましたが、Xiaomiがこのデバイスを信頼するためにブラウザログインが必要です。下にリダイレクトURLを貼り付けてください。</string>

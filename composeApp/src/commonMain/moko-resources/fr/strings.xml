@@ -25,6 +25,10 @@
     <string name="login_privacy">Votre mot de passe est uniquement envoyé à Xiaomi pour la connexion. Les jetons du compte restent sur cet appareil et ne sont jamais partagés avec des tiers.</string>
     <string name="login_verify_identity">Vérifiez votre identité</string>
     <string name="login_check_email">Vérifiez votre e-mail</string>
+    <string name="login_check_phone">Vérifiez votre téléphone</string>
+    <string name="login_code_sent_phone">Nous avons envoyé un code de vérification par SMS au téléphone de votre compte Mi.</string>
+    <string name="login_use_email_code">Utiliser le code par e-mail à la place</string>
+    <string name="login_use_phone_code">Utiliser le code par SMS à la place</string>
     <string name="login_code_sent">Nous avons envoyé un code de vérification à votre Mi Account.</string>
     <string name="login_code_sent_to">Nous avons envoyé un code de vérification à\n%s</string>
     <string name="login_verify">Vérifier</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">Code de vérification</string>
     <string name="login_empty">Vide</string>
     <string name="login_digits">%1$d sur %2$d chiffres</string>
-    <string name="login_send_code_failed">Impossible d\'envoyer l\'e-mail de vérification. Utilisez la connexion par navigateur.</string>
+    <string name="login_send_code_failed">Impossible d’envoyer le code de vérification. Utilisez la connexion via le navigateur.</string>
     <string name="login_failed">Échec de la connexion</string>
     <string name="login_verification_failed">Échec de la vérification</string>
     <string name="login_browser_required">Le code par e-mail a été accepté, mais Xiaomi a encore besoin d\'une connexion par navigateur pour approuver cet appareil. Collez l\'URL de redirection ci-dessous.</string>

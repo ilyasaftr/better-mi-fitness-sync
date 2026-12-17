@@ -25,6 +25,10 @@
     <string name="login_privacy">您的密碼僅傳送至 Xiaomi 用於登入。帳戶權杖僅儲存於此裝置，絕不會與第三方分享。</string>
     <string name="login_verify_identity">驗證身分</string>
     <string name="login_check_email">請查看電子郵件</string>
+    <string name="login_check_phone">請查看手機</string>
+    <string name="login_code_sent_phone">我們已透過簡訊將驗證碼傳送到您的小米帳號手機。</string>
+    <string name="login_use_email_code">改用電子郵件驗證碼</string>
+    <string name="login_use_phone_code">改用簡訊驗證碼</string>
     <string name="login_code_sent">我們已向您的 Mi Account 傳送驗證碼。</string>
     <string name="login_code_sent_to">我們已傳送驗證碼至\n%s</string>
     <string name="login_verify">驗證</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">驗證碼</string>
     <string name="login_empty">空白</string>
     <string name="login_digits">%2$d 位中的第 %1$d 位</string>
-    <string name="login_send_code_failed">無法傳送驗證郵件。請使用瀏覽器登入。</string>
+    <string name="login_send_code_failed">無法傳送驗證碼。請使用瀏覽器登入。</string>
     <string name="login_failed">登入失敗</string>
     <string name="login_verification_failed">驗證失敗</string>
     <string name="login_browser_required">郵件驗證碼已通過，但 Xiaomi 仍需一次瀏覽器登入來信任此裝置。請在下方貼上重新導向 URL。</string>

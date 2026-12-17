@@ -25,6 +25,10 @@
     <string name="login_privacy">Ваш пароль отправляется только в Xiaomi для входа. Токены аккаунта хранятся на этом устройстве и никогда не передаются третьим лицам.</string>
     <string name="login_verify_identity">Подтвердите личность</string>
     <string name="login_check_email">Проверьте почту</string>
+    <string name="login_check_phone">Проверьте телефон</string>
+    <string name="login_code_sent_phone">Мы отправили код подтверждения по SMS на телефон вашего аккаунта Mi.</string>
+    <string name="login_use_email_code">Использовать код из почты</string>
+    <string name="login_use_phone_code">Использовать код по SMS</string>
     <string name="login_code_sent">Мы отправили код подтверждения на ваш Mi Account.</string>
     <string name="login_code_sent_to">Мы отправили код подтверждения на\n%s</string>
     <string name="login_verify">Подтвердить</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">Код подтверждения</string>
     <string name="login_empty">Пусто</string>
     <string name="login_digits">%1$d из %2$d цифр</string>
-    <string name="login_send_code_failed">Не удалось отправить письмо с кодом. Используйте вход через браузер.</string>
+    <string name="login_send_code_failed">Не удалось отправить код подтверждения. Используйте вход через браузер.</string>
     <string name="login_failed">Ошибка входа</string>
     <string name="login_verification_failed">Ошибка подтверждения</string>
     <string name="login_browser_required">Код из письма принят, но Xiaomi требует одноразовый вход через браузер для доверия этому устройству. Вставьте URL перенаправления ниже.</string>
