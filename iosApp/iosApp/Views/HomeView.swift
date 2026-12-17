@@ -67,7 +67,7 @@ struct HomeView: View {
         VStack(spacing: 14) {
             avatar
             VStack(spacing: 4) {
-                Text(store.state.profileName)
+                Text(store.profileName)
                     .font(.title2.bold())
                     .foregroundStyle(Brand.label)
                     .multilineTextAlignment(.center)
@@ -90,11 +90,11 @@ struct HomeView: View {
     }
 
     private var avatar: some View {
-        let letter = store.state.profileName
+        let letter = store.profileName
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .first
             .map { String($0).uppercased() } ?? "?"
-        if let base64 = store.state.avatarImageBase64,
+        if let base64 = store.avatarImageBase64,
            let data = Data(base64Encoded: base64),
            let image = UIImage(data: data) {
             return AnyView(
@@ -123,7 +123,7 @@ struct HomeView: View {
         if let err = store.state.profileError, !err.isEmpty {
             return err
         }
-        if store.state.profileName != "Mi account" {
+        if store.profileName != "Mi account" {
             return L10n.homeConnected
         }
         return L10n.homeLoadingProfile
@@ -139,23 +139,34 @@ struct HomeView: View {
 
     private var blockingBanner: BlockingBanner? {
         let s = store.state
-        if s.healthNeedsAction {
+        // Same decision as Android Home, from shared Kotlin state:
+        // needs-action, then weight-read-missing, then nothing selected.
+        switch IosAppBridge.shared.homeHealthBannerKind(state: s) {
+        case "NEEDS_ACTION":
             return BlockingBanner(
                 title: s.healthStatusTitle.isEmpty
                     ? L10n.openHealth(s.healthServiceName)
                     : s.healthStatusTitle,
-                detail: L10n.homeAllowAccessDetail(s.healthServiceName),
+                detail: s.healthStatusDetail.isEmpty
+                    ? L10n.homeAllowAccessDetail(s.healthServiceName)
+                    : s.healthStatusDetail,
                 accent: Brand.danger
             )
-        }
-        if s.enabledMetricsCount == 0 {
+        case "WEIGHT_READ_MISSING":
+            return BlockingBanner(
+                title: L10n.healthAllowAccess,
+                detail: s.healthStatusDetail,
+                accent: Brand.caution
+            )
+        case "NOTHING_SELECTED":
             return BlockingBanner(
                 title: L10n.homeNothingSelectedTitle,
                 detail: L10n.homeNothingSelectedDetail(s.healthServiceName),
                 accent: Brand.caution
             )
+        default:
+            return nil
         }
-        return nil
     }
 
     private func blockingBannerView(_ banner: BlockingBanner) -> some View {
@@ -202,7 +213,7 @@ struct HomeView: View {
 
     private var healthRow: some View {
         Button {
-            if store.state.healthNeedsAction {
+            if store.state.healthNeedsAction || store.state.healthWeightReadMissing {
                 store.openHealth()
             }
         } label: {
@@ -213,20 +224,20 @@ struct HomeView: View {
                 title: store.state.healthServiceName,
                 trailing: healthRowValue,
                 trailingColor: store.state.healthNeedsAction ? Brand.danger : Brand.secondaryLabel,
-                showChevron: store.state.healthNeedsAction
+                showChevron: store.state.healthNeedsAction || store.state.healthWeightReadMissing
             )
         }
         .buttonStyle(.plain)
-        .disabled(!store.state.healthNeedsAction)
+        .disabled(!store.state.healthNeedsAction && !store.state.healthWeightReadMissing)
         .accessibilityHint(
-            store.state.healthNeedsAction
+            store.state.healthNeedsAction || store.state.healthWeightReadMissing
                 ? L10n.homeHealthAccessibility(store.state.healthServiceName)
                 : L10n.homeHealthReadyAccessibility
         )
     }
 
     private var healthRowValue: String {
-        if store.state.healthNeedsAction {
+        if store.state.healthNeedsAction || store.state.healthWeightReadMissing {
             return L10n.healthAllowAccess
         }
         if store.state.healthReady {
@@ -254,6 +265,9 @@ struct HomeView: View {
 
     private var planSummary: String {
         let s = store.state
+        if !s.prefsReady {
+            return L10n.settingsSyncOptionsLoading
+        }
         if s.enabledMetricsCount == 0 {
             return L10n.homeNoneSelected
         }

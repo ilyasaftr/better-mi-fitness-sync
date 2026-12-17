@@ -4,7 +4,9 @@ import Combine
 
 @MainActor
 final class SyncStore: ObservableObject {
-    @Published private(set) var state = Snapshot()
+    @Published private(set) var state: SyncUiState
+    /// Metric rows derived from `state` (labels + per-metric status).
+    @Published private(set) var metrics: [MetricRow] = []
     private let vm: SyncViewModel
     private var subscription: FlowSubscription?
 
@@ -15,27 +17,16 @@ final class SyncStore: ObservableObject {
         let text: String
     }
 
-    struct Snapshot {
-        var isSyncing: Bool = false
-        var healthAvailable: Bool = true
-        var availabilityHint: String?
-        var permissionError: String?
-        var outcomeMessage: String?
-        var outcomeIsWarning: Bool = false
-        var healthServiceName: String = L10n.healthFallback
-        var rangeDays: Int32 = 7
-        var readinessChecked: Bool = false
-        var metrics: [MetricRow] = []
-        var history: HistoryUiState = HistoryUiStates.shared.idle
-    }
-
     init() {
         self.vm = IosAppBridge.shared.createSyncViewModel()
-        self.apply(IosAppBridge.shared.currentSyncState(vm: vm))
+        self.state = IosAppBridge.shared.currentSyncState(vm: vm)
+        self.metrics = Self.metricRows(vm: vm, state: state)
         subscription = FlowSubscription(
             IosAppBridge.shared.watchSync(vm: vm) { [weak self] s in
                 Task { @MainActor in
-                    self?.apply(s)
+                    guard let self else { return }
+                    self.state = s
+                    self.metrics = Self.metricRows(vm: self.vm, state: s)
                 }
             }
         )
@@ -43,22 +34,10 @@ final class SyncStore: ObservableObject {
 
     deinit { subscription?.cancel() }
 
-    private func apply(_ s: SyncUiState) {
-        var snap = Snapshot()
-        snap.isSyncing = s.isSyncing
-        snap.healthAvailable = s.healthAvailable
-        snap.availabilityHint = s.availabilityHint
-        snap.permissionError = s.permissionError
-        snap.outcomeMessage = s.outcomeMessage
-        snap.outcomeIsWarning = s.outcomeIsWarning
-        snap.healthServiceName = s.healthServiceName
-        snap.rangeDays = s.rangeDays
-        snap.readinessChecked = s.readinessChecked
-        snap.history = s.history
-
-        let keys = IosAppBridge.shared.visibleMetricKeys(state: s) as? [String] ?? []
-        let labels = IosAppBridge.shared.visibleMetricLabels(state: s) as? [String] ?? []
-        snap.metrics = zip(keys, labels).map { key, label in
+    private static func metricRows(vm: SyncViewModel, state: SyncUiState) -> [MetricRow] {
+        let keys = IosAppBridge.shared.visibleMetricKeys(state: state) as? [String] ?? []
+        let labels = IosAppBridge.shared.visibleMetricLabels(state: state) as? [String] ?? []
+        return zip(keys, labels).map { key, label in
             MetricRow(
                 id: key,
                 label: label,
@@ -66,7 +45,6 @@ final class SyncStore: ObservableObject {
                 text: IosAppBridge.shared.metricStatusText(vm: vm, key: key)
             )
         }
-        state = snap
     }
 
     func startSync() { vm.startSync() }
