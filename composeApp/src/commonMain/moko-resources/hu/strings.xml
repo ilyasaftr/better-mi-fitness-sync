@@ -225,17 +225,17 @@
     <!-- History sync (issue #100) -->
     <string name="history_sync_older">Régebbi előzmények szinkronizálása</string>
     <string name="history_sync_older_detail">30 napnál régebbi adatok pótlása</string>
-    <string name="history_sheet_detail">Az összes engedélyezett mérőszám egyszeri szinkronizálása. A szokásos szinkronizálási tartomány %d nap marad. Tartsd nyitva az alkalmazást; ha leáll, folytathatod.</string>
+    <string name="history_sheet_detail">Az összes engedélyezett adat egyszeri szinkronizálása. A szokásos szinkronizálási tartomány %d nap marad. Tartsa megnyitva az alkalmazást; ha leáll, folytathatja.</string>
     <string name="history_entire">Teljes előzmény</string>
-    <string name="history_entire_detail">A legrégebbi Mi Fitness-adataidtól</string>
+    <string name="history_entire_detail">A legrégebbi Mi Fitness adataitól</string>
     <string name="history_last_90">Elmúlt 90 nap</string>
-    <string name="history_last_90_detail">Kb. 3 időszak</string>
+    <string name="history_last_90_detail">Kb. 3 hónap</string>
     <string name="history_last_year">Elmúlt 1 év</string>
-    <string name="history_last_year_detail">Kb. 12 időszak</string>
+    <string name="history_last_year_detail">Kb. 12 hónap</string>
     <string name="history_custom">Egyéni tartomány</string>
-    <string name="history_custom_detail">Válaszd ki a kezdő- és záródátumot</string>
+    <string name="history_custom_detail">Válassza ki a kezdő és záró dátumot</string>
     <string name="history_start">Szinkronizálás indítása</string>
-    <string name="history_resume">Előzményszinkronizálás folytatása</string>
+    <string name="history_resume">Előzmény szinkronizálás folytatása</string>
     <string name="history_retry_remaining">Hátralévők újrapróbálása</string>
     <string name="history_stop">Szinkronizálás leállítása</string>
     <string name="history_syncing">Előzmények szinkronizálása…</string>
@@ -248,7 +248,7 @@
     <string name="history_failed_detail">%d időszak újrapróbálandó</string>
     <string name="history_entire_synced_title">A teljes előzmény szinkronizálva</string>
     <string name="history_entire_synced_detail">A teljes előzmény szinkronizálva %s</string>
-    <string name="history_finished_title">Előzmény-szinkronizálás kész</string>
+    <string name="history_finished_title">Előzmény szinkronizálás kész</string>
     <string name="history_finished_detail">Befejezve: %s</string>
     <string name="history_no_new_data_title">Nincs új adat ebben az időszakban</string>
     <string name="history_no_new_data_detail">A kiválasztott időszakban nincs új szinkronizálnivaló.</string>
@@ -256,16 +256,16 @@
     <string name="history_synced_range_detail">Szinkronizálva: %s</string>
     <string name="history_no_older_title">Nem található régebbi előzmény</string>
     <string name="history_no_older_detail">A Mi Fitnessben nincs a szokásos szinkronizálási tartománynál régebbi adat.</string>
-    <string name="history_need_older">Régebbi adatra van szükséged? Szinkronizáld a régebbi előzményeket</string>
+    <string name="history_need_older">Régebbi adatra van szüksége? Szinkronizálja a régebbi előzményeket</string>
     <string name="history_since">%s óta</string>
     <string name="history_range_label">%s – %s</string>
     <string name="history_from">Ettől</string>
     <string name="history_to">Eddig</string>
-    <string name="history_from_date">Kezdődátum</string>
-    <string name="history_to_date">Záródátum</string>
+    <string name="history_from_date">Kezdő dátum</string>
+    <string name="history_to_date">Záró dátum</string>
     <string name="history_pick_date">Kezdődátum</string>
-    <string name="history_sheet_detail_android">Az összes engedélyezett mérőszám egyszeri szinkronizálása. A szokásos szinkronizálási tartomány %d nap marad. Elhagyhatod az alkalmazást; a haladás értesítésben jelenik meg, és ha leáll, folytathatod.</string>
-    <string name="history_notification_channel">Előzményszinkronizálás</string>
+    <string name="history_sheet_detail_android">Az összes engedélyezett adat egyszeri szinkronizálása. A szokásos szinkronizálási tartomány %d nap marad. Elhagyhatja az alkalmazást; a haladás értesítésben jelenik meg, és ha leáll, folytathatja.</string>
+    <string name="history_notification_channel">Előzmény szinkronizálás</string>
     <string name="history_notification_done">A régebbi előzmények szinkronizálása befejeződött.</string>
-    <string name="history_notification_failed">A régebbi előzmények szinkronizálása leállt. Nyisd meg az alkalmazást a folytatáshoz.</string>
+    <string name="history_notification_failed">A régebbi előzmények szinkronizálása leállt. Nyissa meg az alkalmazást a folytatáshoz.</string>
 </resources>
