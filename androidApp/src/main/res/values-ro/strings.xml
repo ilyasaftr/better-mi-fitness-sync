@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Sincronizează acum</string>
+    <string name="sync_now_shortcut_long">Sincronizează acum datele Mi Fitness</string>
+    <string name="sync_now_tile">Sincronizează acum</string>
+    <string name="sync_now_tile_syncing">Se sincronizează…</string>
+</resources>

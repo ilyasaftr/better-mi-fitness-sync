@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Sinchronizuoti dabar</string>
+    <string name="sync_now_shortcut_long">Sinchronizuoti Mi Fitness duomenis dabar</string>
+    <string name="sync_now_tile">Sinchronizuoti dabar</string>
+    <string name="sync_now_tile_syncing">Sinchronizuojama…</string>
+</resources>
