@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Sinhroniziraj zdaj</string>
+    <string name="sync_now_shortcut_long">Sinhroniziraj podatke Mi Fitness zdaj</string>
+    <string name="sync_now_tile">Sinhroniziraj zdaj</string>
+    <string name="sync_now_tile_syncing">Sinhroniziranje…</string>
+</resources>

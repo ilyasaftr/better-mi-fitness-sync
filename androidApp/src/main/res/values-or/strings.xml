@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">ଏବେ ସିଙ୍କ କରନ୍ତୁ</string>
+    <string name="sync_now_shortcut_long">ଏବେ Mi Fitness ଡାଟା ସିଙ୍କ କରନ୍ତୁ</string>
+    <string name="sync_now_tile">ଏବେ ସିଙ୍କ କରନ୍ତୁ</string>
+    <string name="sync_now_tile_syncing">ସିଙ୍କ ହେଉଛି…</string>
+</resources>

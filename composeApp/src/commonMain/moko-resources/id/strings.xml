@@ -149,8 +149,8 @@
     <string name="outcome_up_to_date">Semua sudah terbaru</string>
     <string name="outcome_almost_done">Hampir selesai</string>
     <string name="outcome_could_not_finish">Tidak dapat menyelesaikan</string>
-    <string name="outcome_please_sign_in">Silakan masuk</string>
     <string name="outcome_partial_label">Sebagian</string>
+    <string name="outcome_please_sign_in">Silakan masuk</string>
     <string name="outcome_health_needed">Aplikasi kesehatan diperlukan</string>
     <string name="outcome_nothing_to_do">Tidak ada yang perlu dilakukan</string>
     <string name="outcome_stopped">Dihentikan</string>

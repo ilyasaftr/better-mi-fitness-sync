@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Synchronizovat nyní</string>
+    <string name="sync_now_shortcut_long">Synchronizovat nyní data Mi Fitness</string>
+    <string name="sync_now_tile">Synchronizovat nyní</string>
+    <string name="sync_now_tile_syncing">Synchronizace…</string>
+</resources>
