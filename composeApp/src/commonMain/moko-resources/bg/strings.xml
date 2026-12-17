@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Изтрива само локалното копие на това приложение. Данните в %s и Mi Fitness остават. Записите извън диапазона ви на синхронизиране се връщат само когато този период се синхронизира отново.</string>
     <string name="settings_local_data_erased">Локалните данни са изтрити</string>
     <string name="settings_erase_local_data_failed">Локалните данни не можаха да се изтрият. Опитайте отново.</string>
+    <string name="settings_export_local_data">Експортиране на локални данни (CSV)</string>
+    <string name="settings_export_local_data_detail">Запазете zip файл с CSV файлове с всички синхронизирани записи на това устройство. Нищо не се качва.</string>
+    <string name="settings_exporting_local_data">Подготовка на експорта…</string>
+    <string name="settings_export_local_data_empty">Все още няма локални записи за експортиране.</string>
+    <string name="settings_export_local_data_failed">Локалните данни не можаха да се експортират. Опитайте отново.</string>
     <string name="common_cancel">Отказ</string>
     <string name="settings_section_appearance">Външен вид</string>
     <string name="settings_dynamic_color">Динамичен цвят</string>

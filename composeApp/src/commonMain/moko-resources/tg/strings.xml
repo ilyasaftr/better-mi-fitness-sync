@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Танҳо нусхаи маҳаллии ин барномаро пок мекунад. Маълумоти %s ва Mi Fitness мемонад. Сабтҳои берун аз доираи ҳамоҳангсозии шумо танҳо вақте бармегарданд, ки он давра боз ҳамоҳанг шавад.</string>
     <string name="settings_local_data_erased">Маълумоти маҳаллӣ пок карда шуд</string>
     <string name="settings_erase_local_data_failed">Маълумоти маҳаллиро пок кардан нашуд. Боз кӯшиш кунед.</string>
+    <string name="settings_export_local_data">Содироти маълумоти маҳаллӣ (CSV)</string>
+    <string name="settings_export_local_data_detail">Zip-и файлҳои CSV-ро бо ҳамаи сабтҳои ҳамоҳангшуда дар ин дастгоҳ захира кунед. Чизе бор карда намешавад.</string>
+    <string name="settings_exporting_local_data">Омодасозии содирот…</string>
+    <string name="settings_export_local_data_empty">Ҳоло сабтҳои маҳаллӣ барои содирот нестанд.</string>
+    <string name="settings_export_local_data_failed">Маълумоти маҳаллиро содир кардан мумкин нашуд. Боз кӯшиш кунед.</string>
     <string name="common_cancel">Бекор кунед</string>
     <string name="settings_section_appearance">Намуди зоҳирӣ</string>
     <string name="settings_dynamic_color">Ранги динамикӣ</string>

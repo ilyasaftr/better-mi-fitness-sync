@@ -243,6 +243,33 @@ class LocalHealthRecordStoreTest {
         assertEquals(0L, LocalHealthRecordStore.usedBytes(5L, 1_000L, 10L))
     }
 
+    @Test
+    fun exportRecords_areAccountBoundOldestFirstAndSkipRetired() = runBlocking {
+        withStore { store ->
+            store.upsert(
+                "account-a",
+                listOf(
+                    record(fingerprint = "hr-2", timestamp = 1_700_000_600),
+                    record(fingerprint = "hr-1", timestamp = 1_700_000_000),
+                    record(fingerprint = "hr-retired", timestamp = 1_700_001_200),
+                ),
+            )
+            store.upsert(
+                "account-b",
+                listOf(record(fingerprint = "hr-other", timestamp = 1_700_000_000)),
+            )
+            store.finalizeRetired("account-a", listOf("hr-retired"))
+
+            val exported = store.exportRecords("account-a")
+            assertEquals(listOf("hr-1", "hr-2"), exported.map { it.fingerprint })
+            assertEquals(
+                listOf("hr-other"),
+                store.exportRecords("account-b").map { it.fingerprint },
+            )
+            assertTrue(store.exportRecords("account-c").isEmpty())
+        }
+    }
+
     private fun record(
         fingerprint: String,
         metric: String = "heart_rate",

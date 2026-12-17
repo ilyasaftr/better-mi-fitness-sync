@@ -230,6 +230,11 @@ object L10n {
     val settingsEraseLocalDataConfirm get() = MR.strings.settings_erase_local_data_confirm
     val settingsLocalDataErased get() = MR.strings.settings_local_data_erased
     val settingsEraseLocalDataFailed get() = MR.strings.settings_erase_local_data_failed
+    val settingsExportLocalData get() = MR.strings.settings_export_local_data
+    val settingsExportLocalDataDetail get() = MR.strings.settings_export_local_data_detail
+    val settingsExportingLocalData get() = MR.strings.settings_exporting_local_data
+    val settingsExportLocalDataEmpty get() = MR.strings.settings_export_local_data_empty
+    val settingsExportLocalDataFailed get() = MR.strings.settings_export_local_data_failed
     val commonCancel get() = MR.strings.common_cancel
     val settingsSectionAppearance get() = MR.strings.settings_section_appearance
     val settingsDynamicColor get() = MR.strings.settings_dynamic_color

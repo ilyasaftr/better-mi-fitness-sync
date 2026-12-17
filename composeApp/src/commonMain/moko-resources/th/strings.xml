@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">ลบเฉพาะสำเนาในเครื่องของแอปนี้ ข้อมูลใน %s และ Mi Fitness ยังอยู่ บันทึกนอกช่วงซิงค์จะกลับมาเมื่อซิงค์ช่วงนั้นอีกครั้งเท่านั้น</string>
     <string name="settings_local_data_erased">ลบข้อมูลในเครื่องแล้ว</string>
     <string name="settings_erase_local_data_failed">ไม่สามารถลบข้อมูลในเครื่องได้ ลองอีกครั้ง</string>
+    <string name="settings_export_local_data">ส่งออกข้อมูลในเครื่อง (CSV)</string>
+    <string name="settings_export_local_data_detail">บันทึกไฟล์ zip ของไฟล์ CSV ที่มีระเบียนที่ซิงค์ทั้งหมดที่เก็บไว้ในอุปกรณ์นี้ ไม่มีการอัปโหลดใด ๆ</string>
+    <string name="settings_exporting_local_data">กำลังเตรียมการส่งออก…</string>
+    <string name="settings_export_local_data_empty">ยังไม่มีระเบียนในเครื่องให้ส่งออก</string>
+    <string name="settings_export_local_data_failed">ไม่สามารถส่งออกข้อมูลในเครื่องได้ ลองอีกครั้ง</string>
     <string name="common_cancel">ยกเลิก</string>
     <string name="settings_section_appearance">ลักษณะที่ปรากฏ</string>
     <string name="settings_dynamic_color">สีแบบไดนามิก</string>

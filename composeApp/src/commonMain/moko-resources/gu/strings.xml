@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">આ ફક્ત આ ઍપની સ્થાનિક કૉપિ કાઢી નાખે છે. %s અને Mi Fitnessનો ડેટા રહેશે. તમારી સિંક રેન્જ બહારના રેકોર્ડ તે સમયગાળો ફરી સિંક થાય ત્યારે જ પાછા આવશે.</string>
     <string name="settings_local_data_erased">સ્થાનિક ડેટા ભૂંસી નાખ્યો</string>
     <string name="settings_erase_local_data_failed">સ્થાનિક ડેટા ભૂંસી શકાયો નહીં. ફરી પ્રયાસ કરો.</string>
+    <string name="settings_export_local_data">સ્થાનિક ડેટા નિકાસ કરો (CSV)</string>
+    <string name="settings_export_local_data_detail">આ ઉપકરણ પર સંગ્રહિત તમામ સિંક કરેલા રેકોર્ડ સાથે CSV ફાઇલોની zip સાચવો. કંઈપણ અપલોડ થતું નથી.</string>
+    <string name="settings_exporting_local_data">નિકાસ તૈયાર થઈ રહી છે…</string>
+    <string name="settings_export_local_data_empty">હજુ નિકાસ કરવા માટે કોઈ સ્થાનિક રેકોર્ડ નથી.</string>
+    <string name="settings_export_local_data_failed">સ્થાનિક ડેટા નિકાસ કરી શકાયો નહીં. ફરી પ્રયાસ કરો.</string>
     <string name="common_cancel">રદ કરો</string>
     <string name="settings_section_appearance">દેખાવ</string>
     <string name="settings_dynamic_color">ડાયનેમિક રંગ</string>

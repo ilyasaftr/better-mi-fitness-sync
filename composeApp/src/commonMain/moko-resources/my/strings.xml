@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">ဤအက်ပ်၏ ဒေသတွင်း မိတ္တူကိုသာ ဖျက်ပါသည်။ %s နှင့် Mi Fitness ဒေတာသည် ဆက်ရှိနေပါမည်။ သင့်စင့်ခ်အပိုင်းအခြားပြင်ပ မှတ်တမ်းများသည် ထိုကာလကို ထပ်မံ စင့်ခ်လုပ်မှသာ ပြန်လာပါမည်။</string>
     <string name="settings_local_data_erased">ဒေသတွင်း ဒေတာကို ဖျက်ပြီးပါပြီ</string>
     <string name="settings_erase_local_data_failed">ဒေသတွင်း ဒေတာကို ဖျက်၍မရပါ။ ထပ်ကြိုးစားပါ။</string>
+    <string name="settings_export_local_data">ဒေသတွင်းဒေတာ ထုတ်ယူရန် (CSV)</string>
+    <string name="settings_export_local_data_detail">ဤစက်တွင် သိမ်းဆည်းထားသော sync လုပ်ထားသည့် မှတ်တမ်းအားလုံးပါဝင်သော CSV ဖိုင်များ၏ zip ကို သိမ်းပါ။ မည်သည့်အရာမျှ အပ်လုဒ်မလုပ်ပါ။</string>
+    <string name="settings_exporting_local_data">ထုတ်ယူရန် ပြင်ဆင်နေသည်…</string>
+    <string name="settings_export_local_data_empty">ထုတ်ယူရန် ဒေသတွင်းမှတ်တမ်း မရှိသေးပါ။</string>
+    <string name="settings_export_local_data_failed">ဒေသတွင်းဒေတာကို ထုတ်ယူ၍မရပါ။ ထပ်ကြိုးစားပါ။</string>
     <string name="common_cancel">ပယ်ဖျက်ရန်</string>
     <string name="settings_section_appearance">အသွင်အပြင်</string>
     <string name="settings_dynamic_color">ဒိုင်းနမစ် အရောင်</string>

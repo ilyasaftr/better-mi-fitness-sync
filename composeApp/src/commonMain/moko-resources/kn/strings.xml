@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">ಈ ಆಪ್‌ನ ಸ್ಥಳೀಯ ಪ್ರತಿಯನ್ನು ಮಾತ್ರ ಅಳಿಸುತ್ತದೆ. %s ಮತ್ತು Mi Fitness ಡೇಟಾ ಉಳಿಯುತ್ತದೆ. ನಿಮ್ಮ ಸಿಂಕ್ ವ್ಯಾಪ್ತಿಯ ಹೊರಗಿನ ದಾಖಲೆಗಳು ಆ ಅವಧಿ ಮತ್ತೆ ಸಿಂಕ್ ಆದಾಗ ಮಾತ್ರ ಹಿಂತಿರುಗುತ್ತವೆ.</string>
     <string name="settings_local_data_erased">ಸ್ಥಳೀಯ ಡೇಟಾ ಅಳಿಸಲಾಗಿದೆ</string>
     <string name="settings_erase_local_data_failed">ಸ್ಥಳೀಯ ಡೇಟಾ ಅಳಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</string>
+    <string name="settings_export_local_data">ಸ್ಥಳೀಯ ಡೇಟಾ ರಫ್ತು ಮಾಡಿ (CSV)</string>
+    <string name="settings_export_local_data_detail">ಈ ಸಾಧನದಲ್ಲಿ ಸಂಗ್ರಹಿಸಲಾದ ಎಲ್ಲಾ ಸಿಂಕ್ ಮಾಡಿದ ದಾಖಲೆಗಳೊಂದಿಗೆ CSV ಫೈಲ್‌ಗಳ zip ಉಳಿಸಿ. ಏನನ್ನೂ ಅಪ್‌ಲೋಡ್ ಮಾಡಲಾಗುವುದಿಲ್ಲ.</string>
+    <string name="settings_exporting_local_data">ರಫ್ತು ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…</string>
+    <string name="settings_export_local_data_empty">ಇನ್ನೂ ರಫ್ತು ಮಾಡಲು ಸ್ಥಳೀಯ ದಾಖಲೆಗಳಿಲ್ಲ.</string>
+    <string name="settings_export_local_data_failed">ಸ್ಥಳೀಯ ಡೇಟಾವನ್ನು ರಫ್ತು ಮಾಡಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</string>
     <string name="common_cancel">ರದ್ದುಮಾಡಿ</string>
     <string name="settings_section_appearance">ರೂಪ</string>
     <string name="settings_dynamic_color">ಡೈನಾಮಿಕ್ ಬಣ್ಣ</string>

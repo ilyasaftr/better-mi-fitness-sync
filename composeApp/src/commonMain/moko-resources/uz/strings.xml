@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Faqat ushbu ilovaning mahalliy nusxasini oʻchiradi. %s va Mi Fitness maʻlumotlari qoladi. Sinxronlash oraligʻingizdan tashqaridagi yozuvlar faqat oʻsha davr qayta sinxronlanganda qaytadi.</string>
     <string name="settings_local_data_erased">Mahalliy maʻlumotlar oʻchirildi</string>
     <string name="settings_erase_local_data_failed">Mahalliy maʻlumotlarni oʻchirib boʻlmadi. Qayta urinib koʻring.</string>
+    <string name="settings_export_local_data">Mahalliy ma’lumotlarni eksport qilish (CSV)</string>
+    <string name="settings_export_local_data_detail">Ushbu qurilmada saqlangan barcha sinxronlashtirilgan yozuvlar bilan CSV fayllarining zip arxivini saqlang. Hech narsa yuklanmaydi.</string>
+    <string name="settings_exporting_local_data">Eksport tayyorlanmoqda…</string>
+    <string name="settings_export_local_data_empty">Hali eksport qilinadigan mahalliy yozuvlar yo‘q.</string>
+    <string name="settings_export_local_data_failed">Mahalliy ma’lumotlarni eksport qilib bo‘lmadi. Qayta urinib ko‘ring.</string>
     <string name="common_cancel">Bekor qilish</string>
     <string name="settings_section_appearance">Tashqi koʻrinish</string>
     <string name="settings_dynamic_color">Dinamik rang</string>

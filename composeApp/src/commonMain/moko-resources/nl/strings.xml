@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Verwijdert alleen de lokale kopie van deze app. Gegevens in %s en Mi Fitness blijven staan. Records buiten je synchronisatiebereik komen alleen terug wanneer die periode opnieuw synchroniseert.</string>
     <string name="settings_local_data_erased">Lokale gegevens gewist</string>
     <string name="settings_erase_local_data_failed">Kon lokale gegevens niet wissen. Probeer het opnieuw.</string>
+    <string name="settings_export_local_data">Lokale gegevens exporteren (CSV)</string>
+    <string name="settings_export_local_data_detail">Bewaar een zip-bestand met CSV-bestanden met alle gesynchroniseerde records op dit apparaat. Er wordt niets geüpload.</string>
+    <string name="settings_exporting_local_data">Export voorbereiden…</string>
+    <string name="settings_export_local_data_empty">Nog geen lokale records om te exporteren.</string>
+    <string name="settings_export_local_data_failed">Lokale gegevens konden niet worden geëxporteerd. Probeer het opnieuw.</string>
     <string name="common_cancel">Annuleren</string>
     <string name="settings_section_appearance">Weergave</string>
     <string name="settings_dynamic_color">Dynamische kleur</string>

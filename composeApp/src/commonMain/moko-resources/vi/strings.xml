@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Chỉ xóa bản sao cục bộ của ứng dụng này. Dữ liệu %s và Mi Fitness vẫn còn. Bản ghi ngoài phạm vi đồng bộ chỉ trở lại khi giai đoạn đó được đồng bộ lại.</string>
     <string name="settings_local_data_erased">Đã xóa dữ liệu cục bộ</string>
     <string name="settings_erase_local_data_failed">Không thể xóa dữ liệu cục bộ. Hãy thử lại.</string>
+    <string name="settings_export_local_data">Xuất dữ liệu cục bộ (CSV)</string>
+    <string name="settings_export_local_data_detail">Lưu một tệp zip gồm các tệp CSV với mọi bản ghi đã đồng bộ lưu trên thiết bị này. Không có gì được tải lên.</string>
+    <string name="settings_exporting_local_data">Đang chuẩn bị xuất…</string>
+    <string name="settings_export_local_data_empty">Chưa có bản ghi cục bộ nào để xuất.</string>
+    <string name="settings_export_local_data_failed">Không thể xuất dữ liệu cục bộ. Hãy thử lại.</string>
     <string name="common_cancel">Hủy</string>
     <string name="settings_section_appearance">Giao diện</string>
     <string name="settings_dynamic_color">Màu động</string>

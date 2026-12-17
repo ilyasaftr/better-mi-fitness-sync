@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Șterge numai copia locală a acestei aplicații. Datele din %s și Mi Fitness rămân. Înregistrările din afara intervalului de sincronizare revin numai când acea perioadă se sincronizează din nou.</string>
     <string name="settings_local_data_erased">Date locale șterse</string>
     <string name="settings_erase_local_data_failed">Nu s-au putut șterge datele locale. Încearcă din nou.</string>
+    <string name="settings_export_local_data">Exportă datele locale (CSV)</string>
+    <string name="settings_export_local_data_detail">Salvează un zip cu fișiere CSV cu toate înregistrările sincronizate stocate pe acest dispozitiv. Nu se încarcă nimic.</string>
+    <string name="settings_exporting_local_data">Se pregătește exportul…</string>
+    <string name="settings_export_local_data_empty">Nu există încă înregistrări locale de exportat.</string>
+    <string name="settings_export_local_data_failed">Datele locale nu au putut fi exportate. Încearcă din nou.</string>
     <string name="common_cancel">Anulează</string>
     <string name="settings_section_appearance">Aspect</string>
     <string name="settings_dynamic_color">Culoare dinamică</string>
