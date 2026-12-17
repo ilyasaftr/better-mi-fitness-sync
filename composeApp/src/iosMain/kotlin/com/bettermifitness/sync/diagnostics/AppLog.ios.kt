@@ -24,7 +24,7 @@ private const val OS_LOG_TYPE_INFO = 1
 private const val OS_LOG_TYPE_DEBUG = 2
 private const val OS_LOG_TYPE_ERROR = 16
 
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class)
 actual fun platformMinLogLevel(): LogLevel =
     if (kotlin.native.Platform.isDebugBinary) LogLevel.DEBUG else LogLevel.INFO
 
@@ -71,7 +71,7 @@ actual fun platformPersistedLogStore(): PersistedLogStore? = runCatching {
                 if (!NSFileManager.defaultManager.fileExistsAtPath(filePath)) {
                     writeText("")
                 }
-                val handle = NSFileHandle.fileHandleForWritingAtPath(filePath)
+                val handle = NSFileHandle(forWritingAtPath = filePath)
                 val data = (text as NSString).dataUsingEncoding(NSUTF8StringEncoding)
                 if (handle == null || data == null) {
                     writeText(readText().orEmpty() + text)

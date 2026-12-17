@@ -48,7 +48,7 @@ kotlin {
         // os_log bindings for the AppLog sink (variadic C API wrapped
         // in the .def file; no logging library).
         iosTarget.compilations.getByName("main").cinterops.create("oslog") {
-            defFile = file("src/nativeInterop/cinterop/oslog.def")
+            defFile.set(file("src/nativeInterop/cinterop/oslog.def"))
         }
         iosTarget.binaries.framework {
             baseName = "ComposeApp"
