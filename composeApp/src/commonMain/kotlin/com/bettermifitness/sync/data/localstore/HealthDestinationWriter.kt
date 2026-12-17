@@ -13,16 +13,21 @@ import kotlinx.coroutines.withTimeout
 data class DestinationWriteResult(
     val written: Int = 0,
     val failed: Int = 0,
+    /** Records the platform cannot represent; never counted as written. */
+    val unsupported: Int = 0,
     val writtenFingerprints: Set<String> = emptySet(),
     val failedFingerprints: Set<String> = emptySet(),
+    val unsupportedFingerprints: Set<String> = emptySet(),
     val firstError: String? = null,
 ) {
     operator fun plus(other: DestinationWriteResult): DestinationWriteResult =
         DestinationWriteResult(
             written = written + other.written,
             failed = failed + other.failed,
+            unsupported = unsupported + other.unsupported,
             writtenFingerprints = writtenFingerprints + other.writtenFingerprints,
             failedFingerprints = failedFingerprints + other.failedFingerprints,
+            unsupportedFingerprints = unsupportedFingerprints + other.unsupportedFingerprints,
             firstError = firstError ?: other.firstError,
         )
 }
@@ -62,6 +67,15 @@ class HealthDestinationWriter(
         workoutTimeoutMs: Long = DEFAULT_WORKOUT_TIMEOUT_MS,
         onWorkoutProgress: (suspend (done: Int, total: Int) -> Unit)? = null,
     ): DestinationWriteResult {
+        // Records marked UNSUPPORTED by an earlier pass write now if
+        // the platform gained support for their metric. Still-
+        // unsupported metrics stay out of pending reads entirely.
+        store.requeueUnsupported(
+            accountId = accountId,
+            familyMetrics = familyMetrics,
+            stillUnsupportedMetrics = healthWriter.unsupportedMetrics +
+                healthWriter.metricsShadowedBySibling.keys,
+        )
         var result = DestinationWriteResult()
         val attempted = mutableSetOf<String>()
         while (true) {
@@ -94,10 +108,11 @@ class HealthDestinationWriter(
         if (result.failed == 0) {
             processRetirements(accountId, familyMetrics)
         }
-        if (result.written > 0 || result.failed > 0) {
+        if (result.written > 0 || result.failed > 0 || result.unsupported > 0) {
             LocalStoreLog.info(
                 "destination-write metrics=${familyMetrics.sorted()} " +
-                    "written=${result.written} failed=${result.failed}",
+                    "written=${result.written} failed=${result.failed} " +
+                    "unsupported=${result.unsupported}",
             )
         }
         return result
@@ -127,21 +142,52 @@ class HealthDestinationWriter(
         pending: List<PendingDestinationRecord>,
     ): DestinationWriteResult {
         var writable = pending
+        var unsupportedResult = DestinationWriteResult()
         var unreadableResult = DestinationWriteResult()
         return try {
             val records = withSiblings(accountId, family, pending)
+            // Records the platform cannot represent are marked
+            // UNSUPPORTED, never WRITTEN and never counted as written:
+            // metrics with no Health record type, and metrics shadowed
+            // by a sibling the writer prefers (iOS skin temperature
+            // next to body temperature). Their values still ride along
+            // as siblings in the family write below; the platform
+            // writer ignores what it cannot represent.
+            val siblingMetricsByTimestamp = records
+                .groupBy { it.timestampSeconds }
+                .mapValues { (_, siblings) -> siblings.map { it.metric }.toSet() }
+            val unsupported = pending.filter { item ->
+                val metric = item.record.metric
+                val shadowedBy = healthWriter.metricsShadowedBySibling[metric]
+                metric in healthWriter.unsupportedMetrics ||
+                    (shadowedBy != null &&
+                        shadowedBy in siblingMetricsByTimestamp[item.record.timestampSeconds].orEmpty())
+            }
+            if (unsupported.isNotEmpty()) {
+                store.markUnsupportedBatch(
+                    accountId,
+                    unsupported.map { it.record.fingerprint },
+                )
+                unsupportedResult = DestinationWriteResult(
+                    unsupported = unsupported.size,
+                    unsupportedFingerprints = unsupported.map { it.record.fingerprint }.toSet(),
+                )
+                writable = pending.filterNot {
+                    it.record.fingerprint in unsupportedResult.unsupportedFingerprints
+                }
+            }
             // Records that cannot produce a Health sample (undecodable
             // payload, missing sibling/value) fail on their own; they
             // are never marked WRITTEN and never block the rest of the
             // batch. Their old Health copy is not deleted either.
             val reasons = CloudRecordMapper.unreadableReasons(
                 family,
-                pending.map { it.record },
+                writable.map { it.record },
                 records,
             )
             if (reasons.isNotEmpty()) {
-                val unreadable = pending.filter { it.record.fingerprint in reasons }
-                writable = pending.filterNot { it.record.fingerprint in reasons }
+                val unreadable = writable.filter { it.record.fingerprint in reasons }
+                writable = writable.filterNot { it.record.fingerprint in reasons }
                 for (item in unreadable) {
                     val reason = reasons.getValue(item.record.fingerprint)
                     store.markFailed(accountId, item.record.fingerprint, error = reason)
@@ -157,7 +203,7 @@ class HealthDestinationWriter(
                     firstError = reasons.values.first(),
                 )
             }
-            if (writable.isEmpty()) return unreadableResult
+            if (writable.isEmpty()) return unsupportedResult + unreadableResult
             deleteCorrections(writable)
             writeFamily(
                 family,
@@ -170,7 +216,7 @@ class HealthDestinationWriter(
                 },
                 writtenAtSeconds = HealthTimePolicy.nowEpochSeconds(),
             )
-            unreadableResult + DestinationWriteResult(
+            unsupportedResult + unreadableResult + DestinationWriteResult(
                 written = writable.size,
                 writtenFingerprints = writable.map { it.record.fingerprint }.toSet(),
             )
@@ -185,7 +231,7 @@ class HealthDestinationWriter(
             LocalStoreLog.warn(
                 "destination-write failed family=$family count=${writable.size} error=${e.message}",
             )
-            unreadableResult + DestinationWriteResult(
+            unsupportedResult + unreadableResult + DestinationWriteResult(
                 failed = writable.size,
                 failedFingerprints = writable.map { it.record.fingerprint }.toSet(),
                 firstError = e.message,
@@ -268,9 +314,10 @@ class HealthDestinationWriter(
 
     /**
      * Deletes Health copies of records retired by a range replacement
-     * and finalizes them as tombstones. Deletion is best-effort per
-     * ID, like correction rewrites: a missing record (already deleted
-     * or never written) must not block the migration.
+     * and finalizes them as tombstones. Only confirmed deletions
+     * finalize (already-gone counts as confirmed); a delete that
+     * could not be confirmed stays RETIRE_PENDING and retries on the
+     * next sync instead of orphaning the Health copy.
      */
     private suspend fun processRetirements(
         accountId: String,
@@ -287,14 +334,49 @@ class HealthDestinationWriter(
                 candidateIds = CloudRecordMapper.deleteCandidateIds(item.record),
             )
         }
-        deleter.deleteRecords(refs)
-        store.finalizeRetired(
-            accountId,
-            retirePending.map { it.record.fingerprint },
-        )
+        var deleteError: String? = null
+        val failedRefs = try {
+            deleter.deleteRecords(refs).toSet()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A deleter that throws confirms nothing: every retirement
+            // stays RETIRE_PENDING and retries on the next sync. The
+            // writes that already landed are not failed by this.
+            deleteError = e.message ?: e::class.simpleName ?: "delete failed"
+            LocalStoreLog.warn(
+                "destination-retire metrics=${familyMetrics.sorted()} " +
+                    "delete failed error=$deleteError; will retry next sync",
+            )
+            refs.toSet()
+        }
+        val confirmed = retirePending.zip(refs)
+            .filter { (_, ref) -> ref !in failedRefs }
+            .map { (item, _) -> item }
+        if (confirmed.isNotEmpty()) {
+            store.finalizeRetired(
+                accountId,
+                confirmed.map { it.record.fingerprint },
+            )
+        }
+        if (failedRefs.isNotEmpty()) {
+            val failedItems = retirePending.zip(refs)
+                .filter { (_, ref) -> ref in failedRefs }
+                .map { (item, _) -> item }
+            store.markRetireDeleteFailed(
+                accountId = accountId,
+                fingerprints = failedItems.map { it.record.fingerprint },
+                error = deleteError
+                    ?: "Health delete unconfirmed; will retry on next sync",
+            )
+            LocalStoreLog.warn(
+                "destination-retire metrics=${familyMetrics.sorted()} " +
+                    "delete unconfirmed=${failedRefs.size}; will retry next sync",
+            )
+        }
         LocalStoreLog.info(
             "destination-retire metrics=${familyMetrics.sorted()} " +
-                "retired=${retirePending.size}",
+                "retired=${confirmed.size} pending=${retirePending.size - confirmed.size}",
         )
     }
 
@@ -310,7 +392,25 @@ class HealthDestinationWriter(
                     candidateIds = CloudRecordMapper.deleteCandidateIds(item.record),
                 )
             }
-        if (refs.isNotEmpty()) deleter.deleteRecords(refs)
+        if (refs.isNotEmpty()) {
+            val failed = try {
+                deleter.deleteRecords(refs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LocalStoreLog.warn(
+                    "destination-write correction delete failed error=${e.message}",
+                )
+                refs
+            }
+            if (failed.isNotEmpty()) {
+                // The replacement insert upserts by the same ID, so an
+                // unconfirmed correction delete does not block the write.
+                LocalStoreLog.warn(
+                    "destination-write correction delete unconfirmed=${failed.size}",
+                )
+            }
+        }
     }
 
     /**

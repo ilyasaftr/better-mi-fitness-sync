@@ -25,10 +25,10 @@ import kotlinx.coroutines.sync.withLock
  */
 class LocalHealthRecordStore(
     private val database: HealthRecordDatabase,
-    private val driver: SqlDriver,
+    internal val driver: SqlDriver,
 ) {
-    private val queries = database.healthRecordQueries
-    private val mutex = Mutex()
+    internal val queries = database.healthRecordQueries
+    internal val mutex = Mutex()
 
     suspend fun upsert(
         accountId: String,
@@ -573,96 +573,62 @@ class LocalHealthRecordStore(
         }
     }
 
-    suspend fun recordCount(accountId: String): Long = mutex.withLock {
-        queries.getRecordCount(accountId).executeAsOne()
-    }
-
-    /**
-     * Logical size of the whole database in used pages,
-     * `(page_count - freelist_count) * page_size`. Not the file size:
-     * freed pages stay in the file until VACUUM, and the WAL sidecar
-     * would make a file reading jump around. Whole-database, not
-     * per-account, so callers must not label it as one account's size.
-     */
-    suspend fun databaseSizeBytes(): Long = mutex.withLock {
-        usedBytes(
-            pageCount = pragmaLong("page_count"),
-            pageSize = pragmaLong("page_size"),
-            freelistCount = pragmaLong("freelist_count"),
-        )
-    }
-
-    private fun pragmaLong(name: String): Long =
-        driver.executeQuery(
-            identifier = null,
-            sql = "PRAGMA $name",
-            mapper = { cursor ->
-                QueryResult.Value(
-                    if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L,
-                )
-            },
-            parameters = 0,
-        ).value
-
-    suspend fun pendingCount(
+    /** Checkpoint a batch the destination platform cannot represent. */
+    suspend fun markUnsupportedBatch(
         accountId: String,
+        fingerprints: Collection<String>,
         destination: RecordDestination = RecordDestination.HEALTH,
-    ): Long = mutex.withLock {
-        queries.getPendingCount(accountId, destination.name).executeAsOne()
-    }
-
-    /** Newest stored data point; the boundary a method switch starts after. */
-    suspend fun latestRecordTimestamp(accountId: String): Long? = mutex.withLock {
-        queries.getLatestRecordTimestamp(accountId).executeAsOne().latest
-    }
-
-    suspend fun startSyncRun(run: SyncRun) = mutex.withLock {
-        queries.insertSyncRun(
-            id = run.id,
-            accountId = run.accountId,
-            method = run.method.name,
-            startedAtSeconds = run.startedAtSeconds,
-        )
-    }
-
-    suspend fun finishSyncRun(run: SyncRun) = mutex.withLock {
-        queries.finishSyncRun(
-            finishedAtSeconds = run.finishedAtSeconds,
-            insertedCount = run.insertedCount.toLong(),
-            duplicateCount = run.duplicateCount.toLong(),
-            correctedCount = run.correctedCount.toLong(),
-            writtenCount = run.writtenCount.toLong(),
-            failedCount = run.failedCount.toLong(),
-            error = run.error,
-            id = run.id,
-        )
-    }
-
-    suspend fun recentSyncRuns(accountId: String, limit: Int = 20): List<SyncRun> =
-        mutex.withLock {
-            queries.getRecentSyncRuns(accountId, limit.toLong()).executeAsList().map { row ->
-                SyncRun(
-                    id = row.id,
-                    accountId = row.accountId,
-                    method = SyncMethod.fromStorage(row.method),
-                    startedAtSeconds = row.startedAtSeconds,
-                    finishedAtSeconds = row.finishedAtSeconds,
-                    insertedCount = row.insertedCount.toInt(),
-                    duplicateCount = row.duplicateCount.toInt(),
-                    correctedCount = row.correctedCount.toInt(),
-                    writtenCount = row.writtenCount.toInt(),
-                    failedCount = row.failedCount.toInt(),
-                    error = row.error,
+    ) = mutex.withLock {
+        queries.transaction {
+            for (fingerprint in fingerprints) {
+                queries.markDestinationUnsupported(
+                    accountId = accountId,
+                    recordFingerprint = fingerprint,
+                    destination = destination.name,
                 )
             }
         }
+    }
 
-    /** Explicit erase of one account's local data; never called implicitly. */
-    suspend fun clearAccount(accountId: String) = mutex.withLock {
+    /**
+     * Requeues UNSUPPORTED records whose metric the platform can now
+     * represent (support or permissions changed), so this pass writes
+     * them. Metrics in [stillUnsupportedMetrics] stay UNSUPPORTED and
+     * are not rescanned as pending work.
+     */
+    suspend fun requeueUnsupported(
+        accountId: String,
+        familyMetrics: Set<String>,
+        stillUnsupportedMetrics: Set<String>,
+        destination: RecordDestination = RecordDestination.HEALTH,
+    ) = mutex.withLock {
+        if (familyMetrics.isNotEmpty()) {
+            queries.requeueUnsupportedForDestination(
+                accountId = accountId,
+                destination = destination.name,
+                familyMetrics = familyMetrics,
+                // SQLDelight cannot bind an empty NOT IN list.
+                stillUnsupportedMetrics = stillUnsupportedMetrics.ifEmpty { setOf("") },
+            )
+        }
+    }
+
+    /** Records why a retirement delete is still unconfirmed. */
+    suspend fun markRetireDeleteFailed(
+        accountId: String,
+        fingerprints: Collection<String>,
+        error: String,
+        destination: RecordDestination = RecordDestination.HEALTH,
+    ) = mutex.withLock {
         queries.transaction {
-            queries.deleteAccountDestinations(accountId)
-            queries.deleteAccountRecords(accountId)
-            queries.deleteAccountSyncRuns(accountId)
+            for (fingerprint in fingerprints) {
+                queries.markRetireDeleteFailed(
+                    lastError = error,
+                    accountId = accountId,
+                    recordFingerprint = fingerprint,
+                    destination = destination.name,
+                )
+            }
         }
     }
 

@@ -18,6 +18,24 @@ import com.bettermifitness.sync.data.api.WorkoutSession
  * ISP: write-only surface for metric samples (used by [com.bettermifitness.sync.data.repository.HealthRepository]).
  */
 interface HealthSampleWriter {
+    /**
+     * Store metric names this platform cannot represent (no Health
+     * Connect / HealthKit record type), e.g. muscle mass. The
+     * destination writer marks those records UNSUPPORTED instead of
+     * WRITTEN, so sync counts never claim a write that did not happen.
+     */
+    val unsupportedMetrics: Set<String> get() = emptySet()
+
+    /**
+     * Store metric -> sibling metric whose presence at the same
+     * timestamp makes the platform writer drop this metric (iOS skin
+     * temperature when a body temperature sibling exists: HealthKit
+     * has one body-temperature type and the writer prefers body).
+     * Shadowed records are marked UNSUPPORTED like [unsupportedMetrics];
+     * without the sibling they write normally.
+     */
+    val metricsShadowedBySibling: Map<String, String> get() = emptyMap()
+
     suspend fun writeHeartRate(samples: List<HeartRateSample>)
     suspend fun writeRestingHeartRate(samples: List<HeartRateSample>)
     suspend fun writeSleep(sessions: List<SleepSession>)
@@ -147,12 +165,17 @@ data class HealthRecordRef(
 )
 
 /**
- * ISP: delete own Health records by external ID. Best-effort per record:
- * a missing record (user deleted it in Health) must not block the
- * replacement insert, which upserts by the same ID anyway.
+ * ISP: delete own Health records by external ID.
+ *
+ * Returns the refs whose deletion could not be confirmed, so callers
+ * that finalize state on deletion (range-replacement retirement) can
+ * keep those retryable instead of orphaning the Health copy. A record
+ * that is already gone counts as confirmed: a missing record (user
+ * deleted it in Health) must not block the replacement insert, which
+ * upserts by the same ID anyway.
  */
 interface HealthRecordDeleter {
-    suspend fun deleteRecords(refs: List<HealthRecordRef>)
+    suspend fun deleteRecords(refs: List<HealthRecordRef>): List<HealthRecordRef>
 }
 
 /** Full platform health façade (writes + availability + permissions + weight reads). */

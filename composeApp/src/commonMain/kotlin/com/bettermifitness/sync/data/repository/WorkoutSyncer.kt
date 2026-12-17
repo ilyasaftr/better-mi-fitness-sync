@@ -19,6 +19,7 @@ import com.bettermifitness.sync.health.WorkoutWritePlanner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import com.bettermifitness.sync.data.localstore.startSyncRun
 
 /** Synced-mark snapshot bound to the account it was captured for. */
 internal data class BoundSyncedWorkoutState(
