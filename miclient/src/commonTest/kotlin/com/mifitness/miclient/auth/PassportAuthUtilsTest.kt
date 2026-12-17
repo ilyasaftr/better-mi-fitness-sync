@@ -154,4 +154,43 @@ class PassportAuthUtilsTest {
             assertTrue(id.drop(3).all { it in "0123456789abcdef" }, "device id must be hex: $id")
         }
     }
+
+    @Test
+    fun parseIdentityOptions_mapsFlagsToChannels() {
+        assertEquals(
+            listOf(OtpChannel.Phone, OtpChannel.Email),
+            PassportAuthUtils.parseIdentityOptions(
+                """&&&START&&&{"code":0,"options":[4,8]}""",
+            ),
+        )
+        assertEquals(
+            listOf(OtpChannel.Phone),
+            PassportAuthUtils.parseIdentityOptions("""{"options":[4]}"""),
+        )
+        assertEquals(
+            listOf(OtpChannel.Email),
+            PassportAuthUtils.parseIdentityOptions("""{"options":["8"]}"""),
+        )
+    }
+
+    @Test
+    fun parseIdentityOptions_ignoresUnknownAndBroken() {
+        assertEquals(
+            listOf(OtpChannel.Email),
+            PassportAuthUtils.parseIdentityOptions("""{"options":[8,16,32]}"""),
+        )
+        assertEquals(emptyList(), PassportAuthUtils.parseIdentityOptions("""{"code":0}"""))
+        assertEquals(emptyList(), PassportAuthUtils.parseIdentityOptions("not json"))
+        assertEquals(emptyList(), PassportAuthUtils.parseIdentityOptions(""))
+    }
+
+    @Test
+    fun normalizeLocaleTag_usesXiaomiShape() {
+        assertEquals("zh_CN", normalizeLocaleTag("zh-CN"))
+        assertEquals("zh_CN", normalizeLocaleTag("zh_CN"))
+        assertEquals("en_US", normalizeLocaleTag("en-US"))
+        assertEquals("id_ID", normalizeLocaleTag("id-ID"))
+        assertEquals("en", normalizeLocaleTag("en"))
+        assertEquals("en_US", normalizeLocaleTag(""))
+    }
 }

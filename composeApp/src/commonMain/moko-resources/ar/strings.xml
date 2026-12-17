@@ -25,6 +25,10 @@
     <string name="login_privacy">يُرسَل كلمة مرورك إلى Xiaomi فقط لتسجيل الدخول. تبقى رموز الحساب على هذا الجهاز ولا تُشارَك مع أطراف ثالثة.</string>
     <string name="login_verify_identity">تحقّق من هويتك</string>
     <string name="login_check_email">تحقّق من بريدك الإلكتروني</string>
+    <string name="login_check_phone">تحقق من هاتفك</string>
+    <string name="login_code_sent_phone">أرسلنا رمز تحقق عبر الرسائل القصيرة إلى هاتف حساب Mi الخاص بك.</string>
+    <string name="login_use_email_code">استخدم رمز البريد الإلكتروني بدلاً من ذلك</string>
+    <string name="login_use_phone_code">استخدم رمز الرسائل القصيرة بدلاً من ذلك</string>
     <string name="login_code_sent">أرسلنا رمز تحقّق إلى حساب Mi Account الخاص بك.</string>
     <string name="login_code_sent_to">أرسلنا رمز تحقّق إلى\n%s</string>
     <string name="login_verify">تحقّق</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">رمز التحقّق</string>
     <string name="login_empty">فارغ</string>
     <string name="login_digits">%1$d من %2$d أرقام</string>
-    <string name="login_send_code_failed">تعذّر إرسال بريد التحقّق. استخدم تسجيل الدخول عبر المتصفّح.</string>
+    <string name="login_send_code_failed">تعذر إرسال رمز التحقق. استخدم تسجيل الدخول عبر المتصفح.</string>
     <string name="login_failed">فشل تسجيل الدخول</string>
     <string name="login_verification_failed">فشل التحقّق</string>
     <string name="login_browser_required">تم قبول رمز البريد الإلكتروني، لكن Xiaomi لا يزال يحتاج تسجيل دخول لمرة واحدة عبر المتصفّح للوثوق بهذا الجهاز. الصق رابط إعادة التوجيه أدناه.</string>

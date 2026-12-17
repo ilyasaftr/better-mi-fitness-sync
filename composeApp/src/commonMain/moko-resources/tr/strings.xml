@@ -25,6 +25,10 @@
     <string name="login_privacy">Şifreniz yalnızca giriş yapmak için Xiaomi\'ya gönderilir. Hesap token\'ları bu cihazda kalır ve üçüncü taraflarla paylaşılmaz.</string>
     <string name="login_verify_identity">Kimliğinizi doğrulayın</string>
     <string name="login_check_email">E-postanızı kontrol edin</string>
+    <string name="login_check_phone">Telefonunuzu kontrol edin</string>
+    <string name="login_code_sent_phone">Mi Hesabınızın telefonuna SMS ile doğrulama kodu gönderdik.</string>
+    <string name="login_use_email_code">Bunun yerine e-posta kodu kullan</string>
+    <string name="login_use_phone_code">Bunun yerine SMS kodu kullan</string>
     <string name="login_code_sent">Mi Account hesabınıza bir doğrulama kodu gönderdik.</string>
     <string name="login_code_sent_to">Doğrulama kodu gönderildi:\n%s</string>
     <string name="login_verify">Doğrula</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">Doğrulama kodu</string>
     <string name="login_empty">Boş</string>
     <string name="login_digits">%1$d / %2$d basamak</string>
-    <string name="login_send_code_failed">Doğrulama e-postası gönderilemedi. Tarayıcı ile giriş yapın.</string>
+    <string name="login_send_code_failed">Doğrulama kodu gönderilemedi. Tarayıcı girişini kullanın.</string>
     <string name="login_failed">Giriş başarısız</string>
     <string name="login_verification_failed">Doğrulama başarısız</string>
     <string name="login_browser_required">E-posta kodu kabul edildi ancak Xiaomi bu cihaza güvenmek için tek seferlik tarayıcı girişi istiyor. Yönlendirme URL\'sini aşağıya yapıştırın.</string>

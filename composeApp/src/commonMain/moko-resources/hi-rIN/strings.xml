@@ -25,6 +25,10 @@
     <string name="login_privacy">आपका पासवर्ड केवल साइन इन के लिए Xiaomi को भेजा जाता है। अकाउंट टोकन इस डिवाइस पर रहते हैं और कभी किसी तीसरे पक्ष के साथ साझा नहीं किए जाते।</string>
     <string name="login_verify_identity">अपनी पहचान सत्यापित करें</string>
     <string name="login_check_email">अपना ईमेल देखें</string>
+    <string name="login_check_phone">अपना फ़ोन देखें</string>
+    <string name="login_code_sent_phone">हमने आपके Mi खाते के फ़ोन पर SMS द्वारा सत्यापन कोड भेजा है।</string>
+    <string name="login_use_email_code">इसके बजाय ईमेल कोड का उपयोग करें</string>
+    <string name="login_use_phone_code">इसके बजाय SMS कोड का उपयोग करें</string>
     <string name="login_code_sent">हमने आपके Mi Account पर एक सत्यापन कोड भेजा है।</string>
     <string name="login_code_sent_to">हमने एक सत्यापन कोड भेजा है\n%s</string>
     <string name="login_verify">सत्यापित करें</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">सत्यापन कोड</string>
     <string name="login_empty">खाली</string>
     <string name="login_digits">%2$d में से %1$d अंक</string>
-    <string name="login_send_code_failed">सत्यापन ईमेल नहीं भेजा जा सका। ब्राउज़र लॉगिन का उपयोग करें।</string>
+    <string name="login_send_code_failed">सत्यापन कोड नहीं भेजा जा सका। ब्राउज़र लॉगिन का उपयोग करें।</string>
     <string name="login_failed">लॉगिन विफल</string>
     <string name="login_verification_failed">सत्यापन विफल</string>
     <string name="login_browser_required">ईमेल कोड स्वीकार हुआ, लेकिन Xiaomi को इस डिवाइस पर भरोसा करने के लिए एक बार ब्राउज़र लॉगिन ज़रूरी है। नीचे रीडायरेक्ट URL पेस्ट करें।</string>

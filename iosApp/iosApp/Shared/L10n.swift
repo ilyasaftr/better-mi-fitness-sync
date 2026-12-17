@@ -33,6 +33,10 @@ enum L10n {
     static var loginPrivacy: String { s(strings.login_privacy) }
     static var loginVerifyIdentity: String { s(strings.login_verify_identity) }
     static var loginCheckEmail: String { s(strings.login_check_email) }
+    static var loginCheckPhone: String { s(strings.login_check_phone) }
+    static var loginCodeSentPhone: String { s(strings.login_code_sent_phone) }
+    static var loginUseEmailCode: String { s(strings.login_use_email_code) }
+    static var loginUsePhoneCode: String { s(strings.login_use_phone_code) }
     static var loginCodeSent: String { s(strings.login_code_sent) }
     static func loginCodeSentTo(_ target: String) -> String { f(strings.login_code_sent_to, [target]) }
     static var loginVerify: String { s(strings.login_verify) }

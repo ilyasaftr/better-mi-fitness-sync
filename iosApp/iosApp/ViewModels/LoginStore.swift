@@ -10,6 +10,8 @@ final class LoginStore: ObservableObject {
     @Published private(set) var isLoading: Bool = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var otpMaskedTarget: String = ""
+    @Published private(set) var otpChannels: [String] = ["Email"]
+    @Published private(set) var otpChannel: String = "Email"
     @Published private(set) var loginSucceeded: Bool = false
     /// Per-install browser login URL (carries stable d= device id, empty until loaded).
     @Published private(set) var browserLoginUrl: String = ""
@@ -41,6 +43,8 @@ final class LoginStore: ObservableObject {
         isLoading = state.isLoading
         errorMessage = state.errorMessage
         otpMaskedTarget = state.otpMaskedTarget
+        otpChannels = state.otpChannels.map { $0.name }
+        otpChannel = state.otpChannel.name
         loginSucceeded = state.loginSucceeded
         browserLoginUrl = state.browserLoginUrl
         captchaImage = state.captchaImage?.asSwiftData()
@@ -60,6 +64,7 @@ final class LoginStore: ObservableObject {
     func signIn() { vm.signIn(password: password) }
     func verifyOtp(_ code: String) { vm.verifyOtp(code: code) }
     func resendOtp() { vm.resendOtp() }
+    func switchOtpChannel() { vm.switchOtpChannel() }
     func submitCaptcha(_ code: String) { vm.submitCaptcha(code: code) }
     func refreshCaptcha() { vm.refreshCaptcha() }
     func goBackFromCaptcha() { vm.goBackFromCaptcha() }

@@ -10,6 +10,7 @@ import com.bettermifitness.sync.i18n.L10n
 import com.mifitness.miclient.auth.LoginResult
 import com.mifitness.miclient.auth.MiAuth
 import com.mifitness.miclient.auth.MiCredentials
+import com.mifitness.miclient.auth.OtpChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,8 @@ data class LoginUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val otpMaskedTarget: String = "",
+    val otpChannels: List<OtpChannel> = listOf(OtpChannel.Email),
+    val otpChannel: OtpChannel = OtpChannel.Email,
     val loginSucceeded: Boolean = false,
     val browserLoginUrl: String = "",
     val captchaImage: ByteArray? = null,
@@ -104,61 +107,99 @@ class LoginViewModel(
                         otpChallenge = null
                         enterCaptchaChallenge(result, errorMessage = null)
                     }
-                    is LoginResult.OtpRequired -> {
-                        otpChallenge = result
-                        captchaChallenge = null
-                        // No email OTP exists when notificationUrl is blank (captcha
-                        // or 2FA gate): with no OTP to send, browser is the only path.
-                        // A real OTP challenge always carries notificationUrl.
-                        if (result.notificationUrl.isBlank()) {
-                            browserBackGoesToOtp = false
-                            otpChallenge = null
-                            captchaChallenge = null
-                            val url = browserLoginUrl()
-                            uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    step = LoginStep.BrowserFallback,
-                                    otpMaskedTarget = "",
-                                    browserLoginUrl = url,
-                                    errorMessage = L10n.text(L10n.loginBrowserRequired),
-                                )
-                            }
-                            return@launch
-                        }
-                        try {
-                            result.sendOtp()
-                            browserBackGoesToOtp = false
-                            uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    step = LoginStep.Otp,
-                                    otpMaskedTarget = result.maskedTarget,
-                                    errorMessage = null,
-                                )
-                            }
-                        } catch (e: Exception) {
-                            // OTP email send failed (rate limit): browser bypasses
-                            // OTP with the trusted id, so it is the correct fallback.
-                            browserBackGoesToOtp = false
-                            otpChallenge = null
-                            captchaChallenge = null
-                            val url = browserLoginUrl()
-                            uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    step = LoginStep.BrowserFallback,
-                                    otpMaskedTarget = "",
-                                    browserLoginUrl = url,
-                                    errorMessage = e.message ?: L10n.text(L10n.loginSendCodeFailed),
-                                )
-                            }
-                        }
-                    }
+                    is LoginResult.OtpRequired -> enterOtpChallenge(result)
                 }
             } catch (e: Exception) {
                 uiState.update {
                     it.copy(isLoading = false, errorMessage = e.message ?: L10n.text(L10n.loginFailed))
+                }
+            }
+        }
+    }
+
+    /**
+     * Parks an OTP challenge on the channel Xiaomi actually offers for this
+     * account. Email stays the default when both are offered; phone-only
+     * accounts (common on CN) go straight to SMS instead of a doomed email
+     * code. Send failure (rate limit) falls back to browser login, which
+     * bypasses OTP with the trusted id.
+     */
+    private suspend fun enterOtpChallenge(result: LoginResult.OtpRequired) {
+        otpChallenge = result
+        captchaChallenge = null
+        browserBackGoesToOtp = false
+        // No OTP exists when notificationUrl is blank (captcha or 2FA gate):
+        // with no code to send, browser is the only path. A real OTP
+        // challenge always carries notificationUrl.
+        if (result.notificationUrl.isBlank()) {
+            otpChallenge = null
+            val url = browserLoginUrl()
+            uiState.update {
+                it.copy(
+                    isLoading = false,
+                    step = LoginStep.BrowserFallback,
+                    otpMaskedTarget = "",
+                    browserLoginUrl = url,
+                    errorMessage = L10n.text(L10n.loginBrowserRequired),
+                )
+            }
+            return
+        }
+        try {
+            val channels = result.availableChannels()
+            val channel = if (OtpChannel.Email in channels) {
+                OtpChannel.Email
+            } else {
+                channels.first()
+            }
+            result.sendOtp(channel)
+            uiState.update {
+                it.copy(
+                    isLoading = false,
+                    step = LoginStep.Otp,
+                    otpMaskedTarget = result.maskedTarget,
+                    otpChannels = channels,
+                    otpChannel = channel,
+                    errorMessage = null,
+                )
+            }
+        } catch (e: Exception) {
+            otpChallenge = null
+            val url = browserLoginUrl()
+            uiState.update {
+                it.copy(
+                    isLoading = false,
+                    step = LoginStep.BrowserFallback,
+                    otpMaskedTarget = "",
+                    browserLoginUrl = url,
+                    errorMessage = e.message ?: L10n.text(L10n.loginSendCodeFailed),
+                )
+            }
+        }
+    }
+
+    /** Switches to the other offered verification channel and sends a fresh code on it. */
+    fun switchOtpChannel() {
+        val challenge = otpChallenge ?: return
+        val channel = uiState.value.otpChannels.firstOrNull { it != uiState.value.otpChannel }
+            ?: return
+        viewModelScope.launch {
+            uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                challenge.sendOtp(channel)
+                uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        otpChannel = channel,
+                        errorMessage = L10n.text(L10n.loginCodeResent),
+                    )
+                }
+            } catch (e: Exception) {
+                uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = L10n.textFmt(L10n.loginResendFailed, e.message ?: ""),
+                    )
                 }
             }
         }
@@ -172,7 +213,7 @@ class LoginViewModel(
         viewModelScope.launch {
             uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                val credentials = challenge.verifyOtp(code)
+                val credentials = challenge.verifyOtp(code, uiState.value.otpChannel)
                 persistAndSucceed(credentials)
             } catch (e: Exception) {
                 val msg = e.message ?: L10n.text(L10n.loginVerificationFailed)
@@ -199,7 +240,7 @@ class LoginViewModel(
         viewModelScope.launch {
             uiState.update { it.copy(errorMessage = null) }
             try {
-                otpChallenge?.sendOtp()
+                otpChallenge?.sendOtp(uiState.value.otpChannel)
                 uiState.update { it.copy(errorMessage = L10n.text(L10n.loginCodeResent)) }
             } catch (e: Exception) {
                 uiState.update {
@@ -289,46 +330,7 @@ class LoginViewModel(
                             errorMessage = L10n.text(L10n.loginCaptchaWrong),
                         )
                     }
-                    is LoginResult.OtpRequired -> {
-                        captchaChallenge = null
-                        otpChallenge = result
-                        browserBackGoesToOtp = false
-                        if (result.notificationUrl.isBlank()) {
-                            val url = browserLoginUrl()
-                            uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    step = LoginStep.BrowserFallback,
-                                    otpMaskedTarget = "",
-                                    browserLoginUrl = url,
-                                    errorMessage = L10n.text(L10n.loginBrowserRequired),
-                                )
-                            }
-                        } else {
-                            try {
-                                result.sendOtp()
-                                uiState.update {
-                                    it.copy(
-                                        isLoading = false,
-                                        step = LoginStep.Otp,
-                                        otpMaskedTarget = result.maskedTarget,
-                                        errorMessage = null,
-                                    )
-                                }
-                            } catch (e: Exception) {
-                                val url = browserLoginUrl()
-                                uiState.update {
-                                    it.copy(
-                                        isLoading = false,
-                                        step = LoginStep.BrowserFallback,
-                                        otpMaskedTarget = "",
-                                        browserLoginUrl = url,
-                                        errorMessage = e.message ?: L10n.text(L10n.loginSendCodeFailed),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    is LoginResult.OtpRequired -> enterOtpChallenge(result)
                 }
             } catch (e: Exception) {
                 uiState.update {

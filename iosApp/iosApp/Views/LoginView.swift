@@ -183,7 +183,7 @@ struct LoginView: View {
     private var otpStep: some View {
         ScrollView {
             VStack(spacing: 20) {
-                Image(systemName: "envelope.fill")
+                Image(systemName: store.otpChannel == "Phone" ? "message.fill" : "envelope.fill")
                     .font(.system(size: 32, weight: .semibold))
                     .foregroundStyle(Brand.primary)
                     .frame(width: 64, height: 64)
@@ -191,12 +191,14 @@ struct LoginView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .padding(.top, 12)
 
-                Text(L10n.loginCheckEmail)
+                Text(store.otpChannel == "Phone" ? L10n.loginCheckPhone : L10n.loginCheckEmail)
                     .font(.title2.bold())
                     .foregroundStyle(Brand.label)
 
                 Group {
-                    if store.otpMaskedTarget.isEmpty {
+                    if store.otpChannel == "Phone" {
+                        Text(L10n.loginCodeSentPhone)
+                    } else if store.otpMaskedTarget.isEmpty {
                         Text(L10n.loginCodeSent)
                     } else {
                         Text(L10n.loginCodeSentTo(store.otpMaskedTarget))
@@ -234,6 +236,17 @@ struct LoginView: View {
                     .disabled(store.isLoading)
                 }
                 .padding(.top, 4)
+
+                if store.otpChannels.count > 1 {
+                    let other = store.otpChannels.first { $0 != store.otpChannel } ?? "Email"
+                    Button(other == "Phone" ? L10n.loginUsePhoneCode : L10n.loginUseEmailCode) {
+                        store.switchOtpChannel()
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Brand.primary)
+                    .multilineTextAlignment(.center)
+                    .disabled(store.isLoading)
+                }
 
                 Button(L10n.loginBrowserTrouble) {
                     store.goToBrowserFallback()

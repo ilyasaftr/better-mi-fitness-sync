@@ -25,6 +25,10 @@
     <string name="login_privacy">Tu contraseña solo se envía a Xiaomi para iniciar sesión. Los tokens de la cuenta permanecen en este dispositivo y nunca se comparten con terceros.</string>
     <string name="login_verify_identity">Verifica tu identidad</string>
     <string name="login_check_email">Revisa tu correo</string>
+    <string name="login_check_phone">Revisa tu teléfono</string>
+    <string name="login_code_sent_phone">Enviamos un código de verificación por SMS al teléfono de tu cuenta Mi.</string>
+    <string name="login_use_email_code">Usar código por correo en su lugar</string>
+    <string name="login_use_phone_code">Usar código por SMS en su lugar</string>
     <string name="login_code_sent">Enviamos un código de verificación a tu Mi Account.</string>
     <string name="login_code_sent_to">Enviamos un código de verificación a\n%s</string>
     <string name="login_verify">Verificar</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">Código de verificación</string>
     <string name="login_empty">Vacío</string>
     <string name="login_digits">%1$d de %2$d dígitos</string>
-    <string name="login_send_code_failed">No se pudo enviar el correo de verificación. Usa el inicio de sesión por navegador.</string>
+    <string name="login_send_code_failed">No se pudo enviar el código de verificación. Usa el inicio de sesión en el navegador.</string>
     <string name="login_failed">Error de inicio de sesión</string>
     <string name="login_verification_failed">Verificación fallida</string>
     <string name="login_browser_required">El código de correo fue aceptado, pero Xiaomi aún necesita un inicio de sesión por navegador para confiar en este dispositivo. Pega la URL de redireccionamiento abajo.</string>

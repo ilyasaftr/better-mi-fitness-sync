@@ -25,6 +25,10 @@
     <string name="login_privacy">Dein Passwort wird nur an Xiaomi zur Anmeldung gesendet. Konto-Tokens bleiben auf diesem Gerät und werden nie an Dritte weitergegeben.</string>
     <string name="login_verify_identity">Bestätige deine Identität</string>
     <string name="login_check_email">Prüfe deine E-Mail</string>
+    <string name="login_check_phone">Prüfe dein Telefon</string>
+    <string name="login_code_sent_phone">Wir haben einen Bestätigungscode per SMS an die Telefonnummer deines Mi Kontos gesendet.</string>
+    <string name="login_use_email_code">Stattdessen E-Mail-Code verwenden</string>
+    <string name="login_use_phone_code">Stattdessen SMS-Code verwenden</string>
     <string name="login_code_sent">Wir haben einen Bestätigungscode an dein Mi Account gesendet.</string>
     <string name="login_code_sent_to">Wir haben einen Bestätigungscode gesendet an\n%s</string>
     <string name="login_verify">Bestätigen</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">Bestätigungscode</string>
     <string name="login_empty">Leer</string>
     <string name="login_digits">%1$d von %2$d Ziffern</string>
-    <string name="login_send_code_failed">Bestätigungs-E-Mail konnte nicht gesendet werden. Nutze die Browser-Anmeldung.</string>
+    <string name="login_send_code_failed">Bestätigungscode konnte nicht gesendet werden. Nutze die Browser-Anmeldung.</string>
     <string name="login_failed">Anmeldung fehlgeschlagen</string>
     <string name="login_verification_failed">Bestätigung fehlgeschlagen</string>
     <string name="login_browser_required">Der E-Mail-Code wurde akzeptiert, aber Xiaomi benötigt noch eine einmalige Browser-Anmeldung, um diesem Gerät zu vertrauen. Füge die Weiterleitungs-URL unten ein.</string>

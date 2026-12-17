@@ -25,6 +25,10 @@
     <string name="login_privacy">آپ کا پاس ورڈ صرف سائن ان کے لیے Xiaomi کو بھیجا جاتا ہے۔ اکاؤنٹ ٹوکن اس ڈیوائس پر رہتے ہیں اور کبھی کسی تیسرے فریق کے ساتھ شیئر نہیں کیے جاتے۔</string>
     <string name="login_verify_identity">اپنی شناخت کی تصدیق کریں</string>
     <string name="login_check_email">اپنا ای میل چیک کریں</string>
+    <string name="login_check_phone">اپنا فون چیک کریں</string>
+    <string name="login_code_sent_phone">ہم نے آپ کے Mi اکاؤنٹ کے فون پر SMS کے ذریعے تصدیقی کوڈ بھیجا ہے۔</string>
+    <string name="login_use_email_code">اس کے بجائے ای میل کوڈ استعمال کریں</string>
+    <string name="login_use_phone_code">اس کے بجائے SMS کوڈ استعمال کریں</string>
     <string name="login_code_sent">ہم نے آپ کے Mi Account پر ایک تصدیقی کوڈ بھیجا ہے۔</string>
     <string name="login_code_sent_to">ہم نے ایک تصدیقی کوڈ بھیجا ہے\n%s</string>
     <string name="login_verify">تصدیق کریں</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">تصدیقی کوڈ</string>
     <string name="login_empty">خالی</string>
     <string name="login_digits">%2$d میں سے %1$d ہندسے</string>
-    <string name="login_send_code_failed">تصدیقی ای میل نہیں بھیجا جا سکا۔ براؤزر لاگ ان استعمال کریں۔</string>
+    <string name="login_send_code_failed">تصدیقی کوڈ نہیں بھیجا جا سکا۔ براؤزر لاگ ان استعمال کریں۔</string>
     <string name="login_failed">لاگ ان ناکام</string>
     <string name="login_verification_failed">تصدیق ناکام</string>
     <string name="login_browser_required">ای میل کوڈ قبول ہو گیا، لیکن Xiaomi کو اس ڈیوائس پر بھروسہ کرنے کے لیے ایک بار براؤزر لاگ ان ضروری ہے۔ نیچے ری ڈائریکٹ URL پیسٹ کریں۔</string>
