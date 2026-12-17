@@ -1,0 +1,1 @@
+Local health record store with older-history sync, including custom start date and entire-history sync. Workout days no longer undercount background activity. Per-record write and delete outcomes with retries. Smaller iOS app with native UI.
