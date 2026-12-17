@@ -4,15 +4,21 @@ import com.bettermifitness.sync.oslog.bmfs_os_log
 import com.bettermifitness.sync.oslog.bmfs_os_log_create
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import platform.posix.O_APPEND
+import platform.posix.O_CREAT
+import platform.posix.O_WRONLY
+import platform.posix.close
+import platform.posix.open
+import platform.posix.write
 import platform.Foundation.NSBundle
 import platform.Foundation.NSDocumentDirectory
-import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
-import platform.Foundation.dataUsingEncoding
 import platform.Foundation.writeToFile
 
 // os_log_type_t values (os/log.h). WARN maps to the default/notice
@@ -68,18 +74,37 @@ actual fun platformPersistedLogStore(): PersistedLogStore? = runCatching {
             }
 
             override fun appendText(text: String) {
-                if (!NSFileManager.defaultManager.fileExistsAtPath(filePath)) {
-                    writeText("")
-                }
-                val handle = NSFileHandle(forWritingAtPath = filePath)
-                val data = (text as NSString).dataUsingEncoding(NSUTF8StringEncoding)
-                if (handle == null || data == null) {
+                // POSIX append: NSFileHandle has no usable factory in
+                // the Kotlin bindings, and rewriting the whole ring
+                // per line would churn flash at the 256 KB cap.
+                NSFileManager.defaultManager.createDirectoryAtPath(
+                    dirPath,
+                    withIntermediateDirectories = true,
+                    attributes = null,
+                    error = null,
+                )
+                val fd = open(filePath, O_WRONLY or O_CREAT or O_APPEND, 0b110100100)
+                if (fd < 0) {
                     writeText(readText().orEmpty() + text)
                     return
                 }
-                handle.seekToEndOfFile()
-                handle.writeData(data)
-                handle.closeFile()
+                try {
+                    val bytes = text.encodeToByteArray()
+                    bytes.usePinned { pinned ->
+                        var written = 0
+                        while (written < bytes.size) {
+                            val count = write(
+                                fd,
+                                pinned.addressOf(written),
+                                (bytes.size - written).toULong(),
+                            )
+                            if (count <= 0) break
+                            written += count.toInt()
+                        }
+                    }
+                } finally {
+                    close(fd)
+                }
             }
 
             override fun writeText(text: String) {
