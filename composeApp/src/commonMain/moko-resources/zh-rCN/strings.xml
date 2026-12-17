@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">仅删除此应用的本地副本。%s 和 Mi Fitness 中的数据保留。同步范围外的记录只有在该周期再次同步时才会回来。</string>
     <string name="settings_local_data_erased">本地数据已清除</string>
     <string name="settings_erase_local_data_failed">无法清除本地数据。请重试。</string>
+    <string name="settings_export_local_data">导出本地数据 (CSV)</string>
+    <string name="settings_export_local_data_detail">保存一个包含此设备上所有已同步记录的 CSV 文件 zip。不会上传任何内容。</string>
+    <string name="settings_exporting_local_data">正在准备导出…</string>
+    <string name="settings_export_local_data_empty">尚无可导出的本地记录。</string>
+    <string name="settings_export_local_data_failed">无法导出本地数据。请重试。</string>
     <string name="common_cancel">取消</string>
     <string name="settings_section_appearance">外观</string>
     <string name="settings_dynamic_color">动态颜色</string>

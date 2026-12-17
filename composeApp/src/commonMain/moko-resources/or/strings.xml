@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">କେବଳ ଏହି ଆପର ସ୍ଥାନୀୟ କପି ମୁଛେ। %s ଏବଂ Mi Fitness ଡାଟା ରହେ। ଆପଣଙ୍କ ସିଙ୍କ ପରିସର ବାହାରର ରେକର୍ଡ କେବଳ ସେହି ଅବଧି ପୁଣି ସିଙ୍କ ହେଲେ ଫେରେ।</string>
     <string name="settings_local_data_erased">ସ୍ଥାନୀୟ ଡାଟା ମୁଛାଗଲା</string>
     <string name="settings_erase_local_data_failed">ସ୍ଥାନୀୟ ଡାଟା ମୁଛାଯାଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
+    <string name="settings_export_local_data">ସ୍ଥାନୀୟ ଡାଟା ରପ୍ତାନି କରନ୍ତୁ (CSV)</string>
+    <string name="settings_export_local_data_detail">ଏହି ଉପକରଣରେ ସଂରକ୍ଷିତ ସମସ୍ତ ସିଙ୍କ୍ ହୋଇଥିବା ରେକର୍ଡ ସହିତ CSV ଫାଇଲଗୁଡ଼ିକର zip ସଂରକ୍ଷଣ କରନ୍ତୁ। କିଛି ଅପଲୋଡ୍ ହୁଏ ନାହିଁ।</string>
+    <string name="settings_exporting_local_data">ରପ୍ତାନି ପ୍ରସ୍ତୁତ ହେଉଛି…</string>
+    <string name="settings_export_local_data_empty">ଏପର୍ଯ୍ୟନ୍ତ ରପ୍ତାନି ପାଇଁ କୌଣସି ସ୍ଥାନୀୟ ରେକର୍ଡ ନାହିଁ।</string>
+    <string name="settings_export_local_data_failed">ସ୍ଥାନୀୟ ଡାଟା ରପ୍ତାନି ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="common_cancel">ବାତିଲ୍ କରନ୍ତୁ</string>
     <string name="settings_section_appearance">ରୂପ</string>
     <string name="settings_dynamic_color">ଡାଇନାମିକ୍ ରଙ୍ଗ</string>

@@ -20,7 +20,15 @@ import com.bettermifitness.sync.sync.SyncOutcomeLabels
 import com.bettermifitness.sync.ui.HistoryUiState
 import com.bettermifitness.sync.ui.toUiState
 import com.bettermifitness.sync.util.RelativeTime
+import com.bettermifitness.sync.data.export.LocalDataCsvExporter
+import com.bettermifitness.sync.data.export.LocalExportBundle
+import com.bettermifitness.sync.data.localstore.clearAccount
+import com.bettermifitness.sync.data.localstore.databaseSizeBytes
+import com.bettermifitness.sync.data.localstore.exportRecords
+import com.bettermifitness.sync.data.localstore.recordCount
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,9 +36,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import com.bettermifitness.sync.data.localstore.clearAccount
-import com.bettermifitness.sync.data.localstore.databaseSizeBytes
-import com.bettermifitness.sync.data.localstore.recordCount
 import com.bettermifitness.sync.data.localstore.recordCountsByMetricAndState
 import com.bettermifitness.sync.data.localstore.recentSyncRunsAllAccounts
 import com.bettermifitness.sync.data.localstore.totalRecordCount
@@ -40,8 +45,8 @@ import com.bettermifitness.sync.diagnostics.DiagnosticsInput
 import com.bettermifitness.sync.platform.appVersionLabel
 import com.bettermifitness.sync.platform.diagnosticsLocaleTag
 import com.bettermifitness.sync.platform.diagnosticsPlatformLabel
-import kotlin.time.Clock
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 data class SettingsUiState(
     /**
@@ -85,6 +90,7 @@ data class SettingsUiState(
      */
     val localDataLabel: String? = null,
     val erasingLocalData: Boolean = false,
+    val exportingLocalData: Boolean = false,
     val localDataMessage: String? = null,
     val localDataIsError: Boolean = false,
     val preparingDiagnostics: Boolean = false,
@@ -207,6 +213,7 @@ class SettingsViewModel(
             localRecordCount = local.localRecordCount,
             localDataLabel = local.localDataLabel,
             erasingLocalData = local.erasingLocalData,
+            exportingLocalData = local.exportingLocalData,
             localDataMessage = local.localDataMessage,
             localDataIsError = local.localDataIsError,
             preparingDiagnostics = local.preparingDiagnostics,
@@ -347,6 +354,54 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Builds the CSV export archive for the signed-in account from
+     * the local store only, then hands it to the platform share
+     * sheet through [onReady]. Nothing is uploaded. An empty store
+     * and failures surface as a local-data message instead.
+     */
+    fun prepareExport(onReady: (LocalExportBundle) -> Unit) {
+        if (localState.value.exportingLocalData) return
+        val accountId = session.activeUserIdOrNull
+        if (accountId == null) {
+            reportExportFailed()
+            return
+        }
+        localState.update { it.copy(exportingLocalData = true, localDataMessage = null) }
+        viewModelScope.launch {
+            try {
+                val bundle = withContext(Dispatchers.Default) {
+                    val records = localStore.exportRecords(accountId)
+                    if (records.isEmpty()) {
+                        null
+                    } else {
+                        LocalDataCsvExporter.export(
+                            records = records,
+                            generatedAtSeconds = Clock.System.now().epochSeconds,
+                        )
+                    }
+                }
+                localState.update { it.copy(exportingLocalData = false) }
+                if (bundle == null) {
+                    localState.update {
+                        it.copy(
+                            localDataMessage = L10n.text(L10n.settingsExportLocalDataEmpty),
+                            localDataIsError = false,
+                        )
+                    }
+                } else {
+                    onReady(bundle)
+                }
+            } catch (e: CancellationException) {
+                localState.update { it.copy(exportingLocalData = false) }
+                throw e
+            } catch (_: Exception) {
+                localState.update { it.copy(exportingLocalData = false) }
+                reportExportFailed()
+            }
+        }
+    }
+
     private suspend fun buildDiagnostics(): String {
         val prefs = syncPreferences.snapshot.value
         val history = syncPreferences.historyState.first()
@@ -403,6 +458,17 @@ class SettingsViewModel(
         throw e
     } catch (_: Exception) {
         null
+    }
+
+    /** The platform share sheet could not present the archive. */
+    fun reportExportFailed() {
+        localState.update {
+            it.copy(
+                exportingLocalData = false,
+                localDataMessage = L10n.text(L10n.settingsExportLocalDataFailed),
+                localDataIsError = true,
+            )
+        }
     }
 
     fun startHistorySync(
@@ -554,6 +620,7 @@ class SettingsViewModel(
         val localRecordCount: Long? = null,
         val localDataLabel: String? = null,
         val erasingLocalData: Boolean = false,
+        val exportingLocalData: Boolean = false,
         val localDataMessage: String? = null,
         val localDataIsError: Boolean = false,
         val preparingDiagnostics: Boolean = false,

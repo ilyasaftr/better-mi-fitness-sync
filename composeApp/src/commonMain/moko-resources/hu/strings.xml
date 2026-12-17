@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Csak az app helyi másolatát törli. A %s és a Mi Fitness adatai megmaradnak. A szinkronizálási tartományon kívüli rekordok csak akkor térnek vissza, ha az az időszak újra szinkronizálódik.</string>
     <string name="settings_local_data_erased">Helyi adatok törölve</string>
     <string name="settings_erase_local_data_failed">A helyi adatokat nem sikerült törölni. Próbáld újra.</string>
+    <string name="settings_export_local_data">Helyi adatok exportálása (CSV)</string>
+    <string name="settings_export_local_data_detail">Mentsen egy zip fájlt CSV-fájlokkal, amelyek tartalmazzák az ezen az eszközön tárolt összes szinkronizált rekordot. Semmi sem töltődik fel.</string>
+    <string name="settings_exporting_local_data">Exportálás előkészítése…</string>
+    <string name="settings_export_local_data_empty">Még nincsenek helyi rekordok az exportáláshoz.</string>
+    <string name="settings_export_local_data_failed">Nem sikerült exportálni a helyi adatokat. Próbálja újra.</string>
     <string name="common_cancel">Mégsem</string>
     <string name="settings_section_appearance">Megjelenés</string>
     <string name="settings_dynamic_color">Dinamikus szín</string>

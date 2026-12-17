@@ -125,10 +125,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- Diagnostics bundle share file (cache/diagnostics only). -->
+        <!-- Shares the local CSV export archive and diagnostics bundle from app cache. -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities=".fileprovider"
+            android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Бул колдонмонун жергиликтүү көчүрмөсүн гана өчүрөт. %s жана Mi Fitness маалыматтары калат. Синхрондоо диапазонуңуздан сырткаркы жазуулар ошол мезгил кайра синхрондошкондо гана кайтат.</string>
     <string name="settings_local_data_erased">Жергиликтүү маалыматтар өчүрүлдү</string>
     <string name="settings_erase_local_data_failed">Жергиликтүү маалыматтарды өчүрүү мүмкүн болгон жок. Кайра аракет кылыңыз.</string>
+    <string name="settings_export_local_data">Жергиликтүү маалыматты экспорттоо (CSV)</string>
+    <string name="settings_export_local_data_detail">Бул түзмөктө сакталган бардык синхрондоштурулган жазуулар менен CSV файлдарынын zip архивин сактаңыз. Эч нерсе жүктөлбөйт.</string>
+    <string name="settings_exporting_local_data">Экспорт даярдалууда…</string>
+    <string name="settings_export_local_data_empty">Азырынча экспорттой турган жергиликтүү жазуулар жок.</string>
+    <string name="settings_export_local_data_failed">Жергиликтүү маалыматты экспорттоо мүмкүн болгон жок. Кайра аракет кылыңыз.</string>
     <string name="common_cancel">Жокко чыгаруу</string>
     <string name="settings_section_appearance">Көрүнүш</string>
     <string name="settings_dynamic_color">Динамикалык түс</string>

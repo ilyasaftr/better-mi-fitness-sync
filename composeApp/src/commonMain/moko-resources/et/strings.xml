@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Kustutab ainult selle rakenduse kohaliku koopia. Rakenduse %s ja Mi Fitnessi andmed jäävad alles. Sinu sünkroonimisvahemikust väljaspool olevad kirjed naasevad alles siis, kui seda perioodi uuesti sünkroonitakse.</string>
     <string name="settings_local_data_erased">Kohalikud andmed kustutatud</string>
     <string name="settings_erase_local_data_failed">Kohalikke andmeid ei õnnestunud kustutada. Proovi uuesti.</string>
+    <string name="settings_export_local_data">Ekspordi kohalikud andmed (CSV)</string>
+    <string name="settings_export_local_data_detail">Salvesta zip-fail CSV-failidega, mis sisaldavad kõiki selles seadmes salvestatud sünkroonitud kirjeid. Midagi ei laadita üles.</string>
+    <string name="settings_exporting_local_data">Ekspordi ettevalmistamine…</string>
+    <string name="settings_export_local_data_empty">Kohalikke kirjeid pole veel eksportida.</string>
+    <string name="settings_export_local_data_failed">Kohalikke andmeid ei õnnestunud eksportida. Proovi uuesti.</string>
     <string name="common_cancel">Tühista</string>
     <string name="settings_section_appearance">Välimus</string>
     <string name="settings_dynamic_color">Dünaamiline värv</string>

@@ -202,6 +202,11 @@
     <string name="settings_erase_local_data_confirm">Menghapus salinan lokal aplikasi ini saja. Data %s dan Mi Fitness tetap ada. Catatan di luar rentang sinkron hanya kembali saat periode itu disinkronkan lagi.</string>
     <string name="settings_local_data_erased">Data lokal dihapus</string>
     <string name="settings_erase_local_data_failed">Tidak dapat menghapus data lokal. Coba lagi.</string>
+    <string name="settings_export_local_data">Ekspor data lokal (CSV)</string>
+    <string name="settings_export_local_data_detail">Simpan zip berisi file CSV dengan semua catatan tersinkron yang tersimpan di perangkat ini. Tidak ada yang diunggah.</string>
+    <string name="settings_exporting_local_data">Menyiapkan ekspor…</string>
+    <string name="settings_export_local_data_empty">Belum ada catatan lokal untuk diekspor.</string>
+    <string name="settings_export_local_data_failed">Tidak dapat mengekspor data lokal. Coba lagi.</string>
     <string name="common_cancel">Batal</string>
     <string name="settings_section_appearance">Tampilan</string>
     <string name="settings_dynamic_color">Warna dinamis</string>

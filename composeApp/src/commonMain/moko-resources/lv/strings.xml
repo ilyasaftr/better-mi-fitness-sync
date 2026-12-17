@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Dzēš tikai šīs lietotnes vietējo kopiju. %s un Mi Fitness dati paliek. Ieraksti ārpus jūsu sinhronizācijas diapazona atgriežas tikai tad, kad šis periods sinhronizējas vēlreiz.</string>
     <string name="settings_local_data_erased">Vietējie dati dzēsti</string>
     <string name="settings_erase_local_data_failed">Neizdevās dzēst vietējos datus. Mēģiniet vēlreiz.</string>
+    <string name="settings_export_local_data">Eksportēt vietējos datus (CSV)</string>
+    <string name="settings_export_local_data_detail">Saglabājiet zip failu ar CSV failiem, kuros ir visi šajā ierīcē saglabātie sinhronizētie ieraksti. Nekas netiek augšupielādēts.</string>
+    <string name="settings_exporting_local_data">Eksports tiek sagatavots…</string>
+    <string name="settings_export_local_data_empty">Vēl nav vietējo ierakstu eksportēšanai.</string>
+    <string name="settings_export_local_data_failed">Neizdevās eksportēt vietējos datus. Mēģiniet vēlreiz.</string>
     <string name="common_cancel">Atcelt</string>
     <string name="settings_section_appearance">Izskats</string>
     <string name="settings_dynamic_color">Dinamiskā krāsa</string>

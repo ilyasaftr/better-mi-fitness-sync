@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Raderar bara appens lokala kopia. Data i %s och Mi Fitness stannar kvar. Poster utanför ditt synkroniseringsintervall återkommer bara när den perioden synkroniseras igen.</string>
     <string name="settings_local_data_erased">Lokala data raderade</string>
     <string name="settings_erase_local_data_failed">Det gick inte att radera lokala data. Försök igen.</string>
+    <string name="settings_export_local_data">Exportera lokala data (CSV)</string>
+    <string name="settings_export_local_data_detail">Spara en zip-fil med CSV-filer med alla synkroniserade poster på den här enheten. Inget laddas upp.</string>
+    <string name="settings_exporting_local_data">Förbereder export…</string>
+    <string name="settings_export_local_data_empty">Inga lokala poster att exportera än.</string>
+    <string name="settings_export_local_data_failed">Det gick inte att exportera lokala data. Försök igen.</string>
     <string name="common_cancel">Avbryt</string>
     <string name="settings_section_appearance">Utseende</string>
     <string name="settings_dynamic_color">Dynamisk färg</string>

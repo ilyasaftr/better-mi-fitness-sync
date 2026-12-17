@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Memadam salinan setempat aplikasi ini sahaja. Data %s dan Mi Fitness kekal. Rekod di luar julat sync hanya kembali apabila tempoh itu disync semula.</string>
     <string name="settings_local_data_erased">Data setempat dipadam</string>
     <string name="settings_erase_local_data_failed">Tidak dapat memadam data setempat. Cuba lagi.</string>
+    <string name="settings_export_local_data">Eksport data setempat (CSV)</string>
+    <string name="settings_export_local_data_detail">Simpan zip fail CSV dengan semua rekod yang disegerakkan yang disimpan pada peranti ini. Tiada apa-apa yang dimuat naik.</string>
+    <string name="settings_exporting_local_data">Menyediakan eksport…</string>
+    <string name="settings_export_local_data_empty">Belum ada rekod setempat untuk dieksport.</string>
+    <string name="settings_export_local_data_failed">Tidak dapat mengeksport data setempat. Cuba lagi.</string>
     <string name="common_cancel">Batal</string>
     <string name="settings_section_appearance">Penampilan</string>
     <string name="settings_dynamic_color">Warna dinamik</string>

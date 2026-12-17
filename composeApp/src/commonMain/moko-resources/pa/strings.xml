@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">ਸਿਰਫ਼ ਇਸ ਐਪ ਦੀ ਸਥਾਨਕ ਕਾਪੀ ਮਿਟਾਉਂਦਾ ਹੈ। %s ਅਤੇ Mi Fitness ਦਾ ਡਾਟਾ ਰਹਿੰਦਾ ਹੈ। ਤੁਹਾਡੀ ਸਿੰਕ ਰੇਂਜ ਤੋਂ ਬਾਹਰ ਦੇ ਰਿਕਾਰਡ ਸਿਰਫ਼ ਉਦੋਂ ਵਾਪਸ ਆਉਂਦੇ ਹਨ ਜਦੋਂ ਉਹ ਮਿਆਦ ਦੁਬਾਰਾ ਸਿੰਕ ਹੁੰਦੀ ਹੈ।</string>
     <string name="settings_local_data_erased">ਸਥਾਨਕ ਡਾਟਾ ਮਿਟਾ ਦਿੱਤਾ ਗਿਆ</string>
     <string name="settings_erase_local_data_failed">ਸਥਾਨਕ ਡਾਟਾ ਨਹੀਂ ਮਿਟਾਇਆ ਜਾ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</string>
+    <string name="settings_export_local_data">ਸਥਾਨਕ ਡਾਟਾ ਨਿਰਯਾਤ ਕਰੋ (CSV)</string>
+    <string name="settings_export_local_data_detail">ਇਸ ਡਿਵਾਈਸ ਤੇ ਸਟੋਰ ਕੀਤੇ ਸਾਰੇ ਸਿੰਕ ਕੀਤੇ ਰਿਕਾਰਡਾਂ ਨਾਲ CSV ਫਾਈਲਾਂ ਦੀ zip ਸੁਰੱਖਿਅਤ ਕਰੋ। ਕੁਝ ਵੀ ਅਪਲੋਡ ਨਹੀਂ ਹੁੰਦਾ।</string>
+    <string name="settings_exporting_local_data">ਨਿਰਯਾਤ ਤਿਆਰ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ…</string>
+    <string name="settings_export_local_data_empty">ਅਜੇ ਨਿਰਯਾਤ ਕਰਨ ਲਈ ਕੋਈ ਸਥਾਨਕ ਰਿਕਾਰਡ ਨਹੀਂ ਹੈ।</string>
+    <string name="settings_export_local_data_failed">ਸਥਾਨਕ ਡਾਟਾ ਨਿਰਯਾਤ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</string>
     <string name="common_cancel">ਰੱਦ ਕਰੋ</string>
     <string name="settings_section_appearance">ਦਿੱਖ</string>
     <string name="settings_dynamic_color">ਡਾਇਨਾਮਿਕ ਰੰਗ</string>

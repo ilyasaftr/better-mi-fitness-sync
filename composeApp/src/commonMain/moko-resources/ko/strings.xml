@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">이 앱의 로컬 복사본만 삭제합니다. %s와 Mi Fitness 데이터는 남습니다. 동기화 범위 밖 기록은 해당 기간을 다시 동기화할 때만 돌아옵니다.</string>
     <string name="settings_local_data_erased">로컬 데이터를 지웠습니다</string>
     <string name="settings_erase_local_data_failed">로컬 데이터를 지우지 못했습니다. 다시 시도하세요.</string>
+    <string name="settings_export_local_data">로컬 데이터 내보내기 (CSV)</string>
+    <string name="settings_export_local_data_detail">이 기기에 저장된 모든 동기화 기록이 담긴 CSV 파일 zip을 저장합니다. 업로드되는 것은 없습니다.</string>
+    <string name="settings_exporting_local_data">내보내기 준비 중…</string>
+    <string name="settings_export_local_data_empty">아직 내보낼 로컬 기록이 없습니다.</string>
+    <string name="settings_export_local_data_failed">로컬 데이터를 내보내지 못했습니다. 다시 시도하세요.</string>
     <string name="common_cancel">취소</string>
     <string name="settings_section_appearance">모양</string>
     <string name="settings_dynamic_color">동적 색상</string>

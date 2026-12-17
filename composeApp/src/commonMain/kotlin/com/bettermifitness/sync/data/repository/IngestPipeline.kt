@@ -70,17 +70,63 @@ internal class IngestPipeline(
         rangeStartSeconds: Long,
         rangeEndExclusiveSeconds: Long,
         tombstones: List<LocalHealthRecord>,
-    ) = ingestAndWrite(run, metricKey, fetchedCount, records) { accountId, runId ->
-        ingestor.ingestReplacement(
-            accountId = accountId,
-            metricKey = metricKey,
-            fetchedCount = fetchedCount,
-            records = records.map { it.copy(ingestRunId = runId) },
-            source = run.source,
-            rangeStartSeconds = rangeStartSeconds,
-            rangeEndExclusiveSeconds = rangeEndExclusiveSeconds,
-            tombstones = tombstones.map { it.copy(ingestRunId = runId) },
-        )
+    ) = ingestReplacementFamilyAndDestinationWrite(
+        run = run,
+        metricKey = metricKey,
+        fetchedCount = fetchedCount,
+        replacements = listOf(metricKey to records),
+        rangeStartSeconds = rangeStartSeconds,
+        rangeEndExclusiveSeconds = rangeEndExclusiveSeconds,
+        tombstones = tombstones,
+    )
+
+    /**
+     * Authoritative replacement for a whole metric family: every
+     * store metric in [replacements] is replaced over the range,
+     * including ones whose new set is empty, so a companion value
+     * that disappeared from the source (a blood-pressure pulse, a
+     * body-composition field) retires instead of lingering. Callers
+     * only use this when the fetch is provably complete for the
+     * range; an absent record then means the source deleted it,
+     * never that a page or a sub-stream went missing. One
+     * destination write for the family runs after all replacements
+     * land, so sibling records rewrite together.
+     */
+    suspend fun ingestReplacementFamilyAndDestinationWrite(
+        run: SyncRunState,
+        metricKey: String,
+        fetchedCount: Int,
+        replacements: List<Pair<String, List<LocalHealthRecord>>>,
+        rangeStartSeconds: Long,
+        rangeEndExclusiveSeconds: Long,
+        tombstones: List<LocalHealthRecord> = emptyList(),
+    ) {
+        val records = replacements.flatMap { it.second }
+        ingestAndWrite(run, metricKey, fetchedCount, records) { accountId, runId ->
+            var total = UpsertResult()
+            for ((storeMetric, storeRecords) in replacements) {
+                val result = ingestor.ingestReplacement(
+                    accountId = accountId,
+                    metricKey = storeMetric,
+                    fetchedCount = storeRecords.size,
+                    records = storeRecords.map { it.copy(ingestRunId = runId) },
+                    source = run.source,
+                    rangeStartSeconds = rangeStartSeconds,
+                    rangeEndExclusiveSeconds = rangeEndExclusiveSeconds,
+                    tombstones = if (storeMetric == metricKey) {
+                        tombstones.map { it.copy(ingestRunId = runId) }
+                    } else {
+                        emptyList()
+                    },
+                )
+                total = UpsertResult(
+                    inserted = total.inserted + result.inserted,
+                    duplicatesSkipped = total.duplicatesSkipped + result.duplicatesSkipped,
+                    corrected = total.corrected + result.corrected,
+                )
+            }
+            total
+        }
     }
 
     private suspend fun ingestAndWrite(

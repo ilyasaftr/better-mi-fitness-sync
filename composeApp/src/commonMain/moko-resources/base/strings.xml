@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Deletes this app\'s local copy only. %s and Mi Fitness data stays. Records outside your sync range return only when that period syncs again.</string>
     <string name="settings_local_data_erased">Local data erased</string>
     <string name="settings_erase_local_data_failed">Could not erase local data. Try again.</string>
+    <string name="settings_export_local_data">Export local data (CSV)</string>
+    <string name="settings_export_local_data_detail">Save a zip of CSV files with all synced records stored on this device. Nothing is uploaded.</string>
+    <string name="settings_exporting_local_data">Preparing export…</string>
+    <string name="settings_export_local_data_empty">No local records to export yet.</string>
+    <string name="settings_export_local_data_failed">Could not export local data. Try again.</string>
     <string name="common_cancel">Cancel</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_dynamic_color">Dynamic color</string>

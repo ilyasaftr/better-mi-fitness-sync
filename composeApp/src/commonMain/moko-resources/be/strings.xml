@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Выдаляецца толькі лакальная копія гэтай праграмы. Даныя ў %s і Mi Fitness застануцца. Запісы па-за дыяпазонам сінхранізацыі вернуцца, толькі калі гэты перыяд сінхранізуецца яшчэ раз.</string>
     <string name="settings_local_data_erased">Лакальныя даныя сцёрты</string>
     <string name="settings_erase_local_data_failed">Не ўдалося сцерці лакальныя даныя. Паспрабуйце яшчэ раз.</string>
+    <string name="settings_export_local_data">Экспартаваць лакальныя даныя (CSV)</string>
+    <string name="settings_export_local_data_detail">Захавайце zip-архіў з CSV-файламі з усімі сінхранізаванымі запісамі на гэтай прыладзе. Нічога не загружаецца.</string>
+    <string name="settings_exporting_local_data">Падрыхтоўка экспарту…</string>
+    <string name="settings_export_local_data_empty">Пакуль няма лакальных запісаў для экспарту.</string>
+    <string name="settings_export_local_data_failed">Не ўдалося экспартаваць лакальныя даныя. Паспрабуйце яшчэ раз.</string>
     <string name="common_cancel">Скасаваць</string>
     <string name="settings_section_appearance">Выгляд</string>
     <string name="settings_dynamic_color">Дынамічны колер</string>

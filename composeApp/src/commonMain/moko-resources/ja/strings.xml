@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">このアプリのローカルコピーだけを削除します。%sとMi Fitnessのデータは残ります。同期範囲外の記録は、その期間を再同期したときだけ戻ります。</string>
     <string name="settings_local_data_erased">ローカルデータを消去しました</string>
     <string name="settings_erase_local_data_failed">ローカルデータを消去できませんでした。もう一度お試しください。</string>
+    <string name="settings_export_local_data">ローカルデータをエクスポート (CSV)</string>
+    <string name="settings_export_local_data_detail">このデバイスに保存された同期済みレコードをすべて含む CSV ファイルの zip を保存します。アップロードはされません。</string>
+    <string name="settings_exporting_local_data">エクスポートを準備中…</string>
+    <string name="settings_export_local_data_empty">エクスポートするローカルレコードはまだありません。</string>
+    <string name="settings_export_local_data_failed">ローカルデータをエクスポートできませんでした。もう一度お試しください。</string>
     <string name="common_cancel">キャンセル</string>
     <string name="settings_section_appearance">外観</string>
     <string name="settings_dynamic_color">ダイナミックカラー</string>

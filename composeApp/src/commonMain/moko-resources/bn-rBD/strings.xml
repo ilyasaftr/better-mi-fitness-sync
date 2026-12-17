@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">শুধু এই অ্যাপের স্থানীয় কপি মুছে ফেলে। %s ও Mi Fitness-এর ডেটা থাকে। সিংক পরিসরের বাইরের রেকর্ড সেই পিরিয়ড আবার সিংক হলেই ফিরবে।</string>
     <string name="settings_local_data_erased">স্থানীয় ডেটা মোছা হয়েছে</string>
     <string name="settings_erase_local_data_failed">স্থানীয় ডেটা মোছা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="settings_export_local_data">স্থানীয় ডেটা রপ্তানি করুন (CSV)</string>
+    <string name="settings_export_local_data_detail">এই ডিভাইসে সংরক্ষিত সব সিঙ্ক করা রেকর্ডসহ CSV ফাইলের একটি zip সংরক্ষণ করুন। কিছুই আপলোড করা হয় না।</string>
+    <string name="settings_exporting_local_data">রপ্তানি প্রস্তুত করা হচ্ছে…</string>
+    <string name="settings_export_local_data_empty">এখনও রপ্তানি করার মতো স্থানীয় রেকর্ড নেই।</string>
+    <string name="settings_export_local_data_failed">স্থানীয় ডেটা রপ্তানি করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="common_cancel">বাতিল</string>
     <string name="settings_section_appearance">চেহারা</string>
     <string name="settings_dynamic_color">ডায়নামিক রঙ</string>

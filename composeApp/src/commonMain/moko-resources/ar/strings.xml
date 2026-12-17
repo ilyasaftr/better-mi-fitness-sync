@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">يحذف النسخة المحلية في هذا التطبيق فقط. تبقى بيانات %s وMi Fitness. تعود السجلات خارج نطاق المزامنة فقط عند مزامنة تلك الفترة مجددًا.</string>
     <string name="settings_local_data_erased">تم حذف البيانات المحلية</string>
     <string name="settings_erase_local_data_failed">تعذر حذف البيانات المحلية. حاول مرة أخرى.</string>
+    <string name="settings_export_local_data">تصدير البيانات المحلية (CSV)</string>
+    <string name="settings_export_local_data_detail">احفظ ملف zip يحتوي على ملفات CSV بها جميع السجلات المتزامنة المخزنة على هذا الجهاز. لا يتم تحميل أي شيء.</string>
+    <string name="settings_exporting_local_data">جارٍ تحضير التصدير…</string>
+    <string name="settings_export_local_data_empty">لا توجد سجلات محلية لتصديرها بعد.</string>
+    <string name="settings_export_local_data_failed">تعذر تصدير البيانات المحلية. حاول مرة أخرى.</string>
     <string name="common_cancel">إلغاء</string>
     <string name="settings_section_appearance">المظهر</string>
     <string name="settings_dynamic_color">الألوان الديناميكية</string>

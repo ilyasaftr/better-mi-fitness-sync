@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Διαγράφει μόνο το τοπικό αντίγραφο αυτής της εφαρμογής. Τα δεδομένα του %s και του Mi Fitness παραμένουν. Οι εγγραφές εκτός του εύρους συγχρονισμού επιστρέφουν μόνο όταν αυτή η περίοδος συγχρονιστεί ξανά.</string>
     <string name="settings_local_data_erased">Τα τοπικά δεδομένα διαγράφηκαν</string>
     <string name="settings_erase_local_data_failed">Δεν ήταν δυνατή η διαγραφή των τοπικών δεδομένων. Δοκιμάστε ξανά.</string>
+    <string name="settings_export_local_data">Εξαγωγή τοπικών δεδομένων (CSV)</string>
+    <string name="settings_export_local_data_detail">Αποθηκεύστε ένα zip με αρχεία CSV με όλες τις συγχρονισμένες εγγραφές σε αυτήν τη συσκευή. Δεν μεταφορτώνεται τίποτα.</string>
+    <string name="settings_exporting_local_data">Προετοιμασία εξαγωγής…</string>
+    <string name="settings_export_local_data_empty">Δεν υπάρχουν ακόμη τοπικές εγγραφές για εξαγωγή.</string>
+    <string name="settings_export_local_data_failed">Δεν ήταν δυνατή η εξαγωγή τοπικών δεδομένων. Δοκιμάστε ξανά.</string>
     <string name="common_cancel">Ακύρωση</string>
     <string name="settings_section_appearance">Εμφάνιση</string>
     <string name="settings_dynamic_color">Δυναμικό χρώμα</string>

@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">מוחק רק את העותק המקומי של אפליקציה זו. הנתונים של %s ושל Mi Fitness נשארים. רשומות מחוץ לטווח הסנכרון יחזרו רק כשהתקופה ההיא תסונכרן שוב.</string>
     <string name="settings_local_data_erased">הנתונים המקומיים נמחקו</string>
     <string name="settings_erase_local_data_failed">לא ניתן היה למחוק נתונים מקומיים. נסו שוב.</string>
+    <string name="settings_export_local_data">ייצוא נתונים מקומיים (CSV)</string>
+    <string name="settings_export_local_data_detail">שמור קובץ zip של קבצי CSV עם כל הרשומות המסונכרנות המאוחסנות במכשיר זה. שום דבר לא מועלה.</string>
+    <string name="settings_exporting_local_data">מכין ייצוא…</string>
+    <string name="settings_export_local_data_empty">אין עדיין רשומות מקומיות לייצוא.</string>
+    <string name="settings_export_local_data_failed">לא ניתן לייצא נתונים מקומיים. נסה שוב.</string>
     <string name="common_cancel">ביטול</string>
     <string name="settings_section_appearance">מראה</string>
     <string name="settings_dynamic_color">צבע דינמי</string>

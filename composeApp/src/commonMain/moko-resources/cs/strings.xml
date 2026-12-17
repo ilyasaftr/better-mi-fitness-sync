@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Smaže pouze místní kopii této aplikace. Data v %s a Mi Fitness zůstanou. Záznamy mimo váš rozsah synchronizace se vrátí pouze tehdy, když se toto období znovu synchronizuje.</string>
     <string name="settings_local_data_erased">Místní data vymazána</string>
     <string name="settings_erase_local_data_failed">Místní data se nepodařilo vymazat. Zkuste to znovu.</string>
+    <string name="settings_export_local_data">Exportovat místní data (CSV)</string>
+    <string name="settings_export_local_data_detail">Uložte zip soubor s CSV soubory se všemi synchronizovanými záznamy v tomto zařízení. Nic se nenahrává.</string>
+    <string name="settings_exporting_local_data">Připravuje se export…</string>
+    <string name="settings_export_local_data_empty">Zatím nejsou žádné místní záznamy k exportu.</string>
+    <string name="settings_export_local_data_failed">Místní data se nepodařilo exportovat. Zkuste to znovu.</string>
     <string name="common_cancel">Zrušit</string>
     <string name="settings_section_appearance">Vzhled</string>
     <string name="settings_dynamic_color">Dynamická barva</string>

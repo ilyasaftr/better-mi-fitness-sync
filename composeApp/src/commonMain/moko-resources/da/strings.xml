@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Sletter kun denne apps lokale kopi. Data i %s og Mi Fitness forbliver. Poster uden for din synkroniseringsperiode vender kun tilbage, når den periode synkroniseres igen.</string>
     <string name="settings_local_data_erased">Lokale data slettet</string>
     <string name="settings_erase_local_data_failed">Kunne ikke slette lokale data. Prøv igen.</string>
+    <string name="settings_export_local_data">Eksporter lokale data (CSV)</string>
+    <string name="settings_export_local_data_detail">Gem en zip-fil med CSV-filer med alle synkroniserede poster på denne enhed. Intet uploades.</string>
+    <string name="settings_exporting_local_data">Forbereder eksport…</string>
+    <string name="settings_export_local_data_empty">Ingen lokale poster at eksportere endnu.</string>
+    <string name="settings_export_local_data_failed">Kunne ikke eksportere lokale data. Prøv igen.</string>
     <string name="common_cancel">Annuller</string>
     <string name="settings_section_appearance">Udseende</string>
     <string name="settings_dynamic_color">Dynamisk farve</string>

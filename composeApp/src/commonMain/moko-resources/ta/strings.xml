@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">இந்த ஆப்பின் உள்ளூர் நகலை மட்டுமே நீக்கும். %s மற்றும் Mi Fitness தரவு அப்படியே இருக்கும். உங்கள் ஒத்திசைவு வரம்பிற்கு வெளியே உள்ள பதிவுகள் அந்தக் காலம் மீண்டும் ஒத்திசையும் போது மட்டுமே திரும்பும்.</string>
     <string name="settings_local_data_erased">உள்ளூர் தரவு அழிக்கப்பட்டது</string>
     <string name="settings_erase_local_data_failed">உள்ளூர் தரவை அழிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.</string>
+    <string name="settings_export_local_data">உள்ளூர் தரவை ஏற்றுமதி செய் (CSV)</string>
+    <string name="settings_export_local_data_detail">இந்தச் சாதனத்தில் சேமிக்கப்பட்ட அனைத்து ஒத்திசைக்கப்பட்ட பதிவுகளுடன் CSV கோப்புகளின் zip ஐச் சேமிக்கவும். எதுவும் பதிவேற்றப்படாது.</string>
+    <string name="settings_exporting_local_data">ஏற்றுமதி தயாராகிறது…</string>
+    <string name="settings_export_local_data_empty">ஏற்றுமதி செய்ய இன்னும் உள்ளூர் பதிவுகள் இல்லை.</string>
+    <string name="settings_export_local_data_failed">உள்ளூர் தரவை ஏற்றுமதி செய்ய முடியவில்லை. மீண்டும் முயற்சிக்கவும்.</string>
     <string name="common_cancel">ரத்து செய்</string>
     <string name="settings_section_appearance">தோற்றம்</string>
     <string name="settings_dynamic_color">டைனமிக் நிறம்</string>

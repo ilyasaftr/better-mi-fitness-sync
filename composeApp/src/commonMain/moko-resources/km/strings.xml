@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">លុបតែច្បាប់ចម្លងក្នុងស្រុករបស់កម្មវិធីនេះប៉ុណ្ណោះ។ ទិន្នន័យ %s និង Mi Fitness នៅដដែល។ កំណត់ត្រានៅក្រៅចន្លោះពេលធ្វើសមកាលកម្មរបស់អ្នក នឹងត្រឡប់មកវិញតែនៅពេលរយៈពេលនោះធ្វើសមកាលកម្មម្តងទៀតប៉ុណ្ណោះ។</string>
     <string name="settings_local_data_erased">បានលុបទិន្នន័យក្នុងស្រុកហើយ</string>
     <string name="settings_erase_local_data_failed">មិនអាចលុបទិន្នន័យក្នុងស្រុកបានទេ។ សូមព្យាយាមម្តងទៀត។</string>
+    <string name="settings_export_local_data">នាំចេញទិន្នន័យក្នុងស្រុក (CSV)</string>
+    <string name="settings_export_local_data_detail">រក្សាទុក zip នៃឯកសារ CSV ដែលមានកំណត់ត្រាដែលបានធ្វើសមកាលកម្មទាំងអស់នៅលើឧបករណ៍នេះ។ គ្មានអ្វីត្រូវបានផ្ទុកឡើងទេ។</string>
+    <string name="settings_exporting_local_data">កំពុងរៀបចំការនាំចេញ…</string>
+    <string name="settings_export_local_data_empty">មិនទាន់មានកំណត់ត្រាក្នុងស្រុកសម្រាប់នាំចេញនៅឡើយទេ។</string>
+    <string name="settings_export_local_data_failed">មិនអាចនាំចេញទិន្នន័យក្នុងស្រុកបានទេ។ សូមព្យាយាមម្តងទៀត។</string>
     <string name="common_cancel">បោះបង់</string>
     <string name="settings_section_appearance">រូបរាង</string>
     <string name="settings_dynamic_color">ពណ៌ថាមវន្ត</string>

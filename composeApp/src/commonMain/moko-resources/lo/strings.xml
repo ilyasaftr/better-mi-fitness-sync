@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">ລຶບສຳເນົາໃນອຸປະກອນຂອງແອັບນີ້ເທົ່ານັ້ນ. ຂໍ້ມູນ %s ແລະ Mi Fitness ຍັງຢູ່. ບັນທຶກນອກຊ່ວງເວລາການຊິ້ງຂອງທ່ານຈະກັບມາສະເພາະເມື່ອຊ່ວງເວລານັ້ນຊິ້ງອີກຄັ້ງ.</string>
     <string name="settings_local_data_erased">ລຶບຂໍ້ມູນໃນອຸປະກອນແລ້ວ</string>
     <string name="settings_erase_local_data_failed">ບໍ່ສາມາດລຶບຂໍ້ມູນໃນອຸປະກອນໄດ້. ລອງໃໝ່.</string>
+    <string name="settings_export_local_data">ສົ່ງອອກຂໍ້ມູນພາຍໃນເຄື່ອງ (CSV)</string>
+    <string name="settings_export_local_data_detail">ບັນທຶກ zip ຂອງໄຟລ໌ CSV ທີ່ມີບັນທຶກທີ່ຊິ້ງທັງໝົດທີ່ເກັບໄວ້ໃນເຄື່ອງນີ້. ບໍ່ມີຫຍັງຖືກອັບໂຫຼດ.</string>
+    <string name="settings_exporting_local_data">ກຳລັງກະກຽມການສົ່ງອອກ…</string>
+    <string name="settings_export_local_data_empty">ຍັງບໍ່ມີບັນທຶກພາຍໃນເຄື່ອງໃຫ້ສົ່ງອອກ.</string>
+    <string name="settings_export_local_data_failed">ບໍ່ສາມາດສົ່ງອອກຂໍ້ມູນພາຍໃນເຄື່ອງໄດ້. ລອງໃໝ່.</string>
     <string name="common_cancel">ຍົກເລີກ</string>
     <string name="settings_section_appearance">ຮູບລັກສະນະ</string>
     <string name="settings_dynamic_color">ສີແບບໄດນາມິກ</string>

@@ -5,6 +5,7 @@ import com.bettermifitness.sync.health.HealthRecordIds
 import com.bettermifitness.sync.health.HealthRecordRef
 import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.health.HealthTimePolicy
+import com.bettermifitness.sync.health.WorkoutOverlapGeometry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
@@ -90,45 +91,59 @@ class HealthDestinationWriter(
         var result = DestinationWriteResult()
         val attempted = mutableSetOf<String>()
         while (true) {
-            // Rechecked per batch: a long backlog stops at the next
-            // batch boundary after logout; the rest stays pending.
+            while (true) {
+                // Rechecked per batch: a long backlog stops at the next
+                // batch boundary after logout; the rest stays pending.
+                if (!sessionFence()) {
+                    result += DestinationWriteResult(sessionChanged = true)
+                    break
+                }
+                val pending = store.pendingForDestination(
+                    accountId = accountId,
+                    limit = BATCH_SIZE,
+                    metrics = familyMetrics,
+                ).filterNot { it.record.fingerprint in attempted }
+                if (pending.isEmpty()) break
+                attempted += pending.map { it.record.fingerprint }
+                val batchResult = writeBatch(
+                    accountId,
+                    pending,
+                    workoutTimeoutMs,
+                    onWorkoutProgress,
+                    sessionFence,
+                )
+                result += batchResult
+                // A failed batch stays FAILED for the next sync; do not spin
+                // on it here. Other families still get their turn because the
+                // caller invokes this per metric.
+                if (batchResult.failed > 0 && CloudRecordMapper.METRIC_WORKOUTS !in familyMetrics) {
+                    break
+                }
+            }
+            // Range-replacement retirements (issue #106) delete their
+            // Health copies only after the replacement records are
+            // written; a failed write keeps the old records until the
+            // retry lands. This also runs when nothing was pending, so a
+            // process death between write and delete still migrates.
+            if (result.failed > 0 || result.sessionChanged) break
             if (!sessionFence()) {
                 result += DestinationWriteResult(sessionChanged = true)
                 break
             }
-            val pending = store.pendingForDestination(
-                accountId = accountId,
-                limit = BATCH_SIZE,
-                metrics = familyMetrics,
-            ).filterNot { it.record.fingerprint in attempted }
-            if (pending.isEmpty()) break
-            attempted += pending.map { it.record.fingerprint }
-            val batchResult = writeBatch(
-                accountId,
-                pending,
-                workoutTimeoutMs,
-                onWorkoutProgress,
-                sessionFence,
-            )
-            result += batchResult
-            // A failed batch stays FAILED for the next sync; do not spin
-            // on it here. Other families still get their turn because the
-            // caller invokes this per metric.
-            if (batchResult.failed > 0 && CloudRecordMapper.METRIC_WORKOUTS !in familyMetrics) {
+            val retirements = processRetirements(accountId, familyMetrics, sessionFence)
+            if (retirements.sessionChanged) {
+                result += DestinationWriteResult(sessionChanged = true)
                 break
             }
-        }
-        // Range-replacement retirements (issue #106) delete their
-        // Health copies only after the replacement records are
-        // written; a failed write keeps the old records until the
-        // retry lands. This also runs when nothing was pending, so a
-        // process death between write and delete still migrates.
-        if (result.failed == 0 && !result.sessionChanged) {
-            if (!sessionFence()) {
-                result += DestinationWriteResult(sessionChanged = true)
-            } else if (processRetirements(accountId, familyMetrics, sessionFence)) {
-                result += DestinationWriteResult(sessionChanged = true)
-            }
+            // A confirmed heart-rate retirement delete removes the
+            // whole Android window record; its surviving samples were
+            // requeued and rewrite the window in the next loop turn.
+            // They may already have been attempted in this pass, so
+            // their fingerprints leave the attempted set. The loop
+            // ends when a retirement pass requeues nothing, which is
+            // the steady state: rewritten windows retire nothing.
+            if (retirements.requeuedFingerprints.isEmpty()) break
+            attempted -= retirements.requeuedFingerprints
         }
         if (result.written > 0 || result.failed > 0 || result.unsupported > 0) {
             LocalStoreLog.info(
@@ -371,17 +386,21 @@ class HealthDestinationWriter(
      * could not be confirmed stays RETIRE_PENDING and retries on the
      * next sync instead of orphaning the Health copy.
      */
-    /** @return true when the session fence stopped the deletions. */
+    private class RetirementOutcome(
+        val sessionChanged: Boolean,
+        val requeuedFingerprints: Set<String> = emptySet(),
+    )
+
     private suspend fun processRetirements(
         accountId: String,
         familyMetrics: Set<String>,
         sessionFence: () -> Boolean,
-    ): Boolean {
+    ): RetirementOutcome {
         val retirePending = store.retirePending(accountId, familyMetrics)
-        if (retirePending.isEmpty()) return false
+        if (retirePending.isEmpty()) return RetirementOutcome(sessionChanged = false)
         // Deleting Health copies after logout is still a write for
         // the signed-out session; retirements stay RETIRE_PENDING.
-        if (!sessionFence()) return true
+        if (!sessionFence()) return RetirementOutcome(sessionChanged = true)
         val refs = retirePending.map { item ->
             HealthRecordRef(
                 metric = item.record.metric,
@@ -435,7 +454,163 @@ class HealthDestinationWriter(
             "destination-retire metrics=${familyMetrics.sorted()} " +
                 "retired=${confirmed.size} pending=${retirePending.size - confirmed.size}",
         )
-        return false
+        return RetirementOutcome(
+            sessionChanged = false,
+            requeuedFingerprints = requeueRetirementSiblings(
+                accountId,
+                familyMetrics,
+                confirmed,
+            ),
+        )
+    }
+
+    /**
+     * Requeues surviving siblings of confirmed retirements whose
+     * Health record is shared: the Android heart-rate window a
+     * retired sample belonged to, and the combined blood-pressure,
+     * temperature, or weight record a retired companion value was
+     * deleted with. Only groups whose retirements all confirmed
+     * requeue: rewriting while a retired record still shares the
+     * Health record would race the retry of its delete, which
+     * would then remove the rewritten record. The old record still
+     * holds the siblings until then.
+     */
+    private suspend fun requeueRetirementSiblings(
+        accountId: String,
+        familyMetrics: Set<String>,
+        confirmed: List<PendingDestinationRecord>,
+    ): Set<String> {
+        if (confirmed.isEmpty()) return emptySet()
+        val stillPending = store.retirePending(accountId, familyMetrics)
+        val requeued = mutableSetOf<String>()
+        if (CloudRecordMapper.METRIC_HEART_RATE in familyMetrics) {
+            val stillPendingWindows = stillPending
+                .filter { it.record.metric == CloudRecordMapper.METRIC_HEART_RATE }
+                .map { HealthRecordIds.heartRateWindowStart(it.record.timestampSeconds) }
+                .toSet()
+            val windows = confirmed
+                .filter { it.record.metric == CloudRecordMapper.METRIC_HEART_RATE }
+                .map { HealthRecordIds.heartRateWindowStart(it.record.timestampSeconds) }
+                .filterNot { it in stillPendingWindows }
+            if (windows.isNotEmpty()) {
+                requeued += store.requeueWrittenHeartRateWindows(accountId, windows)
+            }
+        }
+        val stillPendingTimestamps = stillPending
+            .groupBy { CloudRecordMapper.familyOf(it.record.metric) }
+            .mapValues { (_, items) ->
+                items.map { it.record.timestampSeconds }.toSet()
+            }
+        val combinedFamilies = setOf(
+            CloudRecordMapper.METRIC_WEIGHT,
+            CloudRecordMapper.METRIC_BLOOD_PRESSURE,
+            CloudRecordMapper.METRIC_TEMPERATURE,
+        )
+        val confirmedByFamily = confirmed
+            .filter {
+                CloudRecordMapper.familyOf(it.record.metric) in combinedFamilies
+            }
+            .groupBy { CloudRecordMapper.familyOf(it.record.metric) }
+        for ((family, items) in confirmedByFamily) {
+            val timestamps = items.map { it.record.timestampSeconds }
+                .filterNot {
+                    it in stillPendingTimestamps[family].orEmpty()
+                }
+            if (timestamps.isNotEmpty()) {
+                requeued += store.requeueWrittenSiblings(
+                    accountId = accountId,
+                    metrics = CloudRecordMapper.familyMetrics(family),
+                    timestamps = timestamps,
+                )
+            }
+        }
+        return requeued
+    }
+
+    /**
+     * Reconciles background heart-rate samples in a range against
+     * the heart-rate series of stored workouts overlapping it.
+     * Samples inside a workout series window retire flagged
+     * [CloudRecordMapper.FLAG_SUPPRESSED_BY_WORKOUT_HR] so the
+     * workout copy is the only one Health aggregation weights;
+     * flagged samples no stored workout covers any more (series
+     * shrank, workout corrected away) come back. Source-deleted
+     * tombstones carry no flag and never come back here. The
+     * retirement deletes, sibling window rewrites, and restored
+     * writes all run through [writePending] for the heart-rate
+     * family, so both insertion orders converge: background first
+     * retires after the workout lands, workout first keeps the
+     * background samples from ever being written.
+     */
+    suspend fun reconcileWorkoutHeartRate(
+        accountId: String,
+        rangeStartSeconds: Long,
+        rangeEndExclusiveSeconds: Long,
+        sessionFence: () -> Boolean = { true },
+    ): DestinationWriteResult {
+        if (!sessionFence()) return DestinationWriteResult(sessionChanged = true)
+        val workouts = store.recordsWithDestinationInRange(
+            accountId = accountId,
+            metric = CloudRecordMapper.METRIC_WORKOUTS,
+            rangeStartSeconds = rangeStartSeconds,
+            rangeEndExclusiveSeconds = rangeEndExclusiveSeconds,
+        ).filter {
+            it.state != DestinationState.RETIRED &&
+                it.state != DestinationState.RETIRE_PENDING
+        }.mapNotNull { CloudRecordMapper.toWorkoutPayload(it.record)?.session }
+        val windows = WorkoutOverlapGeometry.heartRateWindows(workouts)
+        val heartRate = store.recordsWithDestinationInRange(
+            accountId = accountId,
+            metric = CloudRecordMapper.METRIC_HEART_RATE,
+            rangeStartSeconds = rangeStartSeconds,
+            rangeEndExclusiveSeconds = rangeEndExclusiveSeconds,
+        )
+        val suppress = heartRate.filter { item ->
+            item.state != DestinationState.RETIRED &&
+                item.state != DestinationState.RETIRE_PENDING &&
+                windows.any { it.contains(item.record.timestampSeconds) }
+        }.map { it.record.fingerprint }
+        val restore = heartRate.filter { item ->
+            (item.state == DestinationState.RETIRED ||
+                item.state == DestinationState.RETIRE_PENDING) &&
+                item.record.flags and
+                CloudRecordMapper.FLAG_SUPPRESSED_BY_WORKOUT_HR != 0L &&
+                windows.none { it.contains(item.record.timestampSeconds) }
+        }.map { it.record.fingerprint }
+        if (suppress.isEmpty() && restore.isEmpty()) {
+            // Still run the family pass: retirements marked at ingest
+            // and pending samples from a failed write land here even
+            // when the stored set already agrees with the workouts.
+            return writePending(
+                accountId = accountId,
+                familyMetrics = setOf(CloudRecordMapper.METRIC_HEART_RATE),
+                sessionFence = sessionFence,
+            )
+        }
+        if (!sessionFence()) return DestinationWriteResult(sessionChanged = true)
+        if (suppress.isNotEmpty()) {
+            store.retireRecords(
+                accountId = accountId,
+                fingerprints = suppress,
+                flagToSet = CloudRecordMapper.FLAG_SUPPRESSED_BY_WORKOUT_HR,
+            )
+        }
+        if (restore.isNotEmpty()) {
+            store.unretireRecords(
+                accountId = accountId,
+                fingerprints = restore,
+                flagToClear = CloudRecordMapper.FLAG_SUPPRESSED_BY_WORKOUT_HR,
+            )
+        }
+        LocalStoreLog.info(
+            "destination-hr-reconcile suppressed=${suppress.size} restored=${restore.size} " +
+                "windows=${windows.size}",
+        )
+        return writePending(
+            accountId = accountId,
+            familyMetrics = setOf(CloudRecordMapper.METRIC_HEART_RATE),
+            sessionFence = sessionFence,
+        )
     }
 
     /** Deletes the previous Health copy of corrected records first. */
