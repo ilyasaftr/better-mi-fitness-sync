@@ -55,11 +55,15 @@ class HealthRecordIdsTest {
     }
 
     @Test
-    fun workoutAdjustmentBump_beatsAnyUnadjustedCounter() {
-        // Corrected values are always lower than the inflated ones they replace, so the
-        // bump must exceed every counterVersion reachable under the normalizer caps.
+    fun geometryEpochBump_beatsSubtractionEraVersions() {
+        // Pieces carry a new epoch above subtraction-era adjusted
+        // buckets (counterVersion + 1e12) and every unadjusted counter
+        // reachable under the normalizer caps.
         val maxPlausible = HealthRecordIds.counterVersion(200_000, 1_700_000_000L)
-        assertTrue(HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP > maxPlausible)
+        assertTrue(
+            HealthRecordIds.GEOMETRY_VERSION_EPOCH_BUMP >
+                maxPlausible + 1_000_000_000_000L,
+        )
     }
 
     @Test

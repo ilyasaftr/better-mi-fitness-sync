@@ -197,14 +197,18 @@ actual class HealthWriter : HealthStore {
             val start = NSDate.dateWithTimeIntervalSince1970(timestamp.toDouble())
             val end = NSDate.dateWithTimeIntervalSince1970((record.endTime ?: timestamp + 3599).toDouble())
             // Same syncIdentifier + version on re-sync → HealthKit replaces, no double-count.
-            // Workout-adjusted buckets carry a bump so the (lower) corrected value still
-            // overwrites previously synced inflated history (issue #51).
+            // Pieces split around workouts carry the geometry epoch so a
+            // corrected lower value still wins (issue #106).
             val metadata = mapOf<Any?, Any?>(
-                HKMetadataKeySyncIdentifier to HealthRecordIds.steps(timestamp) + ":15m",
+                HKMetadataKeySyncIdentifier to (if (record.workoutAdjusted) {
+                        HealthRecordIds.stepsPiece(timestamp, record.endTime ?: timestamp + 899)
+                    } else {
+                        HealthRecordIds.stepsBucket(timestamp)
+                    }),
                 HKMetadataKeySyncVersion to HealthRecordIds.counterVersion(
                     record.steps.toLong(),
                     timestamp,
-                ) + if (record.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                ) + HealthRecordIds.GEOMETRY_VERSION_EPOCH_BUMP,
             )
             HKQuantitySample.quantitySampleWithType(
                 quantityType = stepsType,
@@ -259,13 +263,17 @@ actual class HealthWriter : HealthStore {
                 startDate = NSDate.dateWithTimeIntervalSince1970(s.startTime.toDouble()),
                 endDate = NSDate.dateWithTimeIntervalSince1970(s.endTime.toDouble()),
                 metadata = mapOf<Any?, Any?>(
-                    HKMetadataKeySyncIdentifier to HealthRecordIds.distance(s.startTime) + ":15m",
-                    // Counter-based so mid-day growth still wins; adjusted buckets carry a
-                    // bump so the correction overwrites inflated history (issue #51).
+                    HKMetadataKeySyncIdentifier to (if (s.workoutAdjusted) {
+                        HealthRecordIds.distancePiece(s.startTime, s.endTime)
+                    } else {
+                        HealthRecordIds.distanceBucket(s.startTime)
+                    }),
+                    // Counter-based so mid-day growth still wins; pieces carry the geometry
+                    // epoch so corrections win (issue #106).
                     HKMetadataKeySyncVersion to HealthRecordIds.counterVersion(
                         (s.meters * 1000).roundToLong(),
                         s.startTime,
-                    ) + if (s.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                    ) + HealthRecordIds.GEOMETRY_VERSION_EPOCH_BUMP,
                 ),
             )
         }
@@ -287,13 +295,17 @@ actual class HealthWriter : HealthStore {
                 startDate = NSDate.dateWithTimeIntervalSince1970(s.startTime.toDouble()),
                 endDate = NSDate.dateWithTimeIntervalSince1970(s.endTime.toDouble()),
                 metadata = mapOf<Any?, Any?>(
-                    HKMetadataKeySyncIdentifier to HealthRecordIds.activeCalories(s.startTime) + ":15m",
-                    // Counter-based so mid-day growth still wins; adjusted buckets carry a
-                    // bump so the correction overwrites inflated history (issue #51).
+                    HKMetadataKeySyncIdentifier to (if (s.workoutAdjusted) {
+                        HealthRecordIds.activeCaloriesPiece(s.startTime, s.endTime)
+                    } else {
+                        HealthRecordIds.activeCaloriesBucket(s.startTime)
+                    }),
+                    // Counter-based so mid-day growth still wins; pieces carry the geometry
+                    // epoch so corrections win (issue #106).
                     HKMetadataKeySyncVersion to HealthRecordIds.counterVersion(
                         (s.kilocalories * 1000).roundToLong(),
                         s.startTime,
-                    ) + if (s.workoutAdjusted) HealthRecordIds.WORKOUT_ADJUSTMENT_VERSION_BUMP else 0L,
+                    ) + HealthRecordIds.GEOMETRY_VERSION_EPOCH_BUMP,
                 ),
             )
         }

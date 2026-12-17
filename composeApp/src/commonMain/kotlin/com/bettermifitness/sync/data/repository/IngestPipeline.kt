@@ -7,6 +7,7 @@ import com.bettermifitness.sync.data.localstore.LocalHealthRecord
 import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
 import com.bettermifitness.sync.data.localstore.LocalStoreLog
 import com.bettermifitness.sync.data.localstore.SyncRun
+import com.bettermifitness.sync.data.localstore.UpsertResult
 import com.bettermifitness.sync.health.HealthTimePolicy
 import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.CancellationException
@@ -42,6 +43,50 @@ internal class IngestPipeline(
         metricKey: String,
         fetchedCount: Int,
         records: List<LocalHealthRecord>,
+    ) = ingestAndWrite(run, metricKey, fetchedCount, records) { accountId, runId ->
+        ingestor.ingest(
+            accountId = accountId,
+            metricKey = metricKey,
+            fetchedCount = fetchedCount,
+            records = records.map { it.copy(ingestRunId = runId) },
+            source = run.source,
+        )
+    }
+
+    /**
+     * Range-replacement variant for background activity (issue #106):
+     * the records are the authoritative set for the range, omitted
+     * stored rows retire, and legacy tombstones migrate old Health
+     * IDs. The destination writer deletes retired Health copies
+     * after the replacement write succeeds.
+     */
+    suspend fun ingestReplacementAndDestinationWrite(
+        run: SyncRunState,
+        metricKey: String,
+        fetchedCount: Int,
+        records: List<LocalHealthRecord>,
+        rangeStartSeconds: Long,
+        rangeEndExclusiveSeconds: Long,
+        tombstones: List<LocalHealthRecord>,
+    ) = ingestAndWrite(run, metricKey, fetchedCount, records) { accountId, runId ->
+        ingestor.ingestReplacement(
+            accountId = accountId,
+            metricKey = metricKey,
+            fetchedCount = fetchedCount,
+            records = records.map { it.copy(ingestRunId = runId) },
+            source = run.source,
+            rangeStartSeconds = rangeStartSeconds,
+            rangeEndExclusiveSeconds = rangeEndExclusiveSeconds,
+            tombstones = tombstones.map { it.copy(ingestRunId = runId) },
+        )
+    }
+
+    private suspend fun ingestAndWrite(
+        run: SyncRunState,
+        metricKey: String,
+        fetchedCount: Int,
+        records: List<LocalHealthRecord>,
+        ingest: suspend (accountId: String, runId: String) -> UpsertResult,
     ) {
         val accountId = run.boundUserId ?: activeUserId()
             ?: throw IllegalStateException("Not logged in — call activate() first")
@@ -60,13 +105,7 @@ internal class IngestPipeline(
         var failed = 0
         var error: String? = null
         try {
-            val result = ingestor.ingest(
-                accountId = accountId,
-                metricKey = metricKey,
-                fetchedCount = fetchedCount,
-                records = records.map { it.copy(ingestRunId = runId) },
-                source = run.source,
-            )
+            val result = ingest(accountId, runId)
             inserted = result.inserted
             duplicates = result.duplicatesSkipped
             corrected = result.corrected

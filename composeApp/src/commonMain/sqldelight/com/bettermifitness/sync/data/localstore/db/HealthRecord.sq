@@ -141,14 +141,24 @@ ORDER BY timestampSeconds DESC;
 getRecordCount:
 SELECT COUNT(*) AS count
 FROM health_record
-WHERE accountId = ?;
+LEFT JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = ?
+  AND (record_destination.state IS NULL
+       OR record_destination.state NOT IN ('RETIRE_PENDING', 'RETIRED'));
 
 -- Newest data point in the store; the switch boundary when the user
 -- changes sync method (the new method ingests only after this).
 getLatestRecordTimestamp:
-SELECT MAX(COALESCE(endTimestampSeconds, timestampSeconds)) AS latest
+SELECT MAX(COALESCE(health_record.endTimestampSeconds, health_record.timestampSeconds)) AS latest
 FROM health_record
-WHERE accountId = ?;
+LEFT JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = ?
+  AND (record_destination.state IS NULL
+       OR record_destination.state NOT IN ('RETIRE_PENDING', 'RETIRED'));
 
 insertDestinationPending:
 INSERT OR IGNORE INTO record_destination (
@@ -284,21 +294,87 @@ WHERE health_record.accountId = :accountId
 -- companion value (body fat, diastolic, skin temperature) can be written
 -- together with the values that were already written.
 getRecordsByMetricsAtTimestamps:
-SELECT *
+SELECT health_record.*
 FROM health_record
-WHERE accountId = :accountId
-  AND metric IN :metrics
-  AND timestampSeconds IN :timestamps
-ORDER BY timestampSeconds;
+LEFT JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = :accountId
+  AND health_record.metric IN :metrics
+  AND health_record.timestampSeconds IN :timestamps
+  AND (record_destination.state IS NULL
+       OR record_destination.state NOT IN ('RETIRE_PENDING', 'RETIRED'))
+ORDER BY health_record.timestampSeconds;
 
 -- Records of one metric in a time range. The destination writer uses
 -- this to rewrite a whole Android heart-rate window when one sample in
 -- it was corrected, instead of replacing the window with that sample.
 getRecordsByMetricRange:
-SELECT *
+SELECT health_record.*
 FROM health_record
+LEFT JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = :accountId
+  AND health_record.metric = :metric
+  AND health_record.timestampSeconds >= :fromSeconds
+  AND health_record.timestampSeconds <= :toSeconds
+  AND (record_destination.state IS NULL
+       OR record_destination.state NOT IN ('RETIRE_PENDING', 'RETIRED'))
+ORDER BY health_record.timestampSeconds;
+
+-- Range replacement (issue #106): every record of one metric whose
+-- interval overlaps [rangeStart, rangeEndExclusive), with destination
+-- state. Stored ends are end-inclusive; a missing end is the start.
+getRecordsByMetricOverlapping:
+SELECT health_record.*, record_destination.state AS destinationState,
+       record_destination.needsRewrite AS destinationNeedsRewrite,
+       record_destination.externalId AS destinationExternalId,
+       record_destination.lastError AS destinationLastError
+FROM health_record
+JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = :accountId
+  AND health_record.metric = :metric
+  AND record_destination.destination = :destination
+  AND health_record.timestampSeconds < :rangeEndExclusive
+  AND COALESCE(health_record.endTimestampSeconds, health_record.timestampSeconds) >= :rangeStart
+ORDER BY health_record.timestampSeconds;
+
+-- Records retired by a range replacement whose Health copy still has
+-- to be deleted after the replacement write succeeds.
+getRetirePendingForDestination:
+SELECT health_record.*, record_destination.state AS destinationState,
+       record_destination.needsRewrite AS destinationNeedsRewrite,
+       record_destination.externalId AS destinationExternalId,
+       record_destination.lastError AS destinationLastError
+FROM health_record
+JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = :accountId
+  AND record_destination.destination = :destination
+  AND record_destination.state = 'RETIRE_PENDING'
+  AND health_record.metric IN :metrics
+ORDER BY health_record.timestampSeconds;
+
+-- Retirement state moves (RETIRE_PENDING, then RETIRED after the
+-- Health delete). The row stays as a tombstone so a duplicate
+-- re-ingest of the same record cannot resurrect it; the externalId
+-- is kept so an authoritative correction can still delete by ID.
+setDestinationState:
+UPDATE record_destination
+SET state = :state,
+    needsRewrite = 0,
+    lastError = NULL
 WHERE accountId = :accountId
-  AND metric = :metric
-  AND timestampSeconds >= :fromSeconds
-  AND timestampSeconds <= :toSeconds
-ORDER BY timestampSeconds;
+  AND recordFingerprint = :recordFingerprint
+  AND destination = :destination;
+
+setDestinationExternalId:
+UPDATE record_destination
+SET externalId = :externalId
+WHERE accountId = :accountId
+  AND recordFingerprint = :recordFingerprint
+  AND destination = :destination;

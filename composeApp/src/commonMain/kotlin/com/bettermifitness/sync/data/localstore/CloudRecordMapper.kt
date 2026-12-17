@@ -43,7 +43,7 @@ import kotlinx.serialization.Serializable
  */
 object CloudRecordMapper {
 
-    /** Interval value was reduced by workout-overlap subtraction (issue #51). */
+    /** Background piece split around a workout window (issue #106). */
     const val FLAG_WORKOUT_ADJUSTED = 1L
 
     const val METRIC_HEART_RATE = MetricKeys.HEART_RATE
@@ -181,11 +181,16 @@ object CloudRecordMapper {
         source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeSteps(records).map { record ->
         val start = record.date.toLong()
+        val end = record.endTime ?: start + STEP_BUCKET_END_OFFSET_SEC
         interval(
-            fingerprint = HealthRecordIds.steps(start) + ":15m",
+            fingerprint = if (record.workoutAdjusted) {
+                HealthRecordIds.stepsPiece(start, end)
+            } else {
+                HealthRecordIds.stepsBucket(start)
+            },
             metric = METRIC_STEPS,
             startSeconds = start,
-            endSeconds = record.endTime ?: start + STEP_BUCKET_END_OFFSET_SEC,
+            endSeconds = end,
             timezoneQuarterHours = record.tzIn15Min,
             value = record.steps.toDouble(),
             workoutAdjusted = record.workoutAdjusted,
@@ -202,7 +207,11 @@ object CloudRecordMapper {
         source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeDistance(samples).map { sample ->
         interval(
-            fingerprint = HealthRecordIds.distance(sample.startTime) + ":15m",
+            fingerprint = if (sample.workoutAdjusted) {
+                HealthRecordIds.distancePiece(sample.startTime, sample.endTime)
+            } else {
+                HealthRecordIds.distanceBucket(sample.startTime)
+            },
             metric = METRIC_DISTANCE,
             startSeconds = sample.startTime,
             endSeconds = sample.endTime,
@@ -222,7 +231,11 @@ object CloudRecordMapper {
         source: SyncMethod,
     ): List<LocalHealthRecord> = HealthDataNormalizer.normalizeActiveCalories(samples).map { sample ->
         interval(
-            fingerprint = HealthRecordIds.activeCalories(sample.startTime) + ":15m",
+            fingerprint = if (sample.workoutAdjusted) {
+                HealthRecordIds.activeCaloriesPiece(sample.startTime, sample.endTime)
+            } else {
+                HealthRecordIds.activeCaloriesBucket(sample.startTime)
+            },
             metric = METRIC_ACTIVE_CALORIES,
             startSeconds = sample.startTime,
             endSeconds = sample.endTime,
@@ -535,6 +548,39 @@ object CloudRecordMapper {
     }
 
     /**
+     * Tombstone for a legacy 15-minute bucket in a workout-affected
+     * range (issue #106 migration): created retire-pending when no
+     * local row exists, so the pre-local-store Health record is
+     * deleted by its :15m ID after the pieces are written. Value is
+     * null; it is never written as a sample.
+     */
+    fun legacyActivityTombstone(
+        metric: String,
+        bucketStartSeconds: Long,
+        observedAtSeconds: Long,
+        ingestRunId: String?,
+        source: SyncMethod,
+    ): LocalHealthRecord = LocalHealthRecord(
+        fingerprint = when (metric) {
+            METRIC_STEPS -> HealthRecordIds.stepsBucket(bucketStartSeconds)
+            METRIC_DISTANCE -> HealthRecordIds.distanceBucket(bucketStartSeconds)
+            METRIC_ACTIVE_CALORIES ->
+                HealthRecordIds.activeCaloriesBucket(bucketStartSeconds)
+            else -> throw IllegalArgumentException(
+                "No legacy activity bucket for metric: $metric",
+            )
+        },
+        metric = metric,
+        timestampSeconds = bucketStartSeconds,
+        endTimestampSeconds = bucketStartSeconds + STEP_BUCKET_END_OFFSET_SEC,
+        value = null,
+        source = source,
+        payloadJson = "",
+        observedAtSeconds = observedAtSeconds,
+        ingestRunId = ingestRunId,
+    )
+
+    /**
      * Every Health-side ID a correction rewrite should delete first.
      * Platforms filter to the IDs they actually wrote (e.g. Android heart
      * rate lives in 5-minute window records, iOS in per-sample records;
@@ -566,6 +612,29 @@ object CloudRecordMapper {
         )
         METRIC_BP_SYSTOLIC, METRIC_BP_DIASTOLIC, METRIC_BP_PULSE ->
             listOf(HealthRecordIds.bloodPressure(record.timestampSeconds))
+        // Activity: own piece/bucket ID plus the pre-15-minute hourly
+        // ID, which is never an active identity any more. The :15m
+        // bucket ID is deliberately not added for pieces: it may be
+        // the active replacement bucket, and legacy buckets retire
+        // through their own tombstone instead.
+        METRIC_STEPS -> listOf(
+            externalId(record),
+            HealthRecordIds.steps(
+                record.timestampSeconds - record.timestampSeconds.mod(3600L),
+            ),
+        )
+        METRIC_DISTANCE -> listOf(
+            externalId(record),
+            HealthRecordIds.distance(
+                record.timestampSeconds - record.timestampSeconds.mod(3600L),
+            ),
+        )
+        METRIC_ACTIVE_CALORIES -> listOf(
+            externalId(record),
+            HealthRecordIds.activeCalories(
+                record.timestampSeconds - record.timestampSeconds.mod(3600L),
+            ),
+        )
         else -> listOf(externalId(record))
     }
 

@@ -48,6 +48,46 @@ class CloudIngestor(
         return total
     }
 
+    /**
+     * Range-replacement ingest for background activity (issue #106):
+     * [records] is the authoritative set for the range, stored rows
+     * it omits retire, and [tombstones] migrate legacy Health IDs
+     * that have no local row yet. One transaction: the replacement
+     * and the retirement marks land together or not at all.
+     */
+    suspend fun ingestReplacement(
+        accountId: String,
+        metricKey: String,
+        fetchedCount: Int,
+        records: List<LocalHealthRecord>,
+        source: SyncMethod,
+        rangeStartSeconds: Long,
+        rangeEndExclusiveSeconds: Long,
+        tombstones: List<LocalHealthRecord>,
+    ): UpsertResult {
+        val result = store.replaceRange(
+            accountId = accountId,
+            metric = metricKey,
+            rangeStartSeconds = rangeStartSeconds,
+            rangeEndExclusiveSeconds = rangeEndExclusiveSeconds,
+            records = records.map { it.copy(source = source) },
+            tombstones = tombstones.map { it.copy(source = source) },
+        )
+        val upsert = result.upsert
+        val accounted = upsert.inserted + upsert.duplicatesSkipped + upsert.corrected
+        val line = "ingest-replace metric=$metricKey source=$source " +
+            "fetched=$fetchedCount mapped=${records.size} " +
+            "inserted=${upsert.inserted} duplicate=${upsert.duplicatesSkipped} " +
+            "corrected=${upsert.corrected} retired=${result.retired.size} " +
+            "range=[$rangeStartSeconds,$rangeEndExclusiveSeconds)"
+        if (accounted != records.size) {
+            LocalStoreLog.warn("MISMATCH $line accounted=$accounted")
+        } else {
+            LocalStoreLog.info(line)
+        }
+        return upsert
+    }
+
     companion object {
         /** Records per upsert transaction; bounds lock time on huge windows. */
         const val INGEST_CHUNK_SIZE = 1_000

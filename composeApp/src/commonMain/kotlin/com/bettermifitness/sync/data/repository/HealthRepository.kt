@@ -19,7 +19,10 @@ import com.bettermifitness.sync.data.localstore.SyncRun
 import com.bettermifitness.sync.data.parse.toRaw
 import com.bettermifitness.sync.data.preferences.NoOpSyncedWorkoutStore
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
+import com.bettermifitness.sync.health.BackgroundActivityMetric
 import com.bettermifitness.sync.health.HealthDataNormalizer
+import com.bettermifitness.sync.health.WorkoutExclusionWindow
+import com.bettermifitness.sync.health.WorkoutOverlapGeometry
 import com.bettermifitness.sync.health.HealthWeightReader
 import com.bettermifitness.sync.health.HealthTimePolicy
 import com.bettermifitness.sync.health.WeightCompositionSync
@@ -211,18 +214,6 @@ class HealthRepository(
         }
     }
 
-    private fun needsOverlapCorrection(enabled: Set<String>): Boolean =
-        "steps" in enabled || "distance" in enabled || "active_calories" in enabled
-
-    private suspend fun SharedFetch<List<WorkoutSession>>.getOrEmpty(): List<WorkoutSession> =
-        try {
-            get()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
-        }
-
     private suspend fun syncAllBoundInner(
         run: SyncRunState,
         from: String,
@@ -253,22 +244,21 @@ class HealthRepository(
                     fetchSemaphore.withPermit { fetchAllByTime(run, "steps", from, to) }
                 }
             } else null
-            // Sport records fetched once, shared by the steps/distance/calories
-            // overlap correction (issue #51: the hourly streams already contain
-            // workout-period values) and the workouts metric. SharedFetch keeps
-            // AuthExpired uncached so the workouts metric's auth retry refetches
-            // after a session refresh instead of observing the stale failure.
+            // Sport records fetched once, shared by the steps/distance/
+            // calories workout-window carve-out (issue #106: background
+            // minutes inside a workout are dropped before bucketing so
+            // background pieces never overlap workout summaries) and the
+            // workouts metric. SharedFetch keeps AuthExpired uncached so
+            // auth retry refetches instead of observing the stale failure.
+            // A sport fetch failure fails the activity metrics too:
+            // ingesting background without known workout windows would
+            // retire pieces and reintroduce the overlap.
             val sportWorkouts = if ("workouts" in enabled) {
                 SharedFetch {
                     fetchSemaphore.withPermit {
                         MiFitnessParsers.parseWorkouts(run.api.getSportRecordsByTime(activityFrom(from), to))
                     }
                 }
-            } else null
-            // Isolated failure: a fetch error only skips the correction; the
-            // workouts metric still observes (and reports) the same failure.
-            val overlapWorkouts = if (sportWorkouts != null && needsOverlapCorrection(enabled)) {
-                async { sportWorkouts.getOrEmpty() }
             } else null
             // HR rows (continuous plus manual spot checks) fetched once, shared with workouts.
             val hrRows = if ("heart_rate" in enabled || "workouts" in enabled) {
@@ -325,13 +315,13 @@ class HealthRepository(
                 async { syncHrv(run, sleepRows!!) }
             } else null
             val steps = if ("steps" in enabled) {
-                async { syncSteps(run, stepsRows!!, overlapWorkouts) }
+                async { syncSteps(run, stepsRows!!, sportWorkouts, from, to) }
             } else null
             val distance = if ("distance" in enabled) {
-                async { syncDistance(run, stepsRows!!, overlapWorkouts) }
+                async { syncDistance(run, stepsRows!!, sportWorkouts, from, to) }
             } else null
             val calories = if ("active_calories" in enabled) {
-                async { syncActiveCalories(run, from, to, overlapWorkouts) }
+                async { syncActiveCalories(run, from, to, sportWorkouts) }
             } else null
             val spo2 = if ("spo2" in enabled) {
                 async { syncSpO2(run, from, to, windowBound) }
@@ -370,7 +360,6 @@ class HealthRepository(
             // runMetric, and re-awaiting a failed producer would throw outside
             // aggregation, masking partial success. supervisorScope still
             // waits for child jobs before returning.
-            overlapWorkouts?.await()
             hrRows?.await()
             hrManualRows?.await()
             hrManualLatest?.await()
@@ -618,49 +607,130 @@ class HealthRepository(
             samples.size
         }
     }
+
+    /** Bucket-aligned authoritative range for activity replacement. */
+    private class ActivityRange(val startSec: Long, val endExclusiveSec: Long)
+
+    private fun activityRange(from: String, to: String): ActivityRange {
+        val start = Instant.parse(activityFrom(from)).epochSeconds
+        val toSec = Instant.parse(to).epochSeconds
+        val bucket = WorkoutOverlapGeometry.BUCKET_SEC
+        val end = if (toSec.mod(bucket) == 0L) {
+            toSec
+        } else {
+            toSec - toSec.mod(bucket) + bucket
+        }
+        return ActivityRange(start, maxOf(end, start))
+    }
+
+    private suspend fun exclusionWindows(
+        sportWorkouts: SharedFetch<List<WorkoutSession>>?,
+        metric: BackgroundActivityMetric,
+    ): List<WorkoutExclusionWindow> =
+        if (sportWorkouts == null) {
+            emptyList()
+        } else {
+            WorkoutOverlapGeometry.windows(sportWorkouts.get(), metric)
+        }
+
+    /**
+     * Legacy :15m tombstones for workout-affected buckets whose new
+     * set holds pieces (or nothing) instead of the legacy bucket, so
+     * pre-#106 Health records are deleted by ID after the write.
+     */
+    private fun legacyTombstones(
+        run: SyncRunState,
+        metricKey: String,
+        windows: List<WorkoutExclusionWindow>,
+        range: ActivityRange,
+        records: List<LocalHealthRecord>,
+    ): List<LocalHealthRecord> {
+        val activeLegacyBuckets = records
+            .filter { it.flags and CloudRecordMapper.FLAG_WORKOUT_ADJUSTED == 0L }
+            .map { WorkoutOverlapGeometry.bucketStart(it.timestampSeconds) }
+            .toSet()
+        return WorkoutOverlapGeometry.affectedBucketStarts(
+            windows,
+            range.startSec,
+            range.endExclusiveSec,
+        ).filter { it !in activeLegacyBuckets }.map { bucketStart ->
+            CloudRecordMapper.legacyActivityTombstone(
+                metric = metricKey,
+                bucketStartSeconds = bucketStart,
+                observedAtSeconds = observedAt(),
+                ingestRunId = null,
+                source = run.source,
+            )
+        }
+    }
+
     private suspend fun syncSteps(
         run: SyncRunState,
         stepsRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
-        overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
+        sportWorkouts: SharedFetch<List<WorkoutSession>>? = null,
+        from: String,
+        to: String,
     ) {
         runMetric(run, "steps") {
+            val windows = exclusionWindows(
+                sportWorkouts,
+                BackgroundActivityMetric.STEPS,
+            )
             val records = MiFitnessParsers.parseHourlySteps(
                 stepsRows.await().map { it.toRaw() },
+                windows,
             )
-            // Hourly stream already contains workout-period steps; subtract the overlap
-            // so Health totals don't double-count the per-workout step records (issue #51).
-            val adjusted = HealthDataNormalizer.subtractWorkoutSteps(
-                records,
-                overlapWorkouts?.await().orEmpty(),
+            val range = activityRange(from, to)
+            val mapped = CloudRecordMapper.steps(
+                records, observedAt(), null, source = run.source,
             )
-            pipeline.ingestAndDestinationWrite(run,
+            pipeline.ingestReplacementAndDestinationWrite(
+                run,
                 CloudRecordMapper.METRIC_STEPS,
-                adjusted.size,
-                CloudRecordMapper.steps(adjusted, observedAt(), null, source = run.source),
+                records.size,
+                mapped,
+                range.startSec,
+                range.endExclusiveSec,
+                legacyTombstones(
+                    run, CloudRecordMapper.METRIC_STEPS, windows, range, mapped,
+                ),
             )
-            adjusted.size
+            records.size
         }
     }
     private suspend fun syncDistance(
         run: SyncRunState,
         stepsRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
-        overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
+        sportWorkouts: SharedFetch<List<WorkoutSession>>? = null,
+        from: String,
+        to: String,
     ) {
         runMetric(run, "distance") {
+            val windows = exclusionWindows(
+                sportWorkouts,
+                BackgroundActivityMetric.DISTANCE,
+            )
             // Distance is embedded on the steps minute stream (bridge parity).
             val samples = MiFitnessParsers.parseHourlyDistanceFromSteps(
                 stepsRows.await().map { it.toRaw() },
+                windows,
             )
-            val adjusted = HealthDataNormalizer.subtractWorkoutDistance(
-                samples,
-                overlapWorkouts?.await().orEmpty(),
+            val range = activityRange(from, to)
+            val mapped = CloudRecordMapper.distance(
+                samples, observedAt(), null, source = run.source,
             )
-            pipeline.ingestAndDestinationWrite(run,
+            pipeline.ingestReplacementAndDestinationWrite(
+                run,
                 CloudRecordMapper.METRIC_DISTANCE,
-                adjusted.size,
-                CloudRecordMapper.distance(adjusted, observedAt(), null, source = run.source),
+                samples.size,
+                mapped,
+                range.startSec,
+                range.endExclusiveSec,
+                legacyTombstones(
+                    run, CloudRecordMapper.METRIC_DISTANCE, windows, range, mapped,
+                ),
             )
-            adjusted.size
+            samples.size
         }
     }
 
@@ -668,23 +738,38 @@ class HealthRepository(
         run: SyncRunState,
         from: String,
         to: String,
-        overlapWorkouts: kotlinx.coroutines.Deferred<List<WorkoutSession>>? = null,
+        sportWorkouts: SharedFetch<List<WorkoutSession>>? = null,
     ) {
         runMetric(run, "activeCalories") {
+            val windows = exclusionWindows(
+                sportWorkouts,
+                BackgroundActivityMetric.ACTIVE_CALORIES,
+            )
             val samples = MiFitnessParsers.parseHourlyActiveCalories(
                 fetchSemaphore.withPermit { fetchAllByTime(run, "calories", from, to) }
                     .map { it.toRaw() },
+                windows,
             )
-            val adjusted = HealthDataNormalizer.subtractWorkoutCalories(
-                samples,
-                overlapWorkouts?.await().orEmpty(),
+            val range = activityRange(from, to)
+            val mapped = CloudRecordMapper.activeCalories(
+                samples, observedAt(), null, source = run.source,
             )
-            pipeline.ingestAndDestinationWrite(run,
+            pipeline.ingestReplacementAndDestinationWrite(
+                run,
                 CloudRecordMapper.METRIC_ACTIVE_CALORIES,
-                adjusted.size,
-                CloudRecordMapper.activeCalories(adjusted, observedAt(), null, source = run.source),
+                samples.size,
+                mapped,
+                range.startSec,
+                range.endExclusiveSec,
+                legacyTombstones(
+                    run,
+                    CloudRecordMapper.METRIC_ACTIVE_CALORIES,
+                    windows,
+                    range,
+                    mapped,
+                ),
             )
-            adjusted.size
+            samples.size
         }
     }
 

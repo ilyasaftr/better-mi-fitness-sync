@@ -15,7 +15,6 @@ import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutRoutePoint
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.api.WorkoutTimedSample
-import kotlin.math.roundToInt
 
 /**
  * Pure helpers that sanitize Mi fitness payloads before platform health writes.
@@ -26,15 +25,6 @@ import kotlin.math.roundToInt
  */
 object HealthDataNormalizer {
 
-    private const val HOUR_SEC = 3600L
-
-    /**
-     * Floor for buckets reduced by workout-overlap subtraction: keeps the record alive
-     * through normalize (which drops non-positive values) so the corrected value
-     * overwrites previously synced inflated history instead of leaving it stale.
-     */
-    private const val MIN_ADJUSTED_STEPS = 1
-    private const val MIN_ADJUSTED_VALUE = 0.01
 
     /** Mi sometimes returns ms; HealthKit/HC expect seconds. */
     fun toEpochSeconds(raw: Long): Long {
@@ -102,146 +92,30 @@ object HealthDataNormalizer {
             )
         }
             .sortedBy { it.date.toLong() }
-            // Prefer higher step count for the same hour bucket (partial day re-sync).
-            .groupBy { it.date }
+            // Prefer higher step count for the same bounds (partial
+            // re-sync); pieces sharing a start keep separate bounds.
+            .groupBy { it.date to it.endTime }
             .map { (_, group) -> group.maxBy { it.steps } }
             .sortedBy { it.date.toLong() }
     }
 
-    /**
-     * Mi's per-minute `steps` stream already contains workout-period steps, while each
-     * workout also carries its own `totalSteps`, written as a separate record over the
-     * session window. Health platforms sum both, so workout days read high (issue #51).
-     * Subtract each session's steps from the hour buckets it overlaps (split
-     * proportionally to overlapped seconds). Per-workout records are untouched, so no
-     * workout detail is lost and hourly + workout totals equal the Mi total.
+    /*
+     * Geometry invariant (issue #106): background interval records and
+     * workout summary records of the same Health type must never
+     * overlap. Health Connect aggregation selects one record per time
+     * slice, so an overlapping background bucket masks the workout.
+     * Checklist for any new interval metric or writer change:
+     * 1. Carve workout windows out of per-minute rows at ingest
+     *    (MiFitnessParsers.bucketActivity), never subtract or prorate
+     *    a bucket value while keeping its bounds.
+     * 2. Only carve windows whose workout writes a summary of the same
+     *    Health type on this platform (WorkoutOverlapGeometry).
+     * 3. Piece identity is deterministic from piece bounds; a boundary
+     *    correction retires the old piece/bucket by ID (range
+     *    replacement in the local store), it does not just add a record.
+     * 4. Dedupe here is by full bounds (start + end), so pieces sharing
+     *    a start are not collapsed into one another.
      */
-    fun subtractWorkoutSteps(
-        records: List<StepsRecord>,
-        workouts: List<WorkoutSession>,
-    ): List<StepsRecord> {
-        if (records.isEmpty() || workouts.isEmpty()) return records
-        val buckets = OverlapBuckets(
-            starts = LongArray(records.size) { i ->
-                records[i].date.toLongOrNull()?.let { toEpochSeconds(it) } ?: 0L
-            },
-            ends = LongArray(records.size) { i ->
-                records[i].endTime?.let { toEpochSeconds(it) + 1 }
-                    ?: (records[i].date.toLongOrNull()?.let { toEpochSeconds(it) } ?: 0L) + HOUR_SEC
-            },
-            values = DoubleArray(records.size) { i -> records[i].steps.toDouble() },
-        )
-        allocateWorkoutOverlap(buckets, workouts) { it.totalSteps?.toDouble() }
-        return records.mapIndexed { i, r ->
-            if (!buckets.adjusted[i]) {
-                r
-            } else {
-                r.copy(
-                    steps = buckets.values[i].roundToInt().coerceAtLeast(MIN_ADJUSTED_STEPS),
-                    workoutAdjusted = true,
-                )
-            }
-        }
-    }
-
-    /**
-     * Same overlap correction as [subtractWorkoutSteps] for hourly distance, which rides
-     * on the same per-minute stream and overlaps per-workout `DistanceRecord`s.
-     */
-    fun subtractWorkoutDistance(
-        samples: List<DistanceSample>,
-        workouts: List<WorkoutSession>,
-    ): List<DistanceSample> {
-        if (samples.isEmpty() || workouts.isEmpty()) return samples
-        val buckets = OverlapBuckets(
-            starts = LongArray(samples.size) { i -> toEpochSeconds(samples[i].startTime) },
-            ends = LongArray(samples.size) { i -> toEpochSeconds(samples[i].endTime) + 1 },
-            values = DoubleArray(samples.size) { i -> samples[i].meters },
-        )
-        allocateWorkoutOverlap(buckets, workouts) { it.distanceMeters }
-        return samples.mapIndexed { i, s ->
-            if (!buckets.adjusted[i]) {
-                s
-            } else {
-                s.copy(
-                    meters = buckets.values[i].coerceAtLeast(MIN_ADJUSTED_VALUE),
-                    workoutAdjusted = true,
-                )
-            }
-        }
-    }
-
-    /**
-     * Same overlap correction as [subtractWorkoutSteps] for hourly active calories,
-     * which overlap per-workout `ActiveCaloriesBurnedRecord`s.
-     */
-    fun subtractWorkoutCalories(
-        samples: List<ActiveCaloriesSample>,
-        workouts: List<WorkoutSession>,
-    ): List<ActiveCaloriesSample> {
-        if (samples.isEmpty() || workouts.isEmpty()) return samples
-        val buckets = OverlapBuckets(
-            starts = LongArray(samples.size) { i -> toEpochSeconds(samples[i].startTime) },
-            ends = LongArray(samples.size) { i -> toEpochSeconds(samples[i].endTime) + 1 },
-            values = DoubleArray(samples.size) { i -> samples[i].kilocalories },
-        )
-        allocateWorkoutOverlap(buckets, workouts) { it.caloriesKcal }
-        return samples.mapIndexed { i, s ->
-            if (!buckets.adjusted[i]) {
-                s
-            } else {
-                s.copy(
-                    kilocalories = buckets.values[i].coerceAtLeast(MIN_ADJUSTED_VALUE),
-                    workoutAdjusted = true,
-                )
-            }
-        }
-    }
-
-    /** Hour-bucket intervals for steps default to `[start, start + 3600)`. */
-    private class OverlapBuckets(
-        val starts: LongArray,
-        val ends: LongArray = LongArray(starts.size) { i -> starts[i] + HOUR_SEC },
-        val values: DoubleArray,
-        val adjusted: BooleanArray = BooleanArray(starts.size),
-    )
-
-    private fun allocateWorkoutOverlap(
-        buckets: OverlapBuckets,
-        workouts: List<WorkoutSession>,
-        amountOf: (WorkoutSession) -> Double?,
-    ) {
-        for (w in workouts) {
-            val amount = amountOf(w)?.takeIf { it > 0 } ?: continue
-            val start = toEpochSeconds(w.startTime)
-            val end = toEpochSeconds(w.endTime)
-            if (end <= start) continue
-            val overlaps = DoubleArray(buckets.starts.size) { i ->
-                (minOf(end, buckets.ends[i]) - maxOf(start, buckets.starts[i])).coerceAtLeast(0).toDouble()
-            }
-            deductOverlap(buckets, overlaps, amount)
-        }
-    }
-
-    private fun deductOverlap(buckets: OverlapBuckets, overlaps: DoubleArray, amount: Double) {
-        // Empty intervals carry no activity. Redistribute any deduction that exceeds
-        // one interval's value across the remaining overlapping intervals.
-        var remaining = amount
-        while (remaining > 0.0001) {
-            val active = overlaps.indices.filter { overlaps[it] > 0 && buckets.values[it] > 0 }
-            val duration = active.sumOf { overlaps[it] }
-            if (duration == 0.0) break
-            var deducted = 0.0
-            for (i in active) {
-                val share = minOf(buckets.values[i], remaining * overlaps[i] / duration)
-                buckets.values[i] -= share
-                buckets.adjusted[i] = true
-                deducted += share
-            }
-            if (deducted <= 0) break
-            remaining -= deducted
-        }
-    }
 
     fun normalizeSleep(
         sessions: List<SleepSession>,
@@ -414,7 +288,7 @@ object HealthDataNormalizer {
             )
         }
             .sortedBy { it.startTime }
-            .groupBy { it.startTime }
+            .groupBy { it.startTime to it.endTime }
             .map { (_, group) -> group.maxBy { it.meters } }
             .sortedBy { it.startTime }
 
@@ -437,7 +311,7 @@ object HealthDataNormalizer {
             )
         }
             .sortedBy { it.startTime }
-            .groupBy { it.startTime }
+            .groupBy { it.startTime to it.endTime }
             .map { (_, group) -> group.maxBy { it.kilocalories } }
             .sortedBy { it.startTime }
 

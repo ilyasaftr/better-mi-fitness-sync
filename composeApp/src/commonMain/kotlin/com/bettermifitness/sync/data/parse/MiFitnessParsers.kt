@@ -18,6 +18,8 @@ import com.bettermifitness.sync.data.api.Vo2MaxSample
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.api.WorkoutTimedSample
+import com.bettermifitness.sync.health.WorkoutExclusionWindow
+import com.bettermifitness.sync.health.WorkoutOverlapGeometry
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.doubleOrNull
@@ -188,93 +190,164 @@ object MiFitnessParsers {
         }
     }
 
+    /** One background piece: true bounds, summed minute values. */
+    private class ActivityPiece(
+        val startSec: Long,
+        /** End-inclusive, matching the stored interval convention. */
+        val endSec: Long,
+        val value: Double,
+        val tzIn15Min: Int?,
+        /** True when split around a workout window (issue #106). */
+        val split: Boolean,
+    )
+
+    /**
+     * Bucket per-minute rows into 15-minute background records, carving
+     * out [exclusionWindows] (issue #106). A bucket no workout touches
+     * keeps its legacy bounds and identity. A touched bucket becomes
+     * pieces of the minutes outside every window: minute rows whose
+     * [time, time + 60) intersects a window are dropped, never
+     * subtracted or prorated, and pieces split at minute gaps so their
+     * bounds never span a workout. The workout summary record carries
+     * the workout-period value, so background + workout neither overlap
+     * nor double-count.
+     */
+    private fun bucketActivity(
+        rows: List<Pair<MinuteRow, Double>>,
+        exclusionWindows: List<WorkoutExclusionWindow>,
+    ): List<ActivityPiece> {
+        val bucketSec = WorkoutOverlapGeometry.BUCKET_SEC
+        val minuteSec = WorkoutOverlapGeometry.MINUTE_SEC
+        val pieces = mutableListOf<ActivityPiece>()
+        val byBucket = rows.sortedBy { it.first.time }
+            .groupBy { (row, _) -> WorkoutOverlapGeometry.bucketStart(row.time) }
+        for ((bucketStart, bucketRows) in byBucket.entries.sortedBy { it.key }) {
+            val bucketEndExclusive = bucketStart + bucketSec
+            val touched = exclusionWindows.any {
+                it.intersects(bucketStart, bucketEndExclusive)
+            }
+            if (!touched) {
+                pieces += ActivityPiece(
+                    startSec = bucketStart,
+                    endSec = bucketEndExclusive - 1,
+                    value = bucketRows.sumOf { it.second },
+                    tzIn15Min = bucketRows.firstNotNullOfOrNull {
+                        it.first.obj.miTimezoneOrNull()
+                    },
+                    split = false,
+                )
+                continue
+            }
+            val kept = bucketRows.filter { (row, _) ->
+                exclusionWindows.none {
+                    it.intersects(row.time, row.time + minuteSec)
+                }
+            }
+            var pieceRows = mutableListOf<Pair<MinuteRow, Double>>()
+            fun flushPiece() {
+                if (pieceRows.isEmpty()) return
+                val start = pieceRows.first().first.time
+                val endExclusive = minOf(
+                    bucketEndExclusive,
+                    pieceRows.last().first.time + minuteSec,
+                )
+                pieces += ActivityPiece(
+                    startSec = start,
+                    // A minute starting in the bucket last second would
+                    // otherwise produce a zero-length interval.
+                    endSec = maxOf(start + 1, endExclusive - 1),
+                    value = pieceRows.sumOf { it.second },
+                    tzIn15Min = pieceRows.firstNotNullOfOrNull {
+                        it.first.obj.miTimezoneOrNull()
+                    },
+                    split = true,
+                )
+                pieceRows = mutableListOf()
+            }
+            for (entry in kept) {
+                val previous = pieceRows.lastOrNull()
+                if (previous != null &&
+                    entry.first.time > previous.first.time + minuteSec
+                ) {
+                    flushPiece()
+                }
+                pieceRows += entry
+            }
+            flushPiece()
+        }
+        return pieces.filter { it.value > 0 }.sortedBy { it.startSec }
+    }
+
     /**
      * Mi records per-minute step deltas; bucket into 15-minute samples.
-     * Parallel phone-mirror rows are deduplicated per minute first (issue #62).
+     * Parallel phone-mirror rows are deduplicated per minute first
+     * (issue #62), and minutes inside [exclusionWindows] are dropped
+     * before bucketing (issue #106).
      */
-    fun parseHourlySteps(entries: List<RawFitnessEntry>): List<StepsRecord> {
-        val byHour = HashMap<Long, Int>()
-        val tzByHour = HashMap<Long, Int>()
+    fun parseHourlySteps(
+        entries: List<RawFitnessEntry>,
+        exclusionWindows: List<WorkoutExclusionWindow> = emptyList(),
+    ): List<StepsRecord> {
         val rows = dedupeMinuteRows(entries) { obj ->
             obj["steps"]?.jsonPrimitive?.int?.toDouble()
         }
-        for ((row, steps) in rows.sortedBy { it.first.time }) {
-            val hourStart = row.time - row.time.mod(900L)
-            byHour[hourStart] = (byHour[hourStart] ?: 0) + steps.toInt()
-            if (hourStart !in tzByHour) {
-                row.obj.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
-            }
-        }
-        return byHour.entries
-            .filter { it.value > 0 }
-            .map { (hour, steps) ->
-                StepsRecord(
-                    date = hour.toString(),
-                    steps = steps,
-                    endTime = hour + 899,
-                    tzIn15Min = tzByHour[hour],
-                )
-            }
+        return bucketActivity(rows, exclusionWindows).map { piece ->
+            StepsRecord(
+                date = piece.startSec.toString(),
+                steps = piece.value.toInt(),
+                endTime = piece.endSec,
+                tzIn15Min = piece.tzIn15Min,
+                workoutAdjusted = piece.split,
+            )
+        }.filter { it.steps > 0 }
     }
 
     /**
-     * Distance often rides on the same per-minute `steps` stream (`distance` field, meters).
-     * Bucket into 15-minute intervals for Health writes. Deduplicated per minute
-     * across `sid` streams like steps (issue #62).
+     * Distance often rides on the same per-minute `steps` stream
+     * (`distance` field, meters). Bucket into 15-minute intervals for
+     * Health writes. Deduplicated per minute across `sid` streams like
+     * steps (issue #62); workout minutes dropped like steps (#106).
      */
-    fun parseHourlyDistanceFromSteps(entries: List<RawFitnessEntry>): List<DistanceSample> {
-        val byHour = HashMap<Long, Double>()
-        val tzByHour = HashMap<Long, Int>()
+    fun parseHourlyDistanceFromSteps(
+        entries: List<RawFitnessEntry>,
+        exclusionWindows: List<WorkoutExclusionWindow> = emptyList(),
+    ): List<DistanceSample> {
         val rows = dedupeMinuteRows(entries) { obj ->
             obj.doubleField("distance")?.takeIf { it > 0 }
         }
-        for ((row, meters) in rows.sortedBy { it.first.time }) {
-            val hourStart = row.time - row.time.mod(900L)
-            byHour[hourStart] = (byHour[hourStart] ?: 0.0) + meters
-            if (hourStart !in tzByHour) {
-                row.obj.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
-            }
+        return bucketActivity(rows, exclusionWindows).map { piece ->
+            DistanceSample(
+                startTime = piece.startSec,
+                endTime = piece.endSec,
+                meters = piece.value,
+                tzIn15Min = piece.tzIn15Min,
+                workoutAdjusted = piece.split,
+            )
         }
-        return byHour.entries
-            .filter { it.value > 0 }
-            .map { (hour, meters) ->
-                DistanceSample(
-                    startTime = hour,
-                    endTime = hour + 899,
-                    meters = meters,
-                    tzIn15Min = tzByHour[hour],
-                )
-            }
     }
 
     /**
-     * Active energy from the dedicated `calories` key (kcal). Deduplicated
-     * per minute across `sid` streams like steps (issue #62): the phone
-     * mirror can carry the same minute's calories as the wearable.
+     * Active energy from the dedicated `calories` key (kcal).
+     * Deduplicated per minute across `sid` streams like steps (issue
+     * #62): the phone mirror can carry the same minute calories as the
+     * wearable. Workout minutes dropped like steps (issue #106).
      */
-    fun parseHourlyActiveCalories(entries: List<RawFitnessEntry>): List<ActiveCaloriesSample> {
-        val byHour = HashMap<Long, Double>()
-        val tzByHour = HashMap<Long, Int>()
+    fun parseHourlyActiveCalories(
+        entries: List<RawFitnessEntry>,
+        exclusionWindows: List<WorkoutExclusionWindow> = emptyList(),
+    ): List<ActiveCaloriesSample> {
         val rows = dedupeMinuteRows(entries, fallbackToEntryTime = true) { obj ->
             obj.doubleField("calories")?.takeIf { it > 0 }
         }
-        for ((row, kcal) in rows.sortedBy { it.first.time }) {
-            val hourStart = row.time - row.time.mod(900L)
-            byHour[hourStart] = (byHour[hourStart] ?: 0.0) + kcal
-            if (hourStart !in tzByHour) {
-                row.obj.miTimezoneOrNull()?.let { tzByHour[hourStart] = it }
-            }
+        return bucketActivity(rows, exclusionWindows).map { piece ->
+            ActiveCaloriesSample(
+                startTime = piece.startSec,
+                endTime = piece.endSec,
+                kilocalories = piece.value,
+                tzIn15Min = piece.tzIn15Min,
+                workoutAdjusted = piece.split,
+            )
         }
-        return byHour.entries
-            .filter { it.value > 0 }
-            .map { (hour, kcal) ->
-                ActiveCaloriesSample(
-                    startTime = hour,
-                    endTime = hour + 899,
-                    kilocalories = kcal,
-                    tzIn15Min = tzByHour[hour],
-                )
-            }
     }
 
     fun parseWeightMeasurements(entries: List<RawFitnessEntry>): List<WeightMeasurement> =

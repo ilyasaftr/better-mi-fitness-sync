@@ -40,7 +40,7 @@ class LocalHealthRecordStore(
         var corrected = 0
         queries.transaction {
             for (record in records) {
-                when (upsertOne(accountId, record, destination)) {
+                when (upsertOne(accountId, record, destination).outcome) {
                     UpsertOutcome.INSERTED -> inserted++
                     UpsertOutcome.DUPLICATE -> duplicates++
                     UpsertOutcome.CORRECTED -> corrected++
@@ -50,11 +50,18 @@ class LocalHealthRecordStore(
         UpsertResult(inserted = inserted, duplicatesSkipped = duplicates, corrected = corrected)
     }
 
+    private class UpsertOneResult(
+        val outcome: UpsertOutcome,
+        /** Stored fingerprint the record landed on. */
+        val fingerprint: String,
+    )
+
     private fun upsertOne(
         accountId: String,
         input: LocalHealthRecord,
         destination: RecordDestination,
-    ): UpsertOutcome {
+        allowResurrectRetired: Boolean = false,
+    ): UpsertOneResult {
         // Point samples have no interval; drop any stray end time so
         // identity and content comparison agree.
         val record = if (RecordIdentity.isPointMetric(input.metric)) {
@@ -87,14 +94,32 @@ class LocalHealthRecordStore(
                 observedAtSeconds = record.observedAtSeconds,
             )
             queries.insertDestinationPending(accountId, record.fingerprint, destination.name)
-            return UpsertOutcome.INSERTED
+            return UpsertOneResult(UpsertOutcome.INSERTED, record.fingerprint)
+        }
+
+        // A retired tombstone only comes back through an authoritative
+        // range replacement containing it; a plain re-ingest, even with
+        // a different value, must not resurrect it next to its
+        // replacement (issue #106).
+        if (!allowResurrectRetired) {
+            val state = queries.getDestination(
+                accountId,
+                existing.fingerprint,
+                destination.name,
+            ).executeAsOneOrNull()?.state
+                ?.let { DestinationState.fromStorage(it) }
+            if (state == DestinationState.RETIRE_PENDING ||
+                state == DestinationState.RETIRED
+            ) {
+                return UpsertOneResult(UpsertOutcome.DUPLICATE, existing.fingerprint)
+            }
         }
 
         if (existing.toLocalHealthRecord().hasSameContentAs(record)) {
             // Make sure the destination row exists; INSERT OR IGNORE keeps
             // an already-written row written.
             queries.insertDestinationPending(accountId, existing.fingerprint, destination.name)
-            return UpsertOutcome.DUPLICATE
+            return UpsertOneResult(UpsertOutcome.DUPLICATE, existing.fingerprint)
         }
 
         // Correction: keep the stored fingerprint as row identity (the
@@ -120,7 +145,226 @@ class LocalHealthRecordStore(
         )
         queries.insertDestinationPending(accountId, existing.fingerprint, destination.name)
         queries.resetDestinationToPending(accountId, existing.fingerprint, destination.name)
-        return UpsertOutcome.CORRECTED
+        return UpsertOneResult(UpsertOutcome.CORRECTED, existing.fingerprint)
+    }
+
+
+    /**
+     * Authoritative replacement of one metric over a time range
+     * (issue #106). [records] is the complete new set for the range
+     * (records outside it are upserted but retire nothing); stored
+     * records overlapping the range that the new set does not contain
+     * are marked RETIRE_PENDING, so the destination writer deletes
+     * their Health copies after the replacement write succeeds and
+     * they stay as tombstones a duplicate re-ingest cannot resurrect.
+     * [tombstones] are legacy-identity rows to create retire-pending
+     * when no local row exists yet (pre-local-store Health records),
+     * so their Health copies are deleted by ID as migration.
+     * A record in the new set that matches a retired row un-retires
+     * it: the replacement set is authoritative for the range.
+     */
+    suspend fun replaceRange(
+        accountId: String,
+        metric: String,
+        rangeStartSeconds: Long,
+        rangeEndExclusiveSeconds: Long,
+        records: List<LocalHealthRecord>,
+        tombstones: List<LocalHealthRecord> = emptyList(),
+        destination: RecordDestination = RecordDestination.HEALTH,
+    ): RangeReplaceResult = mutex.withLock {
+        var inserted = 0
+        var duplicates = 0
+        var corrected = 0
+        val retired = mutableListOf<PendingDestinationRecord>()
+        queries.transaction {
+            val overlapping = queries.getRecordsByMetricOverlapping(
+                accountId = accountId,
+                metric = metric,
+                destination = destination.name,
+                rangeEndExclusive = rangeEndExclusiveSeconds,
+                rangeStart = rangeStartSeconds,
+            ).executeAsList().map { row ->
+                PendingDestinationRecord(
+                    record = LocalHealthRecord(
+                        fingerprint = row.fingerprint,
+                        metric = row.metric,
+                        timestampSeconds = row.timestampSeconds,
+                        endTimestampSeconds = row.endTimestampSeconds,
+                        timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
+                        value = row.metricValue,
+                        source = SyncMethod.fromStorage(row.source),
+                        payloadJson = row.payloadJson,
+                        observedAtSeconds = row.observedAtSeconds,
+                        deviceId = row.deviceId,
+                        fileId = row.fileId,
+                        ingestRunId = row.ingestRunId,
+                        flags = row.flags,
+                        identityHash = row.identityHash,
+                    ),
+                    destination = destination,
+                    state = DestinationState.fromStorage(row.destinationState),
+                    needsRewrite = row.destinationNeedsRewrite != 0L,
+                    externalId = row.destinationExternalId,
+                    lastError = row.destinationLastError,
+                )
+            }
+            val matched = mutableSetOf<String>()
+            for (record in records) {
+                val result = upsertOne(
+                    accountId, record, destination, allowResurrectRetired = true,
+                )
+                matched += result.fingerprint
+                val state = queries.getDestination(
+                    accountId,
+                    result.fingerprint,
+                    destination.name,
+                ).executeAsOneOrNull()?.state
+                    ?.let { DestinationState.fromStorage(it) }
+                val wasRetired = state == DestinationState.RETIRE_PENDING ||
+                    state == DestinationState.RETIRED
+                if (wasRetired) {
+                    queries.resetDestinationToPending(
+                        accountId,
+                        result.fingerprint,
+                        destination.name,
+                    )
+                }
+                when {
+                    result.outcome == UpsertOutcome.INSERTED -> inserted++
+                    wasRetired || result.outcome == UpsertOutcome.CORRECTED ->
+                        corrected++
+                    else -> duplicates++
+                }
+            }
+            for (existing in overlapping) {
+                if (existing.record.fingerprint in matched) continue
+                if (existing.state == DestinationState.RETIRED) continue
+                queries.setDestinationState(
+                    state = DestinationState.RETIRE_PENDING.name,
+                    accountId = accountId,
+                    recordFingerprint = existing.record.fingerprint,
+                    destination = destination.name,
+                )
+                retired += existing.copy(state = DestinationState.RETIRE_PENDING)
+            }
+            for (tombstone in tombstones) {
+                val identityHash = RecordIdentity.identityHash(accountId, tombstone)
+                val existing = queries.getRecordByIdentityHash(accountId, identityHash)
+                    .executeAsOneOrNull()
+                    ?: queries.getRecordByFingerprint(accountId, tombstone.fingerprint)
+                        .executeAsOneOrNull()
+                if (existing != null) continue
+                queries.insertRecord(
+                    accountId = accountId,
+                    fingerprint = tombstone.fingerprint,
+                    identityHash = identityHash,
+                    deviceId = tombstone.deviceId,
+                    fileId = tombstone.fileId,
+                    ingestRunId = tombstone.ingestRunId,
+                    metric = tombstone.metric,
+                    timestampSeconds = tombstone.timestampSeconds,
+                    endTimestampSeconds = tombstone.endTimestampSeconds,
+                    timezoneQuarterHours = tombstone.timezoneQuarterHours?.toLong(),
+                    metricValue = tombstone.value,
+                    source = tombstone.source.name,
+                    payloadJson = tombstone.payloadJson,
+                    flags = tombstone.flags,
+                    observedAtSeconds = tombstone.observedAtSeconds,
+                )
+                queries.insertDestinationPending(
+                    accountId,
+                    tombstone.fingerprint,
+                    destination.name,
+                )
+                queries.setDestinationExternalId(
+                    externalId = tombstone.fingerprint,
+                    accountId = accountId,
+                    recordFingerprint = tombstone.fingerprint,
+                    destination = destination.name,
+                )
+                queries.setDestinationState(
+                    state = DestinationState.RETIRE_PENDING.name,
+                    accountId = accountId,
+                    recordFingerprint = tombstone.fingerprint,
+                    destination = destination.name,
+                )
+                retired += PendingDestinationRecord(
+                    record = tombstone,
+                    destination = destination,
+                    state = DestinationState.RETIRE_PENDING,
+                    needsRewrite = false,
+                    externalId = tombstone.fingerprint,
+                    lastError = null,
+                )
+            }
+        }
+        RangeReplaceResult(
+            upsert = UpsertResult(
+                inserted = inserted,
+                duplicatesSkipped = duplicates,
+                corrected = corrected,
+            ),
+            retired = retired,
+        )
+    }
+
+    /** Retired rows whose Health copy still has to be deleted. */
+    suspend fun retirePending(
+        accountId: String,
+        metrics: Set<String>,
+        destination: RecordDestination = RecordDestination.HEALTH,
+    ): List<PendingDestinationRecord> = mutex.withLock {
+        if (metrics.isEmpty()) {
+            emptyList()
+        } else {
+            queries.getRetirePendingForDestination(
+                accountId = accountId,
+                destination = destination.name,
+                metrics = metrics,
+            ).executeAsList().map { row ->
+                PendingDestinationRecord(
+                    record = LocalHealthRecord(
+                        fingerprint = row.fingerprint,
+                        metric = row.metric,
+                        timestampSeconds = row.timestampSeconds,
+                        endTimestampSeconds = row.endTimestampSeconds,
+                        timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
+                        value = row.metricValue,
+                        source = SyncMethod.fromStorage(row.source),
+                        payloadJson = row.payloadJson,
+                        observedAtSeconds = row.observedAtSeconds,
+                        deviceId = row.deviceId,
+                        fileId = row.fileId,
+                        ingestRunId = row.ingestRunId,
+                        flags = row.flags,
+                        identityHash = row.identityHash,
+                    ),
+                    destination = destination,
+                    state = DestinationState.fromStorage(row.destinationState),
+                    needsRewrite = row.destinationNeedsRewrite != 0L,
+                    externalId = row.destinationExternalId,
+                    lastError = row.destinationLastError,
+                )
+            }
+        }
+    }
+
+    /** Health copies deleted; rows stay as RETIRED tombstones. */
+    suspend fun finalizeRetired(
+        accountId: String,
+        fingerprints: Collection<String>,
+        destination: RecordDestination = RecordDestination.HEALTH,
+    ) = mutex.withLock {
+        queries.transaction {
+            for (fingerprint in fingerprints) {
+                queries.setDestinationState(
+                    state = DestinationState.RETIRED.name,
+                    accountId = accountId,
+                    recordFingerprint = fingerprint,
+                    destination = destination.name,
+                )
+            }
+        }
     }
 
     suspend fun pendingForDestination(
