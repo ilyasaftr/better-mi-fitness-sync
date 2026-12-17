@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">സിങ്ക് തുടരാൻ വീണ്ടും സൈൻ ഇൻ ചെയ്യുക.</string>
     <string name="notification_sync_failed_title">സിങ്ക് പരാജയപ്പെടുന്നു</string>
     <string name="notification_sync_failed_body">ഓട്ടോ-സിങ്ക് ആവർത്തിച്ച് പരാജയപ്പെട്ടു. പരിശോധിക്കാൻ ആപ്പ് തുറക്കുക.</string>
+    <string name="settings_section_diagnostics">ഡയഗ്നോസ്റ്റിക്സ്</string>
+    <string name="settings_share_diagnostics">ഡയഗ്നോസ്റ്റിക്സ് പങ്കിടുക</string>
+    <string name="settings_share_diagnostics_detail">ആപ്പ് പതിപ്പ്, ഉപകരണം, സിങ്ക് അവസ്ഥ, പ്രാദേശിക റെക്കോർഡുകളുടെ എണ്ണം, എഡിറ്റ് ചെയ്ത ഡീബഗ് ലോഗ്. ടോക്കണുകൾ, പാസ്‌വേഡുകൾ, നിങ്ങളുടെ അക്കൗണ്ട് ഐഡി എന്നിവ നീക്കം ചെയ്യും.</string>
+    <string name="settings_preparing_diagnostics">ഡയഗ്നോസ്റ്റിക്സ് തയ്യാറാക്കുന്നു…</string>
+    <string name="settings_diagnostics_failed">ഡയഗ്നോസ്റ്റിക്സ് തയ്യാറാക്കാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കുക.</string>
 </resources>

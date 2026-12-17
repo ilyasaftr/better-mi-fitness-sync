@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Đăng nhập lại để tiếp tục đồng bộ.</string>
     <string name="notification_sync_failed_title">Đồng bộ đang thất bại</string>
     <string name="notification_sync_failed_body">Đồng bộ tự động đã thất bại nhiều lần. Mở ứng dụng để kiểm tra.</string>
+    <string name="settings_section_diagnostics">Chẩn đoán</string>
+    <string name="settings_share_diagnostics">Chia sẻ chẩn đoán</string>
+    <string name="settings_share_diagnostics_detail">Phiên bản ứng dụng, thiết bị, trạng thái đồng bộ, số lượng bản ghi cục bộ và nhật ký gỡ lỗi đã biên tập. Token, mật khẩu và ID tài khoản của bạn sẽ bị loại bỏ.</string>
+    <string name="settings_preparing_diagnostics">Đang chuẩn bị chẩn đoán…</string>
+    <string name="settings_diagnostics_failed">Không thể chuẩn bị chẩn đoán. Hãy thử lại.</string>
 </resources>

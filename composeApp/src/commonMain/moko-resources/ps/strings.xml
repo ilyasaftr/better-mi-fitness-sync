@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">د همغږۍ دوام لپاره بیا ننوځئ.</string>
     <string name="notification_sync_failed_title">همغږي ناکامېږي</string>
     <string name="notification_sync_failed_body">اتومات همغږي بیا بیا ناکامه شوې ده. د کتلو لپاره اپلیکیشن پرانیزئ.</string>
+    <string name="settings_section_diagnostics">تشخیص</string>
+    <string name="settings_share_diagnostics">تشخیص شریک کړئ</string>
+    <string name="settings_share_diagnostics_detail">د اپ نسخه، وسیله، د همغږي حالت، د ځایی ریکارډونو شمیر او ایډیټ شوی ډیبګ لاګ. ټوکنونه، پاسورډونه او ستاسو د حساب ID لرې کیږي.</string>
+    <string name="settings_preparing_diagnostics">تشخیص چمتو کیږي…</string>
+    <string name="settings_diagnostics_failed">تشخیص چمتو نشو. بیا هڅه وکړئ.</string>
 </resources>

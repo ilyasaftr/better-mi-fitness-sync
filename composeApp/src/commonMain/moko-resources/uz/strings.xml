@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Sinxronlashni davom ettirish uchun qayta kiring.</string>
     <string name="notification_sync_failed_title">Sinxronlash amalga oshmayapti</string>
     <string name="notification_sync_failed_body">Avtomatik sinxronlash bir necha marta amalga oshmadi. Tekshirish uchun ilovani oching.</string>
+    <string name="settings_section_diagnostics">Diagnostika</string>
+    <string name="settings_share_diagnostics">Diagnostikani ulashish</string>
+    <string name="settings_share_diagnostics_detail">Ilova versiyasi, qurilma, sinxronlash holati, mahalliy yozuvlar soni va tahrirlangan nosozliklarni tuzatish jurnali. Tokenlar, parollar va hisob ID\'ingiz olib tashlanadi.</string>
+    <string name="settings_preparing_diagnostics">Diagnostika tayyorlanmoqda…</string>
+    <string name="settings_diagnostics_failed">Diagnostikani tayyorlab bo\'lmadi. Qayta urinib ko\'ring.</string>
 </resources>

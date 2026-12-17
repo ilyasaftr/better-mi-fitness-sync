@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">सिङ्क जारी राख्न फेरि साइन इन गर्नुहोस्।</string>
     <string name="notification_sync_failed_title">सिङ्क असफल भइरहेको छ</string>
     <string name="notification_sync_failed_body">अटो-सिङ्क बारम्बार असफल भएको छ। जाँच गर्न एप खोल्नुहोस्।</string>
+    <string name="settings_section_diagnostics">डायग्नोस्टिक्स</string>
+    <string name="settings_share_diagnostics">डायग्नोस्टिक्स साझा गर्नुहोस्</string>
+    <string name="settings_share_diagnostics_detail">एप संस्करण, उपकरण, सिङ्क स्थिति, स्थानीय रेकर्ड सङ्ख्या र सम्पादन गरिएको डिबग लग। टोकन, पासवर्ड र तपाईंको खाता आईडी हटाइन्छ।</string>
+    <string name="settings_preparing_diagnostics">डायग्नोस्टिक्स तयार गर्दै…</string>
+    <string name="settings_diagnostics_failed">डायग्नोस्टिक्स तयार गर्न सकिएन। फेरि प्रयास गर्नुहोस्।</string>
 </resources>

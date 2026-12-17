@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Log ind igen for at fortsætte synkroniseringen.</string>
     <string name="notification_sync_failed_title">Synkroniseringen fejler</string>
     <string name="notification_sync_failed_body">Automatisk synkronisering er fejlet gentagne gange. Åbn appen for at kontrollere.</string>
+    <string name="settings_section_diagnostics">Diagnostik</string>
+    <string name="settings_share_diagnostics">Del diagnostik</string>
+    <string name="settings_share_diagnostics_detail">Appversion, enhed, synkroniseringsstatus, antal lokale poster og en redigeret fejlfindingslog. Tokens, adgangskoder og dit konto-id fjernes.</string>
+    <string name="settings_preparing_diagnostics">Forbereder diagnostik…</string>
+    <string name="settings_diagnostics_failed">Kunne ikke forberede diagnostik. Prøv igen.</string>
 </resources>

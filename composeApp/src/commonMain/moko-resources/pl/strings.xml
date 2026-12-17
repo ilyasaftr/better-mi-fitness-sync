@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Zaloguj się ponownie, aby kontynuować synchronizację.</string>
     <string name="notification_sync_failed_title">Synchronizacja się nie powodzi</string>
     <string name="notification_sync_failed_body">Automatyczna synchronizacja wielokrotnie się nie powiodła. Otwórz aplikację, aby sprawdzić.</string>
+    <string name="settings_section_diagnostics">Diagnostyka</string>
+    <string name="settings_share_diagnostics">Udostępnij diagnostykę</string>
+    <string name="settings_share_diagnostics_detail">Wersja aplikacji, urządzenie, stan synchronizacji, liczba lokalnych rekordów i zredagowany dziennik debugowania. Tokeny, hasła i identyfikator konta są usuwane.</string>
+    <string name="settings_preparing_diagnostics">Przygotowywanie diagnostyki…</string>
+    <string name="settings_diagnostics_failed">Nie udało się przygotować diagnostyki. Spróbuj ponownie.</string>
 </resources>

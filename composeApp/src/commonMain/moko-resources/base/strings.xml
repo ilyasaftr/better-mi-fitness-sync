@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Sign in again to keep syncing.</string>
     <string name="notification_sync_failed_title">Sync is failing</string>
     <string name="notification_sync_failed_body">Auto-sync has failed repeatedly. Open the app to check.</string>
+    <string name="settings_section_diagnostics">Diagnostics</string>
+    <string name="settings_share_diagnostics">Share diagnostics</string>
+    <string name="settings_share_diagnostics_detail">App version, device, sync state, local record counts and a redacted debug log. Tokens, passwords and your account ID are removed.</string>
+    <string name="settings_preparing_diagnostics">Preparing diagnostics…</string>
+    <string name="settings_diagnostics_failed">Could not prepare diagnostics. Try again.</string>
 </resources>

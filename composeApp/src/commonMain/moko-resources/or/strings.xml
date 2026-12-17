@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">ସିଙ୍କ୍ ଜାରି ରଖିବାକୁ ପୁଣି ସାଇନ୍ ଇନ୍ କରନ୍ତୁ।</string>
     <string name="notification_sync_failed_title">ସିଙ୍କ୍ ବିଫଳ ହେଉଛି</string>
     <string name="notification_sync_failed_body">ଅଟୋ-ସିଙ୍କ୍ ବାରମ୍ବାର ବିଫଳ ହୋଇଛି। ଯାଞ୍ଚ କରିବାକୁ ଆପ୍ ଖୋଲନ୍ତୁ।</string>
+    <string name="settings_section_diagnostics">ଡାଏଗ୍ନୋଷ୍ଟିକ୍ସ</string>
+    <string name="settings_share_diagnostics">ଡାଏଗ୍ନୋଷ୍ଟିକ୍ସ ସେୟାର କରନ୍ତୁ</string>
+    <string name="settings_share_diagnostics_detail">ଆପ୍ ସଂସ୍କରଣ, ଡିଭାଇସ୍, ସିଙ୍କ୍ ସ୍ଥିତି, ସ୍ଥାନୀୟ ରେକର୍ଡ ସଂଖ୍ୟା ଏବଂ ସଂଶୋଧିତ ଡିବଗ୍ ଲଗ୍। ଟୋକେନ୍, ପାସୱାର୍ଡ ଏବଂ ଆପଣଙ୍କ ଆକାଉଣ୍ଟ ID ହଟାଯାଏ।</string>
+    <string name="settings_preparing_diagnostics">ଡାଏଗ୍ନୋଷ୍ଟିକ୍ସ ପ୍ରସ୍ତୁତ ହେଉଛି…</string>
+    <string name="settings_diagnostics_failed">ଡାଏଗ୍ନୋଷ୍ଟିକ୍ସ ପ୍ରସ୍ତୁତ କରିହେଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
 </resources>

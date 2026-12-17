@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Reconnectez-vous pour continuer la synchronisation.</string>
     <string name="notification_sync_failed_title">La synchronisation échoue</string>
     <string name="notification_sync_failed_body">La synchronisation automatique a échoué à plusieurs reprises. Ouvrez l'application pour vérifier.</string>
+    <string name="settings_section_diagnostics">Diagnostic</string>
+    <string name="settings_share_diagnostics">Partager le diagnostic</string>
+    <string name="settings_share_diagnostics_detail">Version de l\'app, appareil, état de synchronisation, nombre d\'enregistrements locaux et journal de débogage expurgé. Les jetons, les mots de passe et votre identifiant de compte sont supprimés.</string>
+    <string name="settings_preparing_diagnostics">Préparation du diagnostic…</string>
+    <string name="settings_diagnostics_failed">Impossible de préparer le diagnostic. Réessayez.</string>
 </resources>

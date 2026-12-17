@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Ingia tena ili kuendelea kusawazisha.</string>
     <string name="notification_sync_failed_title">Usawazishaji unashindwa</string>
     <string name="notification_sync_failed_body">Usawazishaji otomatiki umeshindwa mara kwa mara. Fungua programu ili kuangalia.</string>
+    <string name="settings_section_diagnostics">Uchunguzi</string>
+    <string name="settings_share_diagnostics">Shiriki uchunguzi</string>
+    <string name="settings_share_diagnostics_detail">Toleo la programu, kifaa, hali ya usawazishaji, idadi ya rekodi za ndani na kumbukumbu ya utatuzi iliyohaririwa. Tokeni, manenosiri na kitambulisho cha akaunti yako huondolewa.</string>
+    <string name="settings_preparing_diagnostics">Inaandaa uchunguzi…</string>
+    <string name="settings_diagnostics_failed">Imeshindwa kuandaa uchunguzi. Jaribu tena.</string>
 </resources>

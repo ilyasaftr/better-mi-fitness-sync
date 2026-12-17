@@ -125,7 +125,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Shares the local CSV export archive from app cache. -->
+        <!-- Shares the local CSV export archive and diagnostics bundle from app cache. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

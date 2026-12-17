@@ -104,6 +104,62 @@ suspend fun LocalHealthRecordStore.clearAccount(accountId: String) = mutex.withL
     }
 }
 
+/** One diagnostics count row: records of [metric] in destination [state]. */
+data class MetricStateCount(
+    val metric: String,
+    /** Null when the records have no destination row yet. */
+    val destination: String?,
+    /** Null when the records have no destination row yet. */
+    val state: String?,
+    val count: Long,
+)
+
+/**
+ * Diagnostics counts per metric and destination state, across every
+ * account on the device. Counts only: no account ID, fingerprint or
+ * health value is read.
+ */
+suspend fun LocalHealthRecordStore.recordCountsByMetricAndState(): List<MetricStateCount> =
+    mutex.withLock {
+        queries.getRecordCountsByMetricAndState().executeAsList().map { row ->
+            MetricStateCount(
+                metric = row.metric,
+                destination = row.destination,
+                state = row.state,
+                count = row.count,
+            )
+        }
+    }
+
+/** Total stored records across every account on the device. */
+suspend fun LocalHealthRecordStore.totalRecordCount(): Long = mutex.withLock {
+    queries.getTotalRecordCount().executeAsOne()
+}
+
+/**
+ * Newest sync runs across every account on the device, for the
+ * diagnostics bundle while signed out. The account ID on each run is
+ * for store bookkeeping only and must not be emitted by callers.
+ */
+suspend fun LocalHealthRecordStore.recentSyncRunsAllAccounts(
+    limit: Int = 20,
+): List<SyncRun> = mutex.withLock {
+    queries.getRecentSyncRunsAllAccounts(limit.toLong()).executeAsList().map { row ->
+        SyncRun(
+            id = row.id,
+            accountId = row.accountId,
+            method = SyncMethod.fromStorage(row.method),
+            startedAtSeconds = row.startedAtSeconds,
+            finishedAtSeconds = row.finishedAtSeconds,
+            insertedCount = row.insertedCount.toInt(),
+            duplicateCount = row.duplicateCount.toInt(),
+            correctedCount = row.correctedCount.toInt(),
+            writtenCount = row.writtenCount.toInt(),
+            failedCount = row.failedCount.toInt(),
+            error = row.error,
+        )
+    }
+}
 /**
  * Every live record of [accountId] for the local CSV export, oldest
  * first. Account-bound and read-only; retired tombstones stay out.

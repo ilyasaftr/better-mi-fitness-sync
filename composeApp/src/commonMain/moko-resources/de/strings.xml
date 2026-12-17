@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Melden Sie sich erneut an, um weiter zu synchronisieren.</string>
     <string name="notification_sync_failed_title">Synchronisierung schlägt fehl</string>
     <string name="notification_sync_failed_body">Die automatische Synchronisierung ist wiederholt fehlgeschlagen. Öffnen Sie die App, um dies zu prüfen.</string>
+    <string name="settings_section_diagnostics">Diagnose</string>
+    <string name="settings_share_diagnostics">Diagnose teilen</string>
+    <string name="settings_share_diagnostics_detail">App-Version, Gerät, Synchronisierungsstatus, Anzahl lokaler Datensätze und ein geschwärztes Debug-Protokoll. Tokens, Passwörter und Ihre Konto-ID werden entfernt.</string>
+    <string name="settings_preparing_diagnostics">Diagnose wird vorbereitet…</string>
+    <string name="settings_diagnostics_failed">Diagnose konnte nicht vorbereitet werden. Bitte erneut versuchen.</string>
 </resources>

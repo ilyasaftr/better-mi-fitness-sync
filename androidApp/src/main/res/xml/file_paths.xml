@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Local CSV export archives in app cache, shared via FileProvider. -->
 <paths>
+    <!-- Local CSV export archives and diagnostics bundle in app cache, shared via FileProvider. -->
     <cache-path
         name="exports"
         path="exports/" />
+    <cache-path
+        name="diagnostics"
+        path="diagnostics/" />
 </paths>

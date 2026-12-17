@@ -470,3 +470,32 @@ WHERE health_record.accountId = ?
   AND (record_destination.state IS NULL
        OR record_destination.state NOT IN ('RETIRE_PENDING', 'RETIRED'))
 ORDER BY health_record.timestampSeconds, health_record.metric;
+
+-- Diagnostics bundle: record counts per metric and destination state,
+-- across every account on the device. Counts only; no account ID,
+-- fingerprint or health value leaves the store through this query.
+-- A null destination/state means the record has no destination row.
+getRecordCountsByMetricAndState:
+SELECT health_record.metric AS metric,
+       record_destination.destination AS destination,
+       record_destination.state AS state,
+       COUNT(*) AS count
+FROM health_record
+LEFT JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+GROUP BY health_record.metric, record_destination.destination, record_destination.state
+ORDER BY health_record.metric, record_destination.destination, record_destination.state;
+
+-- Diagnostics bundle: newest sync runs across every account on the
+-- device, so the bundle stays useful while signed out. Callers must
+-- not emit the accountId column.
+getRecentSyncRunsAllAccounts:
+SELECT *
+FROM sync_run
+ORDER BY startedAtSeconds DESC
+LIMIT ?;
+
+getTotalRecordCount:
+SELECT COUNT(*) AS count
+FROM health_record;

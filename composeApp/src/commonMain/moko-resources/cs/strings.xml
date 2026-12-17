@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Přihlaste se znovu, abyste mohli pokračovat v synchronizaci.</string>
     <string name="notification_sync_failed_title">Synchronizace selhává</string>
     <string name="notification_sync_failed_body">Automatická synchronizace opakovaně selhala. Otevřete aplikaci a zkontrolujte to.</string>
+    <string name="settings_section_diagnostics">Diagnostika</string>
+    <string name="settings_share_diagnostics">Sdílet diagnostiku</string>
+    <string name="settings_share_diagnostics_detail">Verze aplikace, zařízení, stav synchronizace, počet místních záznamů a redigovaný ladicí protokol. Tokeny, hesla a ID vašeho účtu jsou odstraněny.</string>
+    <string name="settings_preparing_diagnostics">Připravuje se diagnostika…</string>
+    <string name="settings_diagnostics_failed">Diagnostiku se nepodařilo připravit. Zkuste to znovu.</string>
 </resources>

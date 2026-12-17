@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Sünkroonimise jätkamiseks logige uuesti sisse.</string>
     <string name="notification_sync_failed_title">Sünkroonimine ebaõnnestub</string>
     <string name="notification_sync_failed_body">Automaatne sünkroonimine on korduvalt ebaõnnestunud. Kontrollimiseks avage rakendus.</string>
+    <string name="settings_section_diagnostics">Diagnostika</string>
+    <string name="settings_share_diagnostics">Jaga diagnostikat</string>
+    <string name="settings_share_diagnostics_detail">Rakenduse versioon, seade, sünkroonimise olek, kohalike kirjete arv ja redigeeritud silumislogi. Tokenid, paroolid ja teie konto ID eemaldatakse.</string>
+    <string name="settings_preparing_diagnostics">Diagnostika ettevalmistamine…</string>
+    <string name="settings_diagnostics_failed">Diagnostikat ei saanud ette valmistada. Proovige uuesti.</string>
 </resources>

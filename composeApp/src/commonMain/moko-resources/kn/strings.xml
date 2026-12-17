@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">ಸಿಂಕ್ ಮುಂದುವರಿಸಲು ಮತ್ತೆ ಸೈನ್ ಇನ್ ಮಾಡಿ.</string>
     <string name="notification_sync_failed_title">ಸಿಂಕ್ ವಿಫಲವಾಗುತ್ತಿದೆ</string>
     <string name="notification_sync_failed_body">ಸ್ವಯಂ-ಸಿಂಕ್ ಪದೇ ಪದೇ ವಿಫಲವಾಗಿದೆ. ಪರಿಶೀಲಿಸಲು ಅಪ್ಲಿಕೇಶನ್ ತೆರೆಯಿರಿ.</string>
+    <string name="settings_section_diagnostics">ಡಯಾಗ್ನೋಸ್ಟಿಕ್ಸ್</string>
+    <string name="settings_share_diagnostics">ಡಯಾಗ್ನೋಸ್ಟಿಕ್ಸ್ ಹಂಚಿಕೊಳ್ಳಿ</string>
+    <string name="settings_share_diagnostics_detail">ಅಪ್ಲಿಕೇಶನ್ ಆವೃತ್ತಿ, ಸಾಧನ, ಸಿಂಕ್ ಸ್ಥಿತಿ, ಸ್ಥಳೀಯ ದಾಖಲೆಗಳ ಎಣಿಕೆ ಮತ್ತು ಸಂಪಾದಿಸಿದ ಡೀಬಗ್ ಲಾಗ್. ಟೋಕನ್‌ಗಳು, ಪಾಸ್‌ವರ್ಡ್‌ಗಳು ಮತ್ತು ನಿಮ್ಮ ಖಾತೆ ID ಅನ್ನು ತೆಗೆದುಹಾಕಲಾಗುತ್ತದೆ.</string>
+    <string name="settings_preparing_diagnostics">ಡಯಾಗ್ನೋಸ್ಟಿಕ್ಸ್ ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…</string>
+    <string name="settings_diagnostics_failed">ಡಯಾಗ್ನೋಸ್ಟಿಕ್ಸ್ ಸಿದ್ಧಪಡಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</string>
 </resources>

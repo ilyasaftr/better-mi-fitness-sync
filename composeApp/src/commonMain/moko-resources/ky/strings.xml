@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Синхрондоону улантуу үчүн кайра кириңиз.</string>
     <string name="notification_sync_failed_title">Синхрондоо ийгиликсиз</string>
     <string name="notification_sync_failed_body">Автоматтык синхрондоо бир нече жолу ийгиликсиз болду. Текшерүү үчүн колдонмону ачыңыз.</string>
+    <string name="settings_section_diagnostics">Диагностика</string>
+    <string name="settings_share_diagnostics">Диагностиканы бөлүшүү</string>
+    <string name="settings_share_diagnostics_detail">Колдонмо версиясы, түзмөк, синхрондоо абалы, жергиликтүү жазуулардын саны жана редакцияланган мүчүлүштүктөрдү оңдоо журналы. Токендер, сырсөздөр жана каттоо эсебиңиздин IDси алынып салынат.</string>
+    <string name="settings_preparing_diagnostics">Диагностика даярдалууда…</string>
+    <string name="settings_diagnostics_failed">Диагностиканы даярдоо мүмкүн болгон жок. Кайра аракет кылыңыз.</string>
 </resources>

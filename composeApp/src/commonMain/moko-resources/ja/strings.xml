@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">同期を続けるには、もう一度サインインしてください。</string>
     <string name="notification_sync_failed_title">同期に失敗しています</string>
     <string name="notification_sync_failed_body">自動同期が繰り返し失敗しています。アプリを開いて確認してください。</string>
+    <string name="settings_section_diagnostics">診断情報</string>
+    <string name="settings_share_diagnostics">診断情報を共有</string>
+    <string name="settings_share_diagnostics_detail">アプリのバージョン、デバイス、同期状態、ローカルレコード数、および編集済みのデバッグログ。トークン、パスワード、アカウントIDは削除されます。</string>
+    <string name="settings_preparing_diagnostics">診断情報を準備中…</string>
+    <string name="settings_diagnostics_failed">診断情報を準備できませんでした。もう一度お試しください。</string>
 </resources>

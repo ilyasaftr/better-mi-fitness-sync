@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Logg inn på nytt for å fortsette synkroniseringen.</string>
     <string name="notification_sync_failed_title">Synkroniseringen feiler</string>
     <string name="notification_sync_failed_body">Automatisk synkronisering har feilet gjentatte ganger. Åpne appen for å sjekke.</string>
+    <string name="settings_section_diagnostics">Diagnostikk</string>
+    <string name="settings_share_diagnostics">Del diagnostikk</string>
+    <string name="settings_share_diagnostics_detail">Appversjon, enhet, synkroniseringsstatus, antall lokale poster og en redigert feilsøkingslogg. Tokens, passord og konto-ID-en din fjernes.</string>
+    <string name="settings_preparing_diagnostics">Forbereder diagnostikk…</string>
+    <string name="settings_diagnostics_failed">Kunne ikke forberede diagnostikk. Prøv igjen.</string>
 </resources>

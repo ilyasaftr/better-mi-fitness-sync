@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Войдите снова, чтобы продолжить синхронизацию.</string>
     <string name="notification_sync_failed_title">Синхронизация не работает</string>
     <string name="notification_sync_failed_body">Автоматическая синхронизация несколько раз не удалась. Откройте приложение, чтобы проверить.</string>
+    <string name="settings_section_diagnostics">Диагностика</string>
+    <string name="settings_share_diagnostics">Поделиться диагностикой</string>
+    <string name="settings_share_diagnostics_detail">Версия приложения, устройство, состояние синхронизации, количество локальных записей и отредактированный журнал отладки. Токены, пароли и ID вашего аккаунта удаляются.</string>
+    <string name="settings_preparing_diagnostics">Подготовка диагностики…</string>
+    <string name="settings_diagnostics_failed">Не удалось подготовить диагностику. Попробуйте ещё раз.</string>
 </resources>

@@ -190,6 +190,32 @@ struct SettingsView: View {
                 }
             }
 
+            Section(L10n.settingsSectionDiagnostics) {
+                Text(L10n.settingsShareDiagnosticsDetail)
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryLabel)
+                Button {
+                    store.shareDiagnostics()
+                } label: {
+                    if store.state.preparingDiagnostics {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(L10n.settingsPreparingDiagnostics)
+                        }
+                    } else {
+                        Text(L10n.settingsShareDiagnostics)
+                    }
+                }
+                .disabled(store.state.preparingDiagnostics)
+                if let message = store.state.diagnosticsMessage {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(
+                            store.state.diagnosticsIsError ? Brand.danger : Brand.secondaryLabel
+                        )
+                }
+            }
+
             Section(L10n.settingsSectionAccount) {
                 Button(L10n.settingsLogOut, role: .destructive) {
                     showLogoutConfirm = true
@@ -228,6 +254,9 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+        .sheet(item: $store.diagnosticsShare) { item in
+            ActivityView(items: [item.url])
         }
         .sheet(isPresented: $showHistorySheet) {
             HistoryRangeSheet(rangeDays: Int(store.state.rangeDays)) { choice, customStart, customEnd in

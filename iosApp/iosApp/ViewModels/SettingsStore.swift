@@ -5,6 +5,9 @@ import Combine
 @MainActor
 final class SettingsStore: ObservableObject {
     @Published private(set) var state: SettingsUiState
+    /// Set when a diagnostics bundle is ready to share; the view
+    /// presents the share sheet and clears it on dismiss.
+    @Published var diagnosticsShare: DiagnosticsShareItem?
     private let vm: SettingsViewModel
     private var subscription: FlowSubscription?
 
@@ -74,6 +77,25 @@ final class SettingsStore: ObservableObject {
     func runBgTest() { vm.runBackgroundRefreshTest() }
     func eraseLocalData() { vm.eraseLocalData() }
 
+    func shareDiagnostics() {
+        vm.prepareDiagnostics { [weak self] text in
+            Task { @MainActor in
+                self?.presentDiagnostics(text)
+            }
+        }
+    }
+
+    private func presentDiagnostics(_ text: String) {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("better-mi-fitness-sync-diagnostics.txt")
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            diagnosticsShare = DiagnosticsShareItem(url: url)
+        } catch {
+            // The Kotlin side already reported preparation failures;
+            // a temp-file write failure has no recovery here.
+        }
+    }
     /// Builds the CSV export archive in the shared ViewModel, writes
     /// it to a temporary file, and publishes its URL for the share
     /// sheet. Failure and empty-store messages come through state.
@@ -93,4 +115,11 @@ final class SettingsStore: ObservableObject {
     }
     func logout() { vm.logout() }
     func consumeLoggedOut() { vm.consumeLoggedOut() }
+}
+
+
+/// Identifiable wrapper so SwiftUI can present the share sheet by item.
+struct DiagnosticsShareItem: Identifiable {
+    let id = UUID()
+    let url: URL
 }

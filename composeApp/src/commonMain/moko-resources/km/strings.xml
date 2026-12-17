@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">ចូលម្តងទៀតដើម្បីបន្តធ្វើសមកាលកម្ម។</string>
     <string name="notification_sync_failed_title">ការធ្វើសមកាលកម្មកំពុងបរាជ័យ</string>
     <string name="notification_sync_failed_body">ការធ្វើសមកាលកម្មដោយស្វ័យប្រវត្តិបានបរាជ័យម្តងហើយម្តងទៀត។ បើកកម្មវិធីដើម្បីពិនិត្យ។</string>
+    <string name="settings_section_diagnostics">ការវិនិច្ឆ័យ</string>
+    <string name="settings_share_diagnostics">ចែករំលែកការវិនិច្ឆ័យ</string>
+    <string name="settings_share_diagnostics_detail">កំណែកម្មវិធី ឧបករណ៍ ស្ថានភាពធ្វើសមកាលកម្ម ចំនួនកំណត់ត្រាក្នុងស្រុក និងកំណត់ហេតុបំបាត់កំហុសដែលបានកែសម្រួល។ ថូខិន ពាក្យសម្ងាត់ និងលេខសម្គាល់គណនីរបស់អ្នកត្រូវបានដកចេញ។</string>
+    <string name="settings_preparing_diagnostics">កំពុងរៀបចំការវិនិច្ឆ័យ…</string>
+    <string name="settings_diagnostics_failed">មិនអាចរៀបចំការវិនិច្ឆ័យបានទេ។ សាកល្បងម្តងទៀត។</string>
 </resources>

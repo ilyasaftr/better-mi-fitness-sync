@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">সিঙ্ক চালিয়ে যেতে আবার সাইন ইন করুন।</string>
     <string name="notification_sync_failed_title">সিঙ্ক ব্যর্থ হচ্ছে</string>
     <string name="notification_sync_failed_body">অটো-সিঙ্ক বারবার ব্যর্থ হয়েছে। যাচাই করতে অ্যাপটি খুলুন।</string>
+    <string name="settings_section_diagnostics">ডায়াগনস্টিকস</string>
+    <string name="settings_share_diagnostics">ডায়াগনস্টিকস শেয়ার করুন</string>
+    <string name="settings_share_diagnostics_detail">অ্যাপের সংস্করণ, ডিভাইস, সিঙ্কের অবস্থা, স্থানীয় রেকর্ডের সংখ্যা এবং সংশোধিত ডিবাগ লগ। টোকেন, পাসওয়ার্ড এবং আপনার অ্যাকাউন্ট আইডি সরিয়ে দেওয়া হয়।</string>
+    <string name="settings_preparing_diagnostics">ডায়াগনস্টিকস প্রস্তুত করা হচ্ছে…</string>
+    <string name="settings_diagnostics_failed">ডায়াগনস্টিকস প্রস্তুত করা যায়নি। আবার চেষ্টা করুন।</string>
 </resources>

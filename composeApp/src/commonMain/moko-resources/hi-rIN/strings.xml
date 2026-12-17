@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">सिंक जारी रखने के लिए फिर से साइन इन करें।</string>
     <string name="notification_sync_failed_title">सिंक विफल हो रहा है</string>
     <string name="notification_sync_failed_body">ऑटो-सिंक बार-बार विफल हुआ है। जांचने के लिए ऐप खोलें।</string>
+    <string name="settings_section_diagnostics">डायग्नोस्टिक्स</string>
+    <string name="settings_share_diagnostics">डायग्नोस्टिक्स साझा करें</string>
+    <string name="settings_share_diagnostics_detail">ऐप संस्करण, डिवाइस, सिंक स्थिति, स्थानीय रिकॉर्ड की संख्या और संशोधित डीबग लॉग। टोकन, पासवर्ड और आपकी खाता आईडी हटा दी जाती है।</string>
+    <string name="settings_preparing_diagnostics">डायग्नोस्टिक्स तैयार किया जा रहा है…</string>
+    <string name="settings_diagnostics_failed">डायग्नोस्टिक्स तैयार नहीं किया जा सका। फिर से प्रयास करें।</string>
 </resources>

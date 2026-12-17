@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">Pierakstieties vēlreiz, lai turpinātu sinhronizāciju.</string>
     <string name="notification_sync_failed_title">Sinhronizācija neizdodas</string>
     <string name="notification_sync_failed_body">Automātiskā sinhronizācija vairākkārt nav izdevusies. Atveriet lietotni, lai pārbaudītu.</string>
+    <string name="settings_section_diagnostics">Diagnostika</string>
+    <string name="settings_share_diagnostics">Kopīgot diagnostiku</string>
+    <string name="settings_share_diagnostics_detail">Lietotnes versija, ierīce, sinhronizācijas stāvoklis, vietējo ierakstu skaits un rediģēts atkļūdošanas žurnāls. Pilnvaras, paroles un jūsu konta ID tiek noņemti.</string>
+    <string name="settings_preparing_diagnostics">Diagnostikas sagatavošana…</string>
+    <string name="settings_diagnostics_failed">Neizdevās sagatavot diagnostiku. Mēģiniet vēlreiz.</string>
 </resources>

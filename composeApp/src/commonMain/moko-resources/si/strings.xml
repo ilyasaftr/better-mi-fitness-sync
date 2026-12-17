@@ -285,4 +285,9 @@
     <string name="notification_session_expired_body">සමමුහුර්ත කිරීම දිගටම කරගෙන යාමට නැවත පුරන්න.</string>
     <string name="notification_sync_failed_title">සමමුහුර්ත කිරීම අසාර්ථක වෙමින් පවතී</string>
     <string name="notification_sync_failed_body">ස්වයං සමමුහුර්ත කිරීම නැවත නැවත අසාර්ථක විය. පරීක්ෂා කිරීමට යෙදුම විවෘත කරන්න.</string>
+    <string name="settings_section_diagnostics">රෝග විනිශ්චය</string>
+    <string name="settings_share_diagnostics">රෝග විනිශ්චය බෙදා ගන්න</string>
+    <string name="settings_share_diagnostics_detail">යෙදුම් අනුවාදය, උපාංගය, සමමුහුර්ත තත්ත්වය, දේශීය වාර්තා ගණන සහ සංස්කරණය කළ නිදොස් කිරීමේ ලොගය. ටෝකන, මුරපද සහ ඔබේ ගිණුම් හැඳුනුම්පත ඉවත් කෙරේ.</string>
+    <string name="settings_preparing_diagnostics">රෝග විනිශ්චය සූදානම් කරමින්…</string>
+    <string name="settings_diagnostics_failed">රෝග විනිශ්චය සූදානම් කළ නොහැක. නැවත උත්සාහ කරන්න.</string>
 </resources>
