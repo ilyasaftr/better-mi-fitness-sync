@@ -14,6 +14,17 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/**
+ * Identity verification channel Xiaomi offers for an account.
+ *
+ * [flag] is the value `identity/list` reports in its `options` array and
+ * the `_flag` verification posts carry: 4 = phone (SMS), 8 = email.
+ */
+enum class OtpChannel(val flag: Int, val sendPath: String, val verifyPath: String) {
+    Phone(4, "sendPhoneTicket", "verifyPhone"),
+    Email(8, "sendEmailTicket", "verifyEmail"),
+}
+
 /** Result of a login attempt. */
 sealed class LoginResult {
     data class Success(val credentials: MiCredentials) : LoginResult()
@@ -75,34 +86,52 @@ sealed class LoginResult {
     ) : LoginResult() {
 
         private val json = PassportAuthUtils.json
-        private var verifyPageUrl: String = ""
         private val userAgent = PassportAuthUtils.DEFAULT_USER_AGENT
+        private val locale: String = deviceLocaleTag()
         private var sessionWarmed = false
+        private var cachedChannels: List<OtpChannel>? = null
 
-        // Passport trust-binding material captured on verifyEmail success.
+        // Passport trust-binding material captured on verify success.
         internal var lastStep1Token: String = ""
             private set
         internal var lastMeta: MetaLoginData? = null
             private set
 
-        suspend fun sendOtp() {
+        /**
+         * Channels Xiaomi offers for this account, from `identity/list`.
+         *
+         * Phone-primary accounts (common on CN) may not offer email at all,
+         * or may reject an email code even when one is sent, so the channel
+         * must come from Xiaomi instead of being assumed. Falls back to
+         * email when the list cannot be read, preserving previous behavior.
+         */
+        suspend fun availableChannels(): List<OtpChannel> {
+            cachedChannels?.let { return it }
+            warmVerificationSession()
+            val channels = cachedChannels?.takeIf { it.isNotEmpty() }
+                ?: listOf(OtpChannel.Email)
+            cachedChannels = channels
+            return channels
+        }
+
+        suspend fun sendOtp(channel: OtpChannel = OtpChannel.Email) {
             if (notificationUrl.isEmpty()) {
                 throw MiAuthException("No verification session from Xiaomi — try browser login.")
             }
             warmVerificationSession()
+            warmChannelMask(channel)
 
-            val endpoint =
-                "https://account.xiaomi.com/identity/auth/sendEmailTicket?_dc=${currentTimeMs()}"
             val response = client.submitForm(
-                url = endpoint,
+                url = identityAuthUrl(channel.sendPath),
                 formParameters = Parameters.build {
                     append("retry", "0")
                     append("icode", "")
                     append("_json", "true")
+                    ickCookie()?.let { append("ick", it) }
                 },
             ) {
                 header("User-Agent", userAgent)
-                header("Referer", verifyPageUrl.ifEmpty { notificationUrl })
+                header("Referer", verifyPageUrl(channel))
                 header("X-Requested-With", "XMLHttpRequest")
             }
             val body = PassportAuthUtils.stripJsonPrefix(response.bodyAsText())
@@ -119,25 +148,28 @@ sealed class LoginResult {
         }
 
         /**
-         * Verifies the OTP, marks this device as trusted, completes identity redirects,
-         * then re-auths on the **same** cookie jar + deviceId to mint serviceToken.
+         * Verifies the OTP on [channel], marks this device as trusted,
+         * completes identity redirects, then re-auths on the **same** cookie
+         * jar + deviceId to mint serviceToken.
          */
-        suspend fun verifyOtp(code: String): MiCredentials {
+        suspend fun verifyOtp(
+            code: String,
+            channel: OtpChannel = OtpChannel.Email,
+        ): MiCredentials {
             warmVerificationSession()
 
-            val endpoint =
-                "https://account.xiaomi.com/identity/auth/verifyEmail?_dc=${currentTimeMs()}"
             val response = client.submitForm(
-                url = endpoint,
+                url = identityAuthUrl(channel.verifyPath, flag = channel.flag),
                 formParameters = Parameters.build {
-                    append("_flag", "8")
+                    append("_flag", channel.flag.toString())
                     append("ticket", code.trim())
                     append("trust", "true")
                     append("_json", "true")
+                    ickCookie()?.let { append("ick", it) }
                 },
             ) {
                 header("User-Agent", userAgent)
-                header("Referer", verifyPageUrl.ifEmpty { notificationUrl })
+                header("Referer", verifyPageUrl(channel))
                 header("X-Requested-With", "XMLHttpRequest")
             }
             val body = PassportAuthUtils.stripJsonPrefix(response.bodyAsText())
@@ -166,9 +198,7 @@ sealed class LoginResult {
                 try {
                     val context = PassportAuthUtils.parseContext(notificationUrl)
                     if (context.isNotEmpty()) {
-                        client.get(
-                            "https://account.xiaomi.com/identity/list?sid=$sid&supportedMask=0&_locale=en_US&context=$context",
-                        ) {
+                        client.get(identityListUrl(context)) {
                             header("User-Agent", userAgent)
                             header("Referer", notificationUrl)
                         }
@@ -179,7 +209,7 @@ sealed class LoginResult {
 
             val inlineUserId = obj["userId"]?.jsonPrimitive?.content
             val inlinePass = obj["passToken"]?.jsonPrimitive?.content
-            // Passport device trust binding: verifyEmail hands back step1Token
+            // Passport device trust binding: verify hands back step1Token
             // (response cookie/header) plus an optional fresh _sign/qs/callback triplet.
             val setCookies = (response.headers.getAll("Set-Cookie") ?: emptyList()) +
                 (response.headers.getAll("set-cookie") ?: emptyList())
@@ -219,6 +249,44 @@ sealed class LoginResult {
             )
         }
 
+        private fun identityListUrl(context: String): String =
+            "https://account.xiaomi.com/identity/list" +
+                "?sid=$sid&supportedMask=0&_locale=$locale&context=$context"
+
+        /**
+         * Send/verify posts carry the identity session binding as query
+         * params (sid/context/mask/locale), matching Xiaomi's own identity
+         * page. Without the context, a code can be sent yet rejected at
+         * verify time on accounts whose identity session is context-bound.
+         */
+        private fun identityAuthUrl(path: String, flag: Int? = null): String {
+            val context = PassportAuthUtils.parseContext(notificationUrl)
+            val flagParam = flag?.let { "&_flag=$it" }.orEmpty()
+            return "https://account.xiaomi.com/identity/auth/$path" +
+                "?_dc=${currentTimeMs()}&sid=$sid&context=$context&mask=0&_locale=$locale$flagParam"
+        }
+
+        private fun verifyPageUrl(channel: OtpChannel): String = notificationUrl
+            .replace("/identity/authStart", "/identity/${channel.verifyPath}")
+            .replace("/fe/service/identity/authStart", "/fe/service/identity/${channel.verifyPath}")
+
+        private suspend fun ickCookie(): String? =
+            cookieStorage.get(Url("https://account.xiaomi.com/"))
+                .firstOrNull { it.name == "ick" }?.value?.takeIf { it.isNotBlank() }
+
+        private suspend fun warmChannelMask(channel: OtpChannel) {
+            try {
+                client.get(
+                    "https://account.xiaomi.com/identity/auth/${channel.verifyPath}" +
+                        "?_flag=${channel.flag}&_json=true",
+                ) {
+                    header("User-Agent", userAgent)
+                    header("Referer", notificationUrl)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         private suspend fun warmVerificationSession() {
             if (notificationUrl.isEmpty()) return
             if (sessionWarmed) return
@@ -231,29 +299,17 @@ sealed class LoginResult {
 
             val context = PassportAuthUtils.parseContext(notificationUrl)
             if (context.isNotEmpty()) {
-                val listUrl =
-                    "https://account.xiaomi.com/identity/list?sid=$sid&supportedMask=0&_locale=en_US&context=$context"
                 try {
-                    client.get(listUrl) {
+                    val response = client.get(identityListUrl(context)) {
                         header("User-Agent", userAgent)
                         header("Referer", notificationUrl)
                     }
+                    // identity/list also sets the identity_session cookie the
+                    // verify post needs; the shared jar keeps it either way.
+                    cachedChannels = PassportAuthUtils.parseIdentityOptions(response.bodyAsText())
                 } catch (_: Exception) {
                 }
             }
-
-            val maskUrl = "https://account.xiaomi.com/identity/auth/verifyEmail?_flag=8&_json=true"
-            try {
-                client.get(maskUrl) {
-                    header("User-Agent", userAgent)
-                    header("Referer", notificationUrl)
-                }
-            } catch (_: Exception) {
-            }
-
-            verifyPageUrl = notificationUrl
-                .replace("/identity/authStart", "/identity/verifyEmail")
-                .replace("/fe/service/identity/authStart", "/fe/service/identity/verifyEmail")
         }
 
         private fun currentTimeMs(): Long =

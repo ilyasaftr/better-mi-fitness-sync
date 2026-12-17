@@ -84,6 +84,7 @@ import com.bettermifitness.sync.ui.components.PrimaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
+import com.mifitness.miclient.auth.OtpChannel
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.koin.mp.KoinPlatform
@@ -148,6 +149,9 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
 
         LoginStep.Otp -> OtpStep(
             maskedTarget = state.otpMaskedTarget,
+            channels = state.otpChannels,
+            channel = state.otpChannel,
+            onSwitchChannel = viewModel::switchOtpChannel,
             isLoading = state.isLoading,
             errorMessage = state.errorMessage,
             onVerify = viewModel::verifyOtp,
@@ -305,6 +309,9 @@ private const val OTP_LENGTH = 6
 @Composable
 private fun OtpStep(
     maskedTarget: String,
+    channels: List<OtpChannel>,
+    channel: OtpChannel,
+    onSwitchChannel: () -> Unit,
     isLoading: Boolean,
     errorMessage: String?,
     onVerify: (String) -> Unit,
@@ -382,14 +389,18 @@ private fun OtpStep(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                L10n.string(L10n.loginCheckEmail),
+                L10n.string(
+                    if (channel == OtpChannel.Phone) L10n.loginCheckPhone else L10n.loginCheckEmail,
+                ),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                if (maskedTarget.isBlank()) {
+                if (channel == OtpChannel.Phone) {
+                    L10n.string(L10n.loginCodeSentPhone)
+                } else if (maskedTarget.isBlank()) {
                     L10n.string(L10n.loginCodeSent)
                 } else {
                     L10n.textFmt(
@@ -507,6 +518,13 @@ private fun OtpStep(
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(L10n.string(L10n.loginResend)) }
             }
+            if (channels.size > 1) {
+                OtpChannelSwitchButton(
+                    other = channels.first { it != channel },
+                    isLoading = isLoading,
+                    onSwitchChannel = onSwitchChannel,
+                )
+            }
             TextButton(
                 onClick = onTrouble,
                 enabled = !isLoading,
@@ -524,6 +542,26 @@ private fun OtpStep(
 // ============================================================
 // Step 2b: Picture captcha (user-solved)
 // ============================================================
+
+@Composable
+private fun OtpChannelSwitchButton(
+    other: OtpChannel,
+    isLoading: Boolean,
+    onSwitchChannel: () -> Unit,
+) {
+    TextButton(
+        onClick = onSwitchChannel,
+        enabled = !isLoading,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) {
+        Text(
+            L10n.string(
+                if (other == OtpChannel.Phone) L10n.loginUsePhoneCode else L10n.loginUseEmailCode,
+            ),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

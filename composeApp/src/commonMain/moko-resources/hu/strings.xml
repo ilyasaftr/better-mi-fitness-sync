@@ -25,6 +25,10 @@
     <string name="login_privacy">A jelszava csak a Xiaomi részére lesz elküldve a bejelentkezéshez. A fiók tokenek ezen az eszközön maradnak, és soha nem kerülnek megosztásra harmadik féllel.</string>
     <string name="login_verify_identity">Személyazonosság ellenőrzése</string>
     <string name="login_check_email">Ellenőrizze az e-mailjét</string>
+    <string name="login_check_phone">Ellenőrizd a telefonodat</string>
+    <string name="login_code_sent_phone">Ellenőrző kódot küldtünk SMS-ben a Mi fiókod telefonszámára.</string>
+    <string name="login_use_email_code">Inkább e-mail kódot használok</string>
+    <string name="login_use_phone_code">Inkább SMS-kódot használok</string>
     <string name="login_code_sent">Elküldtünk egy ellenőrző kódot a Mi fiókjába.</string>
     <string name="login_code_sent_to">Elküldtünk egy ellenőrző kódot a következő címre: \n%s</string>
     <string name="login_verify">Ellenőrzés</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">Ellenőrző kód</string>
     <string name="login_empty">Üres</string>
     <string name="login_digits">%1$d / %2$d számjegy</string>
-    <string name="login_send_code_failed">Nem sikerült elküldeni az ellenőrző e-mailt. Kérjük, jelentkezzen be a böngészőn keresztül.</string>
+    <string name="login_send_code_failed">Nem sikerült elküldeni az ellenőrző kódot. Használd a böngészős bejelentkezést.</string>
     <string name="login_failed">Sikertelen bejelentkezés</string>
     <string name="login_verification_failed">Sikertelen ellenőrzés</string>
     <string name="login_browser_required">Az ellenőrző kódot elfogadta a rendszer, de a Xiaomi még egy egyszeri böngészőn keresztüli bejelentkezést vár, hogy megbízhatónak fogadja el az eszközt. Illessze be az alábbi átirányítási címet.</string>

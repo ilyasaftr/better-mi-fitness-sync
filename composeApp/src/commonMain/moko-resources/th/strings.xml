@@ -25,6 +25,10 @@
     <string name="login_privacy">รหัสผ่านของคุณจะถูกส่งไปยัง Xiaomi เพื่อลงชื่อเข้าใช้เท่านั้น โทเค็นบัญชีจะอยู่บนอุปกรณ์นี้และไม่ถูกแชร์กับบุคคลที่สาม</string>
     <string name="login_verify_identity">ยืนยันตัวตนของคุณ</string>
     <string name="login_check_email">ตรวจสอบอีเมลของคุณ</string>
+    <string name="login_check_phone">ตรวจสอบโทรศัพท์ของคุณ</string>
+    <string name="login_code_sent_phone">เราส่งรหัสยืนยันทาง SMS ไปยังโทรศัพท์ของบัญชี Mi ของคุณแล้ว</string>
+    <string name="login_use_email_code">ใช้รหัสทางอีเมลแทน</string>
+    <string name="login_use_phone_code">ใช้รหัสทาง SMS แทน</string>
     <string name="login_code_sent">เราส่งรหัสยืนยันไปยัง Mi Account ของคุณแล้ว</string>
     <string name="login_code_sent_to">เราส่งรหัสยืนยันไปยัง\n%s</string>
     <string name="login_verify">ยืนยัน</string>
@@ -53,7 +57,7 @@
     <string name="login_verification_code">รหัสยืนยัน</string>
     <string name="login_empty">ว่างเปล่า</string>
     <string name="login_digits">%1$d จาก %2$d หลัก</string>
-    <string name="login_send_code_failed">ไม่สามารถส่งอีเมลยืนยันได้ ใช้การลงชื่อเข้าใช้ผ่านเบราว์เซอร์</string>
+    <string name="login_send_code_failed">ไม่สามารถส่งรหัสยืนยันได้ โปรดใช้การเข้าสู่ระบบผ่านเบราว์เซอร์</string>
     <string name="login_failed">ลงชื่อเข้าใช้ไม่สำเร็จ</string>
     <string name="login_verification_failed">ยืนยันตัวตนไม่สำเร็จ</string>
     <string name="login_browser_required">ระบบยอมรับรหัสอีเมลแล้ว แต่ Xiaomi ยังต้องลงชื่อเข้าใช้ผ่านเบราว์เซอร์ครั้งเดียวเพื่อเชื่อถืออุปกรณ์นี้ วางลิงก์เปลี่ยนเส้นทางด้านล่าง</string>
