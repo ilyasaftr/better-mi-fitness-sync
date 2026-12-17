@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Log masuk semula untuk terus menyegerak.</string>
     <string name="notification_sync_failed_title">Penyegerakan gagal</string>
     <string name="notification_sync_failed_body">Penyegerakan automatik berulang kali gagal. Buka aplikasi untuk menyemak.</string>
+    <string name="settings_section_diagnostics">Diagnostik</string>
+    <string name="settings_share_diagnostics">Kongsi diagnostik</string>
+    <string name="settings_share_diagnostics_detail">Versi aplikasi, peranti, status penyegerakan, bilangan rekod tempatan dan log nyahpepijat yang disunting. Token, kata laluan dan ID akaun anda dialih keluar.</string>
+    <string name="settings_preparing_diagnostics">Menyediakan diagnostik…</string>
+    <string name="settings_diagnostics_failed">Tidak dapat menyediakan diagnostik. Cuba lagi.</string>
 </resources>

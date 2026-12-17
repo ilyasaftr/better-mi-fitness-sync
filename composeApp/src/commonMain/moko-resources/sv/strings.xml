@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Logga in igen för att fortsätta synkronisera.</string>
     <string name="notification_sync_failed_title">Synkroniseringen misslyckas</string>
     <string name="notification_sync_failed_body">Automatisk synkronisering har misslyckats upprepade gånger. Öppna appen för att kontrollera.</string>
+    <string name="settings_section_diagnostics">Diagnostik</string>
+    <string name="settings_share_diagnostics">Dela diagnostik</string>
+    <string name="settings_share_diagnostics_detail">Appversion, enhet, synkroniseringsstatus, antal lokala poster och en redigerad felsökningslogg. Tokens, lösenord och ditt konto-ID tas bort.</string>
+    <string name="settings_preparing_diagnostics">Förbereder diagnostik…</string>
+    <string name="settings_diagnostics_failed">Det gick inte att förbereda diagnostik. Försök igen.</string>
 </resources>

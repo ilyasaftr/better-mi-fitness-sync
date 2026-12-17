@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Znova se prijavite, da nadaljujete sinhronizacijo.</string>
     <string name="notification_sync_failed_title">Sinhronizacija ne uspeva</string>
     <string name="notification_sync_failed_body">Samodejna sinhronizacija je večkrat spodletela. Odprite aplikacijo in preverite.</string>
+    <string name="settings_section_diagnostics">Diagnostika</string>
+    <string name="settings_share_diagnostics">Deli diagnostiko</string>
+    <string name="settings_share_diagnostics_detail">Različica aplikacije, naprava, stanje sinhronizacije, število lokalnih zapisov in redigiran dnevnik odpravljanja napak. Žetoni, gesla in ID vašega računa so odstranjeni.</string>
+    <string name="settings_preparing_diagnostics">Priprava diagnostike…</string>
+    <string name="settings_diagnostics_failed">Diagnostike ni bilo mogoče pripraviti. Poskusite znova.</string>
 </resources>

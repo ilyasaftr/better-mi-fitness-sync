@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -204,6 +205,10 @@ fun SettingsScreen(
                 state = state,
                 healthName = healthName,
                 onErase = viewModel::eraseLocalData,
+            )
+            DiagnosticsCard(
+                state = state,
+                onShare = viewModel::prepareDiagnostics,
             )
             AccountCard(onLogout = viewModel::logout, logoutError = state.logoutError)
             AboutCard()
@@ -576,6 +581,59 @@ private fun LocalDataCard(
                 message,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (state.localDataIsError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticsCard(
+    state: SettingsUiState,
+    onShare: ((String) -> Unit) -> Unit,
+) {
+    val context = LocalContext.current
+    SettingsGroup(title = L10n.string(L10n.settingsSectionDiagnostics)) {
+        Text(
+            text = L10n.string(L10n.settingsShareDiagnosticsDetail),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+        HorizontalDivider(
+            Modifier.padding(start = 14.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        )
+        TextButton(
+            onClick = { onShare { text -> shareDiagnostics(context, text) } },
+            enabled = !state.preparingDiagnostics,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+        ) {
+            if (state.preparingDiagnostics) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(8.dp))
+            }
+            Text(
+                text = if (state.preparingDiagnostics) {
+                    L10n.string(L10n.settingsPreparingDiagnostics)
+                } else {
+                    L10n.string(L10n.settingsShareDiagnostics)
+                },
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+        state.diagnosticsMessage?.let { message ->
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.diagnosticsIsError) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant

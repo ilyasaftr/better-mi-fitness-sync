@@ -210,4 +210,15 @@ enum L10n {
     static var settingsNotificationsDetail: String { s(strings.settings_notifications_detail) }
     static var historyNotificationDoneText: String { s(strings.history_notification_done) }
     static var historyNotificationFailedText: String { s(strings.history_notification_failed) }
+
+    // Diagnostics
+    static var settingsSectionDiagnostics: String { s(strings.settings_section_diagnostics) }
+    static var settingsShareDiagnostics: String { s(strings.settings_share_diagnostics) }
+    static var settingsShareDiagnosticsDetail: String {
+        s(strings.settings_share_diagnostics_detail)
+    }
+    static var settingsPreparingDiagnostics: String {
+        s(strings.settings_preparing_diagnostics)
+    }
+    static var settingsDiagnosticsFailed: String { s(strings.settings_diagnostics_failed) }
 }

@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">היכנס שוב כדי להמשיך לסנכרן.</string>
     <string name="notification_sync_failed_title">הסנכרון נכשל</string>
     <string name="notification_sync_failed_body">הסנכרון האוטומטי נכשל שוב ושוב. פתח את האפליקציה כדי לבדוק.</string>
+    <string name="settings_section_diagnostics">אבחון</string>
+    <string name="settings_share_diagnostics">שיתוף אבחון</string>
+    <string name="settings_share_diagnostics_detail">גרסת האפליקציה, המכשיר, מצב הסנכרון, מספר הרשומות המקומיות ויומן ניפוי שגיאות מצונזר. אסימונים, סיסמאות ומזהה החשבון שלך מוסרים.</string>
+    <string name="settings_preparing_diagnostics">מכין אבחון…</string>
+    <string name="settings_diagnostics_failed">לא ניתן להכין אבחון. נסה שוב.</string>
 </resources>

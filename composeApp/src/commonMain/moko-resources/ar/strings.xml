@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">سجّل الدخول مرة أخرى لمتابعة المزامنة.</string>
     <string name="notification_sync_failed_title">المزامنة تفشل</string>
     <string name="notification_sync_failed_body">فشلت المزامنة التلقائية مرارًا. افتح التطبيق للتحقق.</string>
+    <string name="settings_section_diagnostics">التشخيصات</string>
+    <string name="settings_share_diagnostics">مشاركة التشخيصات</string>
+    <string name="settings_share_diagnostics_detail">إصدار التطبيق والجهاز وحالة المزامنة وعدد السجلات المحلية وسجل تصحيح منقح. تتم إزالة الرموز وكلمات المرور ومعرف حسابك.</string>
+    <string name="settings_preparing_diagnostics">جارٍ تجهيز التشخيصات…</string>
+    <string name="settings_diagnostics_failed">تعذر تجهيز التشخيصات. حاول مرة أخرى.</string>
 </resources>

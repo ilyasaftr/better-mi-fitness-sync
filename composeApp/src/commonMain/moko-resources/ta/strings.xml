@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">ஒத்திசைவைத் தொடர மீண்டும் உள்நுழையவும்.</string>
     <string name="notification_sync_failed_title">ஒத்திசைவு தோல்வியடைகிறது</string>
     <string name="notification_sync_failed_body">தானியங்கு ஒத்திசைவு மீண்டும் மீண்டும் தோல்வியடைந்தது. சரிபார்க்க பயன்பாட்டைத் திறக்கவும்.</string>
+    <string name="settings_section_diagnostics">கண்டறிதல்</string>
+    <string name="settings_share_diagnostics">கண்டறிதலைப் பகிரவும்</string>
+    <string name="settings_share_diagnostics_detail">பயன்பாட்டு பதிப்பு, சாதனம், ஒத்திசைவு நிலை, உள்ளூர் பதிவுகளின் எண்ணிக்கை மற்றும் திருத்தப்பட்ட பிழைத்திருத்தப் பதிவு. டோக்கன்கள், கடவுச்சொற்கள் மற்றும் உங்கள் கணக்கு ஐடி அகற்றப்படும்.</string>
+    <string name="settings_preparing_diagnostics">கண்டறிதல் தயாராகிறது…</string>
+    <string name="settings_diagnostics_failed">கண்டறிதலைத் தயாரிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.</string>
 </resources>

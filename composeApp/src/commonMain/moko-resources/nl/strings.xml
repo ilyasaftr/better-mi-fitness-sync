@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Log opnieuw in om door te gaan met synchroniseren.</string>
     <string name="notification_sync_failed_title">Synchronisatie mislukt</string>
     <string name="notification_sync_failed_body">Automatische synchronisatie is herhaaldelijk mislukt. Open de app om te controleren.</string>
+    <string name="settings_section_diagnostics">Diagnostiek</string>
+    <string name="settings_share_diagnostics">Diagnostiek delen</string>
+    <string name="settings_share_diagnostics_detail">Appversie, apparaat, synchronisatiestatus, aantal lokale records en een geredigeerd debuglogboek. Tokens, wachtwoorden en je account-ID worden verwijderd.</string>
+    <string name="settings_preparing_diagnostics">Diagnostiek voorbereiden…</string>
+    <string name="settings_diagnostics_failed">Kan diagnostiek niet voorbereiden. Probeer het opnieuw.</string>
 </resources>

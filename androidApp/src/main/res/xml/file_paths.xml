@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Diagnostics bundle share file only; nothing else is exposed. -->
+    <cache-path
+        name="diagnostics"
+        path="diagnostics/" />
+</paths>

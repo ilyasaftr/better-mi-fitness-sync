@@ -31,6 +31,17 @@ import kotlinx.coroutines.launch
 import com.bettermifitness.sync.data.localstore.clearAccount
 import com.bettermifitness.sync.data.localstore.databaseSizeBytes
 import com.bettermifitness.sync.data.localstore.recordCount
+import com.bettermifitness.sync.data.localstore.recordCountsByMetricAndState
+import com.bettermifitness.sync.data.localstore.recentSyncRunsAllAccounts
+import com.bettermifitness.sync.data.localstore.totalRecordCount
+import com.bettermifitness.sync.diagnostics.DebugLogBuffer
+import com.bettermifitness.sync.diagnostics.DiagnosticsBundle
+import com.bettermifitness.sync.diagnostics.DiagnosticsInput
+import com.bettermifitness.sync.platform.appVersionLabel
+import com.bettermifitness.sync.platform.diagnosticsLocaleTag
+import com.bettermifitness.sync.platform.diagnosticsPlatformLabel
+import kotlin.time.Clock
+import kotlinx.coroutines.flow.first
 
 data class SettingsUiState(
     /**
@@ -76,6 +87,9 @@ data class SettingsUiState(
     val erasingLocalData: Boolean = false,
     val localDataMessage: String? = null,
     val localDataIsError: Boolean = false,
+    val preparingDiagnostics: Boolean = false,
+    val diagnosticsMessage: String? = null,
+    val diagnosticsIsError: Boolean = false,
     val history: HistoryUiState = HistoryUiState(),
 )
 
@@ -195,6 +209,9 @@ class SettingsViewModel(
             erasingLocalData = local.erasingLocalData,
             localDataMessage = local.localDataMessage,
             localDataIsError = local.localDataIsError,
+            preparingDiagnostics = local.preparingDiagnostics,
+            diagnosticsMessage = local.diagnosticsMessage,
+            diagnosticsIsError = local.diagnosticsIsError,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -297,6 +314,95 @@ class SettingsViewModel(
                 refreshLocalData()
             }
         }
+    }
+
+    /**
+     * Builds the redacted diagnostics bundle and hands the text to
+     * [onReady] for the platform share sheet. The account ID is read
+     * only as a known identifier for the redaction pass; it is never
+     * part of the bundle. A store or health-check failure degrades
+     * that section instead of failing the whole bundle.
+     */
+    fun prepareDiagnostics(onReady: (String) -> Unit) {
+        if (localState.value.preparingDiagnostics) return
+        localState.update {
+            it.copy(preparingDiagnostics = true, diagnosticsMessage = null)
+        }
+        viewModelScope.launch {
+            try {
+                val text = buildDiagnostics()
+                localState.update { it.copy(preparingDiagnostics = false) }
+                onReady(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                localState.update {
+                    it.copy(
+                        preparingDiagnostics = false,
+                        diagnosticsMessage = L10n.text(L10n.settingsDiagnosticsFailed),
+                        diagnosticsIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun buildDiagnostics(): String {
+        val prefs = syncPreferences.snapshot.value
+        val history = syncPreferences.historyState.first()
+        val health = orNull { healthAvailability.readiness() }
+        val knownIdentifiers = listOfNotNull(
+            session.activeUserIdOrNull,
+            orNull { tokenStore.miUserId.first() },
+            history.userId,
+        ).distinct()
+        return DiagnosticsBundle.render(
+            DiagnosticsInput(
+                generatedAtIso = Clock.System.now().toString(),
+                appVersion = appVersionLabel(),
+                platformLabel = diagnosticsPlatformLabel(),
+                localeTag = diagnosticsLocaleTag(),
+                syncMethod = syncPreferences.syncMethod.first().name,
+                signedIn = session.activeUserIdOrNull != null,
+                region = orNull { tokenStore.region.first() },
+                autoSync = prefs.autoSync,
+                notificationsEnabled = prefs.notificationsEnabled,
+                syncRangeDays = prefs.syncRangeDays,
+                enabledMetrics = prefs.enabledMetrics.sorted(),
+                healthServiceName = healthAvailability.healthServiceName(),
+                healthAvailable = health?.available,
+                healthPermissionsGranted = health?.permissionsGranted,
+                healthWeightReadMissing = health?.weightReadPermissionsMissing,
+                lastSyncTime = prefs.lastSyncTime,
+                lastSyncStatus = syncPreferences.lastSyncStatus.first(),
+                lastSyncMessage = syncPreferences.lastSyncMessage.first(),
+                lastBackgroundSyncTime = prefs.lastBackgroundSyncTime,
+                lastBackgroundSyncStatus = syncPreferences.lastBackgroundSyncStatus.first(),
+                lastBackgroundSyncMessage = syncPreferences.lastBackgroundSyncMessage.first(),
+                historyStatus = history.status.name,
+                historyChoice = history.choice.name,
+                historyPeriodsDone = history.periodsDone,
+                historyTotalPeriods = history.totalPeriods,
+                historyRecordsSynced = history.recordsSynced,
+                historyFailedPeriods = history.failedPeriodStarts.size,
+                historyMessage = history.message,
+                localRecordTotal = orNull { localStore.totalRecordCount() },
+                localDatabaseBytes = orNull { localStore.databaseSizeBytes() },
+                metricStateCounts = orNull { localStore.recordCountsByMetricAndState() } ?: emptyList(),
+                recentRuns = orNull { localStore.recentSyncRunsAllAccounts() } ?: emptyList(),
+                debugLogLines = DebugLogBuffer.snapshot(),
+                knownIdentifiers = knownIdentifiers,
+            ),
+        )
+    }
+
+    /** Section-level failure isolation that never swallows cancellation. */
+    private suspend fun <T> orNull(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     fun startHistorySync(
@@ -450,5 +556,8 @@ class SettingsViewModel(
         val erasingLocalData: Boolean = false,
         val localDataMessage: String? = null,
         val localDataIsError: Boolean = false,
+        val preparingDiagnostics: Boolean = false,
+        val diagnosticsMessage: String? = null,
+        val diagnosticsIsError: Boolean = false,
     )
 }

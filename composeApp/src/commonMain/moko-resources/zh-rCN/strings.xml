@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">请重新登录以继续同步。</string>
     <string name="notification_sync_failed_title">同步失败</string>
     <string name="notification_sync_failed_body">自动同步反复失败。请打开应用检查。</string>
+    <string name="settings_section_diagnostics">诊断信息</string>
+    <string name="settings_share_diagnostics">分享诊断信息</string>
+    <string name="settings_share_diagnostics_detail">应用版本、设备、同步状态、本地记录数和已编辑的调试日志。令牌、密码和您的账户 ID 会被移除。</string>
+    <string name="settings_preparing_diagnostics">正在准备诊断信息…</string>
+    <string name="settings_diagnostics_failed">无法准备诊断信息。请重试。</string>
 </resources>

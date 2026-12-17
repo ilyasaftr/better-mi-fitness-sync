@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">동기화를 계속하려면 다시 로그인하세요.</string>
     <string name="notification_sync_failed_title">동기화에 실패하고 있습니다</string>
     <string name="notification_sync_failed_body">자동 동기화가 반복해서 실패했습니다. 앱을 열어 확인하세요.</string>
+    <string name="settings_section_diagnostics">진단 정보</string>
+    <string name="settings_share_diagnostics">진단 정보 공유</string>
+    <string name="settings_share_diagnostics_detail">앱 버전, 기기, 동기화 상태, 로컬 기록 수 및 편집된 디버그 로그입니다. 토큰, 비밀번호 및 계정 ID는 제거됩니다.</string>
+    <string name="settings_preparing_diagnostics">진단 정보 준비 중…</string>
+    <string name="settings_diagnostics_failed">진단 정보를 준비할 수 없습니다. 다시 시도하세요.</string>
 </resources>

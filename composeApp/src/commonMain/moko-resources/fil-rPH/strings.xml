@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Mag-sign in muli para magpatuloy sa pag-sync.</string>
     <string name="notification_sync_failed_title">Nabibigo ang sync</string>
     <string name="notification_sync_failed_body">Paulit-ulit na nabigo ang auto-sync. Buksan ang app para tingnan.</string>
+    <string name="settings_section_diagnostics">Diagnostics</string>
+    <string name="settings_share_diagnostics">Ibahagi ang diagnostics</string>
+    <string name="settings_share_diagnostics_detail">Bersyon ng app, device, estado ng sync, bilang ng lokal na record at na-redact na debug log. Tinatanggal ang mga token, password at ang iyong account ID.</string>
+    <string name="settings_preparing_diagnostics">Inihahanda ang diagnostics…</string>
+    <string name="settings_diagnostics_failed">Hindi maihanda ang diagnostics. Subukan ulit.</string>
 </resources>

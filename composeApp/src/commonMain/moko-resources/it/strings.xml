@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Accedi di nuovo per continuare la sincronizzazione.</string>
     <string name="notification_sync_failed_title">La sincronizzazione non riesce</string>
     <string name="notification_sync_failed_body">La sincronizzazione automatica è fallita più volte. Apri l'app per controllare.</string>
+    <string name="settings_section_diagnostics">Diagnostica</string>
+    <string name="settings_share_diagnostics">Condividi diagnostica</string>
+    <string name="settings_share_diagnostics_detail">Versione dell\'app, dispositivo, stato di sincronizzazione, conteggio dei record locali e un registro di debug redatto. Token, password e il tuo ID account vengono rimossi.</string>
+    <string name="settings_preparing_diagnostics">Preparazione della diagnostica…</string>
+    <string name="settings_diagnostics_failed">Impossibile preparare la diagnostica. Riprova.</string>
 </resources>

@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Kirjaudu uudelleen jatkaaksesi synkronointia.</string>
     <string name="notification_sync_failed_title">Synkronointi epäonnistuu</string>
     <string name="notification_sync_failed_body">Automaattinen synkronointi on epäonnistunut toistuvasti. Avaa sovellus tarkistaaksesi.</string>
+    <string name="settings_section_diagnostics">Diagnostiikka</string>
+    <string name="settings_share_diagnostics">Jaa diagnostiikka</string>
+    <string name="settings_share_diagnostics_detail">Sovelluksen versio, laite, synkronoinnin tila, paikallisten tietueiden määrät ja muokattu vianetsintäloki. Tunnisteet, salasanat ja tilisi tunnus poistetaan.</string>
+    <string name="settings_preparing_diagnostics">Valmistellaan diagnostiikkaa…</string>
+    <string name="settings_diagnostics_failed">Diagnostiikkaa ei voitu valmistella. Yritä uudelleen.</string>
 </resources>

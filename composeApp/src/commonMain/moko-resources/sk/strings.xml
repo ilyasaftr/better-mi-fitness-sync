@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Prihláste sa znova, aby ste mohli pokračovať v synchronizácii.</string>
     <string name="notification_sync_failed_title">Synchronizácia zlyháva</string>
     <string name="notification_sync_failed_body">Automatická synchronizácia opakovane zlyhala. Otvorte aplikáciu a skontrolujte to.</string>
+    <string name="settings_section_diagnostics">Diagnostika</string>
+    <string name="settings_share_diagnostics">Zdieľať diagnostiku</string>
+    <string name="settings_share_diagnostics_detail">Verzia aplikácie, zariadenie, stav synchronizácie, počet miestnych záznamov a redigovaný protokol ladenia. Tokeny, heslá a ID vášho účtu sa odstránia.</string>
+    <string name="settings_preparing_diagnostics">Pripravuje sa diagnostika…</string>
+    <string name="settings_diagnostics_failed">Diagnostiku sa nepodarilo pripraviť. Skúste to znova.</string>
 </resources>

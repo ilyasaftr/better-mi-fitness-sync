@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">سنک جاری رکھنے کے لیے دوبارہ سائن ان کریں۔</string>
     <string name="notification_sync_failed_title">سنک ناکام ہو رہا ہے</string>
     <string name="notification_sync_failed_body">آٹو سنک بار بار ناکام ہوا ہے۔ جانچنے کے لیے ایپ کھولیں۔</string>
+    <string name="settings_section_diagnostics">تشخیص</string>
+    <string name="settings_share_diagnostics">تشخیص شیئر کریں</string>
+    <string name="settings_share_diagnostics_detail">ایپ ورژن، ڈیوائس، سنک کی حالت، مقامی ریکارڈز کی تعداد اور ترمیم شدہ ڈیبگ لاگ۔ ٹوکنز، پاس ورڈز اور آپ کی اکاؤنٹ آئی ڈی ہٹا دی جاتی ہے۔</string>
+    <string name="settings_preparing_diagnostics">تشخیص تیار کی جا رہی ہے…</string>
+    <string name="settings_diagnostics_failed">تشخیص تیار نہیں کی جا سکی۔ دوبارہ کوشش کریں۔</string>
 </resources>

@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Jelentkezzen be újra a szinkronizálás folytatásához.</string>
     <string name="notification_sync_failed_title">A szinkronizálás sikertelen</string>
     <string name="notification_sync_failed_body">Az automatikus szinkronizálás többször sikertelen volt. Nyissa meg az alkalmazást az ellenőrzéshez.</string>
+    <string name="settings_section_diagnostics">Diagnosztika</string>
+    <string name="settings_share_diagnostics">Diagnosztika megosztása</string>
+    <string name="settings_share_diagnostics_detail">Alkalmazásverzió, eszköz, szinkronizálási állapot, helyi rekordok száma és szerkesztett hibakeresési napló. A tokenek, jelszavak és a fiókazonosítója eltávolításra kerülnek.</string>
+    <string name="settings_preparing_diagnostics">Diagnosztika előkészítése…</string>
+    <string name="settings_diagnostics_failed">Nem sikerült előkészíteni a diagnosztikát. Próbálja újra.</string>
 </resources>

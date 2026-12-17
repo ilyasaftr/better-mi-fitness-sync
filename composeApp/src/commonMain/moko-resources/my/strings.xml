@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Sync ဆက်လုပ်ရန် ထပ်မံ sign in ဝင်ပါ။</string>
     <string name="notification_sync_failed_title">Sync ပျက်ကွက်နေသည်</string>
     <string name="notification_sync_failed_body">Auto-sync ထပ်ခါတလဲလဲ ပျက်ကွက်ခဲ့သည်။ စစ်ဆေးရန် အက်ပ်ကိုဖွင့်ပါ။</string>
+    <string name="settings_section_diagnostics">ရောဂါရှာဖွေမှု</string>
+    <string name="settings_share_diagnostics">ရောဂါရှာဖွေမှုကို မျှဝေပါ</string>
+    <string name="settings_share_diagnostics_detail">အက်ပ်ဗားရှင်း၊ စက်ပစ္စည်း၊ စင့်ခ်အခြေအနေ၊ ဒေသတွင်းမှတ်တမ်းအရေအတွက်နှင့် တည်းဖြတ်ထားသော ဒီဘတ်မှတ်တမ်း။ တိုကင်များ၊ စကားဝှက်များနှင့် သင့်အကောင့် ID ကို ဖယ်ရှားထားသည်။</string>
+    <string name="settings_preparing_diagnostics">ရောဂါရှာဖွေမှု ပြင်ဆင်နေသည်…</string>
+    <string name="settings_diagnostics_failed">ရောဂါရှာဖွေမှုကို ပြင်ဆင်၍မရပါ။ ထပ်စမ်းကြည့်ပါ။</string>
 </resources>

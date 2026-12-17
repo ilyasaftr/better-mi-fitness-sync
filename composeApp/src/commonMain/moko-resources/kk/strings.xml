@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Синхрондауды жалғастыру үшін қайта кіріңіз.</string>
     <string name="notification_sync_failed_title">Синхрондау сәтсіз</string>
     <string name="notification_sync_failed_body">Автоматты синхрондау бірнеше рет сәтсіз болды. Тексеру үшін қолданбаны ашыңыз.</string>
+    <string name="settings_section_diagnostics">Диагностика</string>
+    <string name="settings_share_diagnostics">Диагностиканы бөлісу</string>
+    <string name="settings_share_diagnostics_detail">Қолданба нұсқасы, құрылғы, синхрондау күйі, жергілікті жазбалар саны және өңделген жөндеу журналы. Токендер, құпиясөздер және тіркелгі идентификаторыңыз жойылады.</string>
+    <string name="settings_preparing_diagnostics">Диагностика дайындалуда…</string>
+    <string name="settings_diagnostics_failed">Диагностиканы дайындау мүмкін болмады. Қайталап көріңіз.</string>
 </resources>

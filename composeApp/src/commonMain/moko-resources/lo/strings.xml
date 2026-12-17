@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">ເຂົ້າສູ່ລະບົບອີກຄັ້ງເພື່ອຊິ້ງຕໍ່.</string>
     <string name="notification_sync_failed_title">ການຊິ້ງກຳລັງລົ້ມເຫຼວ</string>
     <string name="notification_sync_failed_body">ການຊິ້ງອັດຕະໂນມັດລົ້ມເຫຼວຊ້ຳໆ. ເປີດແອັບເພື່ອກວດສອບ.</string>
+    <string name="settings_section_diagnostics">ການວິນິດໄສ</string>
+    <string name="settings_share_diagnostics">ແບ່ງປັນການວິນິດໄສ</string>
+    <string name="settings_share_diagnostics_detail">ເວີຊັນແອັບ, ອຸປະກອນ, ສະຖານະຊິງຄ໌, ຈຳນວນບັນທຶກພາຍໃນເຄື່ອງ ແລະ ບັນທຶກການແກ້ໄຂຂໍ້ຜິດພາດທີ່ຖືກແກ້ໄຂແລ້ວ. ໂທເຄັນ, ລະຫັດຜ່ານ ແລະ ID ບັນຊີຂອງທ່ານຈະຖືກລຶບອອກ.</string>
+    <string name="settings_preparing_diagnostics">ກຳລັງກະກຽມການວິນິດໄສ…</string>
+    <string name="settings_diagnostics_failed">ບໍ່ສາມາດກະກຽມການວິນິດໄສໄດ້. ລອງໃໝ່.</string>
 </resources>

@@ -304,4 +304,11 @@ object L10n {
         get() = MR.strings.notification_session_expired_body
     val notificationSyncFailedTitle get() = MR.strings.notification_sync_failed_title
     val notificationSyncFailedBody get() = MR.strings.notification_sync_failed_body
+
+    // Diagnostics
+    val settingsSectionDiagnostics get() = MR.strings.settings_section_diagnostics
+    val settingsShareDiagnostics get() = MR.strings.settings_share_diagnostics
+    val settingsShareDiagnosticsDetail get() = MR.strings.settings_share_diagnostics_detail
+    val settingsPreparingDiagnostics get() = MR.strings.settings_preparing_diagnostics
+    val settingsDiagnosticsFailed get() = MR.strings.settings_diagnostics_failed
 }

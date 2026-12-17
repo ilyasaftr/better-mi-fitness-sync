@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Συνδεθείτε ξανά για να συνεχίσετε τον συγχρονισμό.</string>
     <string name="notification_sync_failed_title">Ο συγχρονισμός αποτυγχάνει</string>
     <string name="notification_sync_failed_body">Ο αυτόματος συγχρονισμός απέτυχε επανειλημμένα. Ανοίξτε την εφαρμογή για να ελέγξετε.</string>
+    <string name="settings_section_diagnostics">Διαγνωστικά</string>
+    <string name="settings_share_diagnostics">Κοινοποίηση διαγνωστικών</string>
+    <string name="settings_share_diagnostics_detail">Έκδοση εφαρμογής, συσκευή, κατάσταση συγχρονισμού, πλήθος τοπικών εγγραφών και επεξεργασμένο αρχείο καταγραφής εντοπισμού σφαλμάτων. Τα διακριτικά, οι κωδικοί πρόσβασης και το αναγνωριστικό του λογαριασμού σας αφαιρούνται.</string>
+    <string name="settings_preparing_diagnostics">Προετοιμασία διαγνωστικών…</string>
+    <string name="settings_diagnostics_failed">Δεν ήταν δυνατή η προετοιμασία των διαγνωστικών. Δοκιμάστε ξανά.</string>
 </resources>

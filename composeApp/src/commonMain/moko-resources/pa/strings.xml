@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">ਸਿੰਕ ਜਾਰੀ ਰੱਖਣ ਲਈ ਫਿਰ ਸਾਈਨ ਇਨ ਕਰੋ।</string>
     <string name="notification_sync_failed_title">ਸਿੰਕ ਅਸਫਲ ਹੋ ਰਿਹਾ ਹੈ</string>
     <string name="notification_sync_failed_body">ਆਟੋ-ਸਿੰਕ ਵਾਰ-ਵਾਰ ਅਸਫਲ ਹੋਇਆ ਹੈ। ਜਾਂਚਣ ਲਈ ਐਪ ਖੋਲ੍ਹੋ।</string>
+    <string name="settings_section_diagnostics">ਡਾਇਗਨੌਸਟਿਕਸ</string>
+    <string name="settings_share_diagnostics">ਡਾਇਗਨੌਸਟਿਕਸ ਸਾਂਝਾ ਕਰੋ</string>
+    <string name="settings_share_diagnostics_detail">ਐਪ ਵਰਜਨ, ਡਿਵਾਈਸ, ਸਿੰਕ ਸਥਿਤੀ, ਸਥਾਨਕ ਰਿਕਾਰਡਾਂ ਦੀ ਗਿਣਤੀ ਅਤੇ ਸੰਪਾਦਿਤ ਡੀਬੱਗ ਲੌਗ। ਟੋਕਨ, ਪਾਸਵਰਡ ਅਤੇ ਤੁਹਾਡੀ ਖਾਤਾ ਆਈਡੀ ਹਟਾ ਦਿੱਤੀ ਜਾਂਦੀ ਹੈ।</string>
+    <string name="settings_preparing_diagnostics">ਡਾਇਗਨੌਸਟਿਕਸ ਤਿਆਰ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ…</string>
+    <string name="settings_diagnostics_failed">ਡਾਇਗਨੌਸਟਿਕਸ ਤਿਆਰ ਨਹੀਂ ਕੀਤਾ ਜਾ ਸਕਿਆ। ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</string>
 </resources>

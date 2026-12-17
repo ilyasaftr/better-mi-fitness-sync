@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Prijavite se ponovno da biste nastavili sinkronizaciju.</string>
     <string name="notification_sync_failed_title">Sinkronizacija ne uspijeva</string>
     <string name="notification_sync_failed_body">Automatska sinkronizacija više puta nije uspjela. Otvorite aplikaciju da biste provjerili.</string>
+    <string name="settings_section_diagnostics">Dijagnostika</string>
+    <string name="settings_share_diagnostics">Podijeli dijagnostiku</string>
+    <string name="settings_share_diagnostics_detail">Verzija aplikacije, uređaj, stanje sinkronizacije, broj lokalnih zapisa i redigirani zapisnik za otklanjanje pogrešaka. Tokeni, lozinke i ID vašeg računa uklanjaju se.</string>
+    <string name="settings_preparing_diagnostics">Priprema dijagnostike…</string>
+    <string name="settings_diagnostics_failed">Dijagnostiku nije moguće pripremiti. Pokušajte ponovo.</string>
 </resources>

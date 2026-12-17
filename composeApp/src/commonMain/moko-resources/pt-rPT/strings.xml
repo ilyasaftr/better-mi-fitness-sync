@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Inicie sessão novamente para continuar a sincronizar.</string>
     <string name="notification_sync_failed_title">A sincronização está a falhar</string>
     <string name="notification_sync_failed_body">A sincronização automática falhou repetidamente. Abra a app para verificar.</string>
+    <string name="settings_section_diagnostics">Diagnóstico</string>
+    <string name="settings_share_diagnostics">Partilhar diagnóstico</string>
+    <string name="settings_share_diagnostics_detail">Versão da app, dispositivo, estado de sincronização, contagem de registos locais e um registo de depuração editado. Os tokens, as palavras-passe e o ID da sua conta são removidos.</string>
+    <string name="settings_preparing_diagnostics">A preparar o diagnóstico…</string>
+    <string name="settings_diagnostics_failed">Não foi possível preparar o diagnóstico. Tente novamente.</string>
 </resources>

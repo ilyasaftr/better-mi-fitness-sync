@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Sinxronizasiyanı davam etdirmək üçün yenidən daxil olun.</string>
     <string name="notification_sync_failed_title">Sinxronizasiya alınmır</string>
     <string name="notification_sync_failed_body">Avtomatik sinxronizasiya dəfələrlə alınmadı. Yoxlamaq üçün tətbiqi açın.</string>
+    <string name="settings_section_diagnostics">Diaqnostika</string>
+    <string name="settings_share_diagnostics">Diaqnostikanı paylaş</string>
+    <string name="settings_share_diagnostics_detail">Tətbiq versiyası, cihaz, sinxronizasiya vəziyyəti, yerli qeydlərin sayı və redaktə edilmiş sazlama jurnalı. Tokenlər, parollar və hesab ID-niz silinir.</string>
+    <string name="settings_preparing_diagnostics">Diaqnostika hazırlanır…</string>
+    <string name="settings_diagnostics_failed">Diaqnostikanı hazırlamaq mümkün olmadı. Yenidən cəhd edin.</string>
 </resources>

@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">ลงชื่อเข้าใช้อีกครั้งเพื่อซิงค์ต่อ</string>
     <string name="notification_sync_failed_title">การซิงค์กำลังล้มเหลว</string>
     <string name="notification_sync_failed_body">การซิงค์อัตโนมัติล้มเหลวซ้ำๆ เปิดแอปเพื่อตรวจสอบ</string>
+    <string name="settings_section_diagnostics">การวินิจฉัย</string>
+    <string name="settings_share_diagnostics">แชร์ข้อมูลการวินิจฉัย</string>
+    <string name="settings_share_diagnostics_detail">เวอร์ชันแอป อุปกรณ์ สถานะการซิงค์ จำนวนระเบียนในเครื่อง และบันทึกการแก้ไขข้อบกพร่องที่แก้ไขแล้ว โทเค็น รหัสผ่าน และ ID บัญชีของคุณจะถูกลบออก</string>
+    <string name="settings_preparing_diagnostics">กำลังเตรียมข้อมูลการวินิจฉัย…</string>
+    <string name="settings_diagnostics_failed">เตรียมข้อมูลการวินิจฉัยไม่ได้ โปรดลองอีกครั้ง</string>
 </resources>

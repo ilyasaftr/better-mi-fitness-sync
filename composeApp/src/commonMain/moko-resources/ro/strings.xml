@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Conectați-vă din nou pentru a continua sincronizarea.</string>
     <string name="notification_sync_failed_title">Sincronizarea eșuează</string>
     <string name="notification_sync_failed_body">Sincronizarea automată a eșuat în mod repetat. Deschideți aplicația pentru a verifica.</string>
+    <string name="settings_section_diagnostics">Diagnostic</string>
+    <string name="settings_share_diagnostics">Partajează diagnosticul</string>
+    <string name="settings_share_diagnostics_detail">Versiunea aplicației, dispozitivul, starea sincronizării, numărul de înregistrări locale și un jurnal de depanare redactat. Tokenurile, parolele și ID-ul contului dvs. sunt eliminate.</string>
+    <string name="settings_preparing_diagnostics">Se pregătește diagnosticul…</string>
+    <string name="settings_diagnostics_failed">Diagnosticul nu a putut fi pregătit. Încercați din nou.</string>
 </resources>

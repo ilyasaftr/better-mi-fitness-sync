@@ -272,4 +272,9 @@
     <string name="notification_session_expired_body">Masuk lagi untuk terus menyinkronkan.</string>
     <string name="notification_sync_failed_title">Sinkronisasi gagal</string>
     <string name="notification_sync_failed_body">Sinkronisasi otomatis berulang kali gagal. Buka aplikasi untuk memeriksa.</string>
+    <string name="settings_section_diagnostics">Diagnostik</string>
+    <string name="settings_share_diagnostics">Bagikan diagnostik</string>
+    <string name="settings_share_diagnostics_detail">Versi aplikasi, perangkat, status sinkron, jumlah catatan lokal, dan log debug yang disunting. Token, kata sandi, dan ID akun kamu dihapus.</string>
+    <string name="settings_preparing_diagnostics">Menyiapkan diagnostik…</string>
+    <string name="settings_diagnostics_failed">Diagnostik tidak bisa disiapkan. Coba lagi.</string>
 </resources>

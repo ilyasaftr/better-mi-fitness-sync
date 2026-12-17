@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Prisijunkite dar kartą, kad galėtumėte tęsti sinchronizavimą.</string>
     <string name="notification_sync_failed_title">Sinchronizavimas nepavyksta</string>
     <string name="notification_sync_failed_body">Automatinis sinchronizavimas kelis kartus nepavyko. Atidarykite programą ir patikrinkite.</string>
+    <string name="settings_section_diagnostics">Diagnostika</string>
+    <string name="settings_share_diagnostics">Bendrinti diagnostiką</string>
+    <string name="settings_share_diagnostics_detail">Programos versija, įrenginys, sinchronizavimo būsena, vietinių įrašų skaičius ir redaguotas derinimo žurnalas. Žetonai, slaptažodžiai ir jūsų paskyros ID pašalinami.</string>
+    <string name="settings_preparing_diagnostics">Ruošiama diagnostika…</string>
+    <string name="settings_diagnostics_failed">Nepavyko paruošti diagnostikos. Bandykite dar kartą.</string>
 </resources>

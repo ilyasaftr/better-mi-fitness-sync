@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Senkronizasyona devam etmek için tekrar giriş yapın.</string>
     <string name="notification_sync_failed_title">Senkronizasyon başarısız oluyor</string>
     <string name="notification_sync_failed_body">Otomatik senkronizasyon tekrar tekrar başarısız oldu. Kontrol etmek için uygulamayı açın.</string>
+    <string name="settings_section_diagnostics">Tanılama</string>
+    <string name="settings_share_diagnostics">Tanılamayı paylaş</string>
+    <string name="settings_share_diagnostics_detail">Uygulama sürümü, cihaz, senkronizasyon durumu, yerel kayıt sayıları ve düzenlenmiş hata ayıklama günlüğü. Belirteçler, parolalar ve hesap kimliğiniz kaldırılır.</string>
+    <string name="settings_preparing_diagnostics">Tanılama hazırlanıyor…</string>
+    <string name="settings_diagnostics_failed">Tanılama hazırlanamadı. Tekrar deneyin.</string>
 </resources>

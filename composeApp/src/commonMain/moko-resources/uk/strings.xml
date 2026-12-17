@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">Увійдіть знову, щоб продовжити синхронізацію.</string>
     <string name="notification_sync_failed_title">Синхронізація не вдається</string>
     <string name="notification_sync_failed_body">Автоматична синхронізація кілька разів не вдалася. Відкрийте застосунок, щоб перевірити.</string>
+    <string name="settings_section_diagnostics">Діагностика</string>
+    <string name="settings_share_diagnostics">Поділитися діагностикою</string>
+    <string name="settings_share_diagnostics_detail">Версія застосунку, пристрій, стан синхронізації, кількість локальних записів і відредагований журнал налагодження. Токени, паролі та ID вашого облікового запису видаляються.</string>
+    <string name="settings_preparing_diagnostics">Підготовка діагностики…</string>
+    <string name="settings_diagnostics_failed">Не вдалося підготувати діагностику. Спробуйте ще раз.</string>
 </resources>

@@ -280,4 +280,9 @@
     <string name="notification_session_expired_body">సింక్ కొనసాగించడానికి మళ్లీ సైన్ ఇన్ చేయండి.</string>
     <string name="notification_sync_failed_title">సింక్ విఫలమవుతోంది</string>
     <string name="notification_sync_failed_body">ఆటో-సింక్ పదేపదే విఫలమైంది. తనిఖీ చేయడానికి యాప్‌ను తెరవండి.</string>
+    <string name="settings_section_diagnostics">డయాగ్నోస్టిక్స్</string>
+    <string name="settings_share_diagnostics">డయాగ్నోస్టిక్స్‌ను భాగస్వామ్యం చేయండి</string>
+    <string name="settings_share_diagnostics_detail">యాప్ వెర్షన్, పరికరం, సింక్ స్థితి, స్థానిక రికార్డుల సంఖ్య మరియు సవరించిన డీబగ్ లాగ్. టోకెన్‌లు, పాస్‌వర్డ్‌లు మరియు మీ ఖాతా ID తీసివేయబడతాయి.</string>
+    <string name="settings_preparing_diagnostics">డయాగ్నోస్టిక్స్ సిద్ధమవుతోంది…</string>
+    <string name="settings_diagnostics_failed">డయాగ్నోస్టిక్స్ సిద్ధం చేయలేకపోయాము. మళ్లీ ప్రయత్నించండి.</string>
 </resources>
