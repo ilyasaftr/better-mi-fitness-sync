@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Синхронизиране на историята</string>
     <string name="history_notification_done">Синхронизирането на по-старата история завърши.</string>
     <string name="history_notification_failed">Синхронизирането на по-старата история спря. Отворете приложението, за да продължите.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Известия</string>
+    <string name="settings_notifications_detail">Изтекла сесия и повтарящи се грешки при синхронизиране</string>
+    <string name="notification_channel_alerts">Предупреждения за синхронизиране</string>
+    <string name="notification_session_expired_title">Сесията изтече</string>
+    <string name="notification_session_expired_body">Влезте отново, за да продължите синхронизирането.</string>
+    <string name="notification_sync_failed_title">Синхронизирането се проваля</string>
+    <string name="notification_sync_failed_body">Автоматичното синхронизиране се провали многократно. Отворете приложението, за да проверите.</string>
 </resources>

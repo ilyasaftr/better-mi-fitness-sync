@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Synkronisering af historik</string>
     <string name="history_notification_done">Synkronisering af ældre historik er afsluttet.</string>
     <string name="history_notification_failed">Synkronisering af ældre historik blev stoppet. Åbn appen for at fortsætte.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Notifikationer</string>
+    <string name="settings_notifications_detail">Session udløbet og gentagne synkroniseringsfejl</string>
+    <string name="notification_channel_alerts">Synkroniseringsadvarsler</string>
+    <string name="notification_session_expired_title">Sessionen er udløbet</string>
+    <string name="notification_session_expired_body">Log ind igen for at fortsætte synkroniseringen.</string>
+    <string name="notification_sync_failed_title">Synkroniseringen fejler</string>
+    <string name="notification_sync_failed_body">Automatisk synkronisering er fejlet gentagne gange. Åbn appen for at kontrollere.</string>
 </resources>

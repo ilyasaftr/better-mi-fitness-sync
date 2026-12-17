@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Synchronisation de l'historique</string>
     <string name="history_notification_done">Synchronisation de l'historique plus ancien terminée.</string>
     <string name="history_notification_failed">Synchronisation de l'historique plus ancien arrêtée. Ouvrez l'app pour reprendre.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_detail">Session expirée et échecs de synchronisation répétés</string>
+    <string name="notification_channel_alerts">Alertes de synchronisation</string>
+    <string name="notification_session_expired_title">Session expirée</string>
+    <string name="notification_session_expired_body">Reconnectez-vous pour continuer la synchronisation.</string>
+    <string name="notification_sync_failed_title">La synchronisation échoue</string>
+    <string name="notification_sync_failed_body">La synchronisation automatique a échoué à plusieurs reprises. Ouvrez l'application pour vérifier.</string>
 </resources>

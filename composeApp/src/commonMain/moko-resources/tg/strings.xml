@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Ҳамоҳангсозии таърих</string>
     <string name="history_notification_done">Ҳамоҳангсозии таърихи кӯҳнатар анҷом ёфт.</string>
     <string name="history_notification_failed">Ҳамоҳангсозии таърихи кӯҳнатар боздошта шуд. Барои идома додан барномаро кушоед.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Огоҳиномаҳо</string>
+    <string name="settings_notifications_detail">Анҷоми ҷаласа ва нокомиҳои такрории ҳамоҳангсозӣ</string>
+    <string name="notification_channel_alerts">Огоҳиҳои ҳамоҳангсозӣ</string>
+    <string name="notification_session_expired_title">Ҷаласа анҷом ёфт</string>
+    <string name="notification_session_expired_body">Барои идомаи ҳамоҳангсозӣ дубора ворид шавед.</string>
+    <string name="notification_sync_failed_title">Ҳамоҳангсозӣ ноком мешавад</string>
+    <string name="notification_sync_failed_body">Ҳамоҳангсозии худкор борҳо ноком шуд. Барои санҷидан барномаро кушоед.</string>
 </resources>

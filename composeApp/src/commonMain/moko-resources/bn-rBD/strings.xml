@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ইতিহাস সিংক</string>
     <string name="history_notification_done">পুরনো ইতিহাস সিংক শেষ হয়েছে।</string>
     <string name="history_notification_failed">পুরনো ইতিহাস সিংক থেমে গেছে। চালিয়ে যেতে অ্যাপ খুলুন।</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">বিজ্ঞপ্তি</string>
+    <string name="settings_notifications_detail">সেশন শেষ এবং বারবার সিঙ্ক ব্যর্থতা</string>
+    <string name="notification_channel_alerts">সিঙ্ক সতর্কতা</string>
+    <string name="notification_session_expired_title">সেশন শেষ হয়েছে</string>
+    <string name="notification_session_expired_body">সিঙ্ক চালিয়ে যেতে আবার সাইন ইন করুন।</string>
+    <string name="notification_sync_failed_title">সিঙ্ক ব্যর্থ হচ্ছে</string>
+    <string name="notification_sync_failed_body">অটো-সিঙ্ক বারবার ব্যর্থ হয়েছে। যাচাই করতে অ্যাপটি খুলুন।</string>
 </resources>

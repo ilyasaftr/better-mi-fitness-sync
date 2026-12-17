@@ -25,6 +25,8 @@ data class SyncRunResult(
      * Skipped and stamps no last-sync, whatever already succeeded.
      */
     val sessionChanged: Boolean = false,
+    /** Auth failure known to be a dead session, not a transient refresh. */
+    val hadDefinitiveAuthFailure: Boolean = false,
 ) {
     val isFullSuccess: Boolean get() = attempted > 0 && failed == 0
     val isPartialSuccess: Boolean get() = succeeded > 0 && failed > 0
@@ -49,6 +51,7 @@ data class SyncRunResult(
             metricKeys: Collection<String>,
             retryableFlags: List<Boolean>,
             authFailure: Boolean,
+            definitiveAuthFailure: Boolean = false,
             rateLimitFailure: Boolean = false,
             rateLimitRetryAfterSeconds: Long? = null,
             sessionChanged: Boolean = false,
@@ -80,6 +83,7 @@ data class SyncRunResult(
                 totalRecords = records,
                 hadRetryableFailure = retryableFlags.any { it },
                 hadAuthFailure = authFailure,
+                hadDefinitiveAuthFailure = definitiveAuthFailure,
                 errorMessages = errors,
                 hadRateLimitFailure = rateLimitFailure,
                 rateLimitRetryAfterSeconds = rateLimitRetryAfterSeconds,

@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Usawazishaji wa historia</string>
     <string name="history_notification_done">Usawazishaji wa historia ya zamani zaidi umekamilika.</string>
     <string name="history_notification_failed">Usawazishaji wa historia ya zamani zaidi umesimama. Fungua programu ili uendelee.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Arifa</string>
+    <string name="settings_notifications_detail">Kipindi kimeisha na hitilafu za usawazishaji zinazojirudia</string>
+    <string name="notification_channel_alerts">Arifa za usawazishaji</string>
+    <string name="notification_session_expired_title">Kipindi kimeisha</string>
+    <string name="notification_session_expired_body">Ingia tena ili kuendelea kusawazisha.</string>
+    <string name="notification_sync_failed_title">Usawazishaji unashindwa</string>
+    <string name="notification_sync_failed_body">Usawazishaji otomatiki umeshindwa mara kwa mara. Fungua programu ili kuangalia.</string>
 </resources>

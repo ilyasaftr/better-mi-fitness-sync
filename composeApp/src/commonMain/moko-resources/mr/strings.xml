@@ -272,4 +272,12 @@
     <string name="history_notification_channel">इतिहास सिंक</string>
     <string name="history_notification_done">जुन्या इतिहासाचे सिंक पूर्ण झाले.</string>
     <string name="history_notification_failed">जुन्या इतिहासाचे सिंक थांबले. पुढे सुरू करण्यासाठी ॲप उघडा.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">सूचना</string>
+    <string name="settings_notifications_detail">सत्र संपले आणि वारंवार सिंक अपयश</string>
+    <string name="notification_channel_alerts">सिंक सूचना</string>
+    <string name="notification_session_expired_title">सत्र संपले</string>
+    <string name="notification_session_expired_body">सिंक सुरू ठेवण्यासाठी पुन्हा साइन इन करा.</string>
+    <string name="notification_sync_failed_title">सिंक अयशस्वी होत आहे</string>
+    <string name="notification_sync_failed_body">ऑटो-सिंक वारंवार अयशस्वी झाले आहे. तपासण्यासाठी अॅप उघडा.</string>
 </resources>

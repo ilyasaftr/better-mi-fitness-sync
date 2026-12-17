@@ -12,6 +12,8 @@ import com.bettermifitness.sync.navigation.AuthBootstrapGate
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import com.bettermifitness.sync.health.HealthConnectPermissionBridge
+import com.bettermifitness.sync.notifications.AndroidNotificationPresenter
+import com.bettermifitness.sync.notifications.NotificationNavigation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -42,8 +44,24 @@ class MainActivity : ComponentActivity() {
             openHealthConnectOrStore()
         }
 
+        handleNotificationIntent(intent)
         setContent {
             App()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val destination = intent?.getStringExtra(
+            AndroidNotificationPresenter.EXTRA_DESTINATION,
+        )
+        if (!destination.isNullOrBlank()) {
+            NotificationNavigation.destination = destination
         }
     }
 

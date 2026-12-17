@@ -272,4 +272,12 @@
     <string name="history_notification_channel">చరిత్ర సింక్</string>
     <string name="history_notification_done">పాత చరిత్ర సింక్ పూర్తయింది.</string>
     <string name="history_notification_failed">పాత చరిత్ర సింక్ ఆగింది. కొనసాగించడానికి యాప్ తెరవండి.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">నోటిఫికేషన్‌లు</string>
+    <string name="settings_notifications_detail">సెషన్ ముగింపు మరియు పునరావృత సింక్ వైఫల్యాలు</string>
+    <string name="notification_channel_alerts">సింక్ హెచ్చరికలు</string>
+    <string name="notification_session_expired_title">సెషన్ ముగిసింది</string>
+    <string name="notification_session_expired_body">సింక్ కొనసాగించడానికి మళ్లీ సైన్ ఇన్ చేయండి.</string>
+    <string name="notification_sync_failed_title">సింక్ విఫలమవుతోంది</string>
+    <string name="notification_sync_failed_body">ఆటో-సింక్ పదేపదే విఫలమైంది. తనిఖీ చేయడానికి యాప్‌ను తెరవండి.</string>
 </resources>

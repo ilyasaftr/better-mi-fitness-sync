@@ -10,6 +10,8 @@ struct iOSApp: App {
         MainViewControllerKt.doInitKoin()
         // Register BG handler + Kotlin↔Swift schedule bridge.
         BackgroundSyncManager.register()
+        NotificationManager.register()
+        HistoryLiveActivityManager.shared.start()
         // Only keep BGAppRefresh queued when Auto-sync is enabled.
         AutoSyncSchedule.shared.restore()
     }

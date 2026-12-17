@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Historian synkronointi</string>
     <string name="history_notification_done">Vanhemman historian synkronointi valmis.</string>
     <string name="history_notification_failed">Vanhemman historian synkronointi pysähtyi. Avaa sovellus jatkaaksesi.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Ilmoitukset</string>
+    <string name="settings_notifications_detail">Istunnon vanheneminen ja toistuvat synkronointivirheet</string>
+    <string name="notification_channel_alerts">Synkronointihälytykset</string>
+    <string name="notification_session_expired_title">Istunto vanhentui</string>
+    <string name="notification_session_expired_body">Kirjaudu uudelleen jatkaaksesi synkronointia.</string>
+    <string name="notification_sync_failed_title">Synkronointi epäonnistuu</string>
+    <string name="notification_sync_failed_body">Automaattinen synkronointi on epäonnistunut toistuvasti. Avaa sovellus tarkistaaksesi.</string>
 </resources>

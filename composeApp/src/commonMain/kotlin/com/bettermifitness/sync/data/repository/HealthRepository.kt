@@ -400,6 +400,7 @@ class HealthRepository(
             metricKeys = enabled,
             retryableFlags = failures.retryableFlags,
             authFailure = failures.authFailure,
+            definitiveAuthFailure = failures.definitiveAuthFailure,
             rateLimitFailure = failures.rateLimitFailure,
             rateLimitRetryAfterSeconds = failures.rateLimitRetryAfterSeconds,
             sessionChanged = !run.isSessionCurrent,

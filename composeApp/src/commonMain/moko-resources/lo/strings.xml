@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ການຊິ້ງປະຫວັດ</string>
     <string name="history_notification_done">ການຊິ້ງປະຫວັດເກົ່າກວ່າສຳເລັດແລ້ວ.</string>
     <string name="history_notification_failed">ການຊິ້ງປະຫວັດເກົ່າກວ່າຢຸດແລ້ວ. ເປີດແອັບເພື່ອດຳເນີນຕໍ່.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">ການແຈ້ງເຕືອນ</string>
+    <string name="settings_notifications_detail">ເຊສຊັນໝົດອາຍຸ ແລະການຊິ້ງລົ້ມເຫຼວຊ້ຳໆ</string>
+    <string name="notification_channel_alerts">ການເຕືອນການຊິ້ງ</string>
+    <string name="notification_session_expired_title">ເຊສຊັນໝົດອາຍຸ</string>
+    <string name="notification_session_expired_body">ເຂົ້າສູ່ລະບົບອີກຄັ້ງເພື່ອຊິ້ງຕໍ່.</string>
+    <string name="notification_sync_failed_title">ການຊິ້ງກຳລັງລົ້ມເຫຼວ</string>
+    <string name="notification_sync_failed_body">ການຊິ້ງອັດຕະໂນມັດລົ້ມເຫຼວຊ້ຳໆ. ເປີດແອັບເພື່ອກວດສອບ.</string>
 </resources>

@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ซิงค์ประวัติ</string>
     <string name="history_notification_done">ซิงค์ประวัติที่เก่ากว่าเสร็จแล้ว</string>
     <string name="history_notification_failed">ซิงค์ประวัติที่เก่ากว่าหยุดแล้ว เปิดแอปเพื่อทำต่อ</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">การแจ้งเตือน</string>
+    <string name="settings_notifications_detail">เซสชันหมดอายุและการซิงค์ล้มเหลวซ้ำๆ</string>
+    <string name="notification_channel_alerts">การแจ้งเตือนการซิงค์</string>
+    <string name="notification_session_expired_title">เซสชันหมดอายุ</string>
+    <string name="notification_session_expired_body">ลงชื่อเข้าใช้อีกครั้งเพื่อซิงค์ต่อ</string>
+    <string name="notification_sync_failed_title">การซิงค์กำลังล้มเหลว</string>
+    <string name="notification_sync_failed_body">การซิงค์อัตโนมัติล้มเหลวซ้ำๆ เปิดแอปเพื่อตรวจสอบ</string>
 </resources>

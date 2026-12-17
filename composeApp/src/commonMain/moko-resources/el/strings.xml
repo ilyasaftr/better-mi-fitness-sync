@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Συγχρονισμός ιστορικού</string>
     <string name="history_notification_done">Ο συγχρονισμός παλαιότερου ιστορικού ολοκληρώθηκε.</string>
     <string name="history_notification_failed">Ο συγχρονισμός παλαιότερου ιστορικού διακόπηκε. Ανοίξτε την εφαρμογή για να συνεχίσετε.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Ειδοποιήσεις</string>
+    <string name="settings_notifications_detail">Λήξη συνεδρίας και επαναλαμβανόμενες αποτυχίες συγχρονισμού</string>
+    <string name="notification_channel_alerts">Ειδοποιήσεις συγχρονισμού</string>
+    <string name="notification_session_expired_title">Η συνεδρία έληξε</string>
+    <string name="notification_session_expired_body">Συνδεθείτε ξανά για να συνεχίσετε τον συγχρονισμό.</string>
+    <string name="notification_sync_failed_title">Ο συγχρονισμός αποτυγχάνει</string>
+    <string name="notification_sync_failed_body">Ο αυτόματος συγχρονισμός απέτυχε επανειλημμένα. Ανοίξτε την εφαρμογή για να ελέγξετε.</string>
 </resources>

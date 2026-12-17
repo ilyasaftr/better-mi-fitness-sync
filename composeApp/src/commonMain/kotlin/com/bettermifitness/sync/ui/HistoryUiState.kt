@@ -16,6 +16,7 @@ data class HistoryUiState(
     val periodsDone: Int = 0,
     /** 0 when unknown (entire history). */
     val totalPeriods: Int = 0,
+    val recordsSynced: Long = 0L,
     val currentPeriodStartEpochSeconds: Long = 0L,
     val cursorEpochSeconds: Long = 0L,
     val startEpochSeconds: Long = 0L,
@@ -148,6 +149,7 @@ fun HistorySyncState.toUiState(): HistoryUiState = HistoryUiState(
     choice = choice.name,
     periodsDone = periodsDone,
     totalPeriods = totalPeriods,
+    recordsSynced = recordsSynced,
     currentPeriodStartEpochSeconds = currentPeriodStartEpochSeconds,
     cursorEpochSeconds = cursorEpochSeconds,
     startEpochSeconds = startEpochSeconds ?: 0L,

@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Sinhronizacija zgodovine</string>
     <string name="history_notification_done">Sinhronizacija starejše zgodovine končana.</string>
     <string name="history_notification_failed">Sinhronizacija starejše zgodovine ustavljena. Odprite aplikacijo za nadaljevanje.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Obvestila</string>
+    <string name="settings_notifications_detail">Potekla seja in ponavljajoče se napake sinhronizacije</string>
+    <string name="notification_channel_alerts">Opozorila o sinhronizaciji</string>
+    <string name="notification_session_expired_title">Seja je potekla</string>
+    <string name="notification_session_expired_body">Znova se prijavite, da nadaljujete sinhronizacijo.</string>
+    <string name="notification_sync_failed_title">Sinhronizacija ne uspeva</string>
+    <string name="notification_sync_failed_body">Samodejna sinhronizacija je večkrat spodletela. Odprite aplikacijo in preverite.</string>
 </resources>

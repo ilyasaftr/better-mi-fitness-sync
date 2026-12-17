@@ -17,6 +17,7 @@ struct RootView: View {
 
     @State private var auth: AuthPhase = .loading
     @State private var path = NavigationPath()
+    @ObservedObject private var notificationRouter = NotificationRouter.shared
 
     var body: some View {
         Group {
@@ -66,6 +67,24 @@ struct RootView: View {
         .tint(Brand.primary)
         .task {
             await restoreSession()
+        }
+        .onChange(of: notificationRouter.destination) { destination in
+            guard let destination else { return }
+            notificationRouter.destination = nil
+            switch destination {
+            case "login":
+                // Session expired: open login even though stored
+                // credentials still exist.
+                path = NavigationPath()
+                auth = .loggedOut
+            case "sync":
+                if auth == .loggedIn {
+                    path = NavigationPath()
+                    path.append(MainRoute.sync)
+                }
+            default:
+                break
+            }
         }
     }
 

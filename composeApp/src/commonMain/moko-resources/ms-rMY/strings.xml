@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Sync sejarah</string>
     <string name="history_notification_done">Sync sejarah lama selesai.</string>
     <string name="history_notification_failed">Sync sejarah lama berhenti. Buka aplikasi untuk sambung semula.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Pemberitahuan</string>
+    <string name="settings_notifications_detail">Sesi tamat dan kegagalan penyegerakan berulang</string>
+    <string name="notification_channel_alerts">Amaran penyegerakan</string>
+    <string name="notification_session_expired_title">Sesi tamat</string>
+    <string name="notification_session_expired_body">Log masuk semula untuk terus menyegerak.</string>
+    <string name="notification_sync_failed_title">Penyegerakan gagal</string>
+    <string name="notification_sync_failed_body">Penyegerakan automatik berulang kali gagal. Buka aplikasi untuk menyemak.</string>
 </resources>

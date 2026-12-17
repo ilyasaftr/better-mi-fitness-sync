@@ -272,4 +272,12 @@
     <string name="history_notification_channel">履歴の同期</string>
     <string name="history_notification_done">古い履歴の同期が完了しました。</string>
     <string name="history_notification_failed">古い履歴の同期が停止しました。再開するにはアプリを開いてください。</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">通知</string>
+    <string name="settings_notifications_detail">セッションの期限切れと繰り返しの同期失敗</string>
+    <string name="notification_channel_alerts">同期アラート</string>
+    <string name="notification_session_expired_title">セッションの期限が切れました</string>
+    <string name="notification_session_expired_body">同期を続けるには、もう一度サインインしてください。</string>
+    <string name="notification_sync_failed_title">同期に失敗しています</string>
+    <string name="notification_sync_failed_body">自動同期が繰り返し失敗しています。アプリを開いて確認してください。</string>
 </resources>

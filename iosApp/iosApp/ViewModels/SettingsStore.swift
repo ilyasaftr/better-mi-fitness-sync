@@ -44,7 +44,19 @@ final class SettingsStore: ObservableObject {
     }
 
     func setAutoSync(_ on: Bool) {
+        // Failure alerts are part of auto-sync; ask once here instead
+        // of silently never alerting.
+        if on && state.notificationsEnabled {
+            NotificationManager.requestAuthorization()
+        }
         vm.setAutoSync(enabled: on)
+    }
+
+    func setNotificationsEnabled(_ on: Bool) {
+        if on {
+            NotificationManager.requestAuthorization()
+        }
+        vm.setNotificationsEnabled(enabled: on)
     }
 
     func startHistory(choice: String, customStartEpochSeconds: Int64, customEndEpochSeconds: Int64) {

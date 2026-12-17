@@ -272,4 +272,12 @@
     <string name="history_notification_channel">مزامنة السجل</string>
     <string name="history_notification_done">انتهت مزامنة السجل الأقدم.</string>
     <string name="history_notification_failed">توقفت مزامنة السجل الأقدم. افتح التطبيق للاستئناف.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">الإشعارات</string>
+    <string name="settings_notifications_detail">انتهاء الجلسة وفشل المزامنة المتكرر</string>
+    <string name="notification_channel_alerts">تنبيهات المزامنة</string>
+    <string name="notification_session_expired_title">انتهت الجلسة</string>
+    <string name="notification_session_expired_body">سجّل الدخول مرة أخرى لمتابعة المزامنة.</string>
+    <string name="notification_sync_failed_title">المزامنة تفشل</string>
+    <string name="notification_sync_failed_body">فشلت المزامنة التلقائية مرارًا. افتح التطبيق للتحقق.</string>
 </resources>

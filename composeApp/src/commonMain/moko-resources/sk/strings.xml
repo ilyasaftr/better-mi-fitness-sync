@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Synchronizácia histórie</string>
     <string name="history_notification_done">Synchronizácia staršej histórie sa skončila.</string>
     <string name="history_notification_failed">Synchronizácia staršej histórie sa zastavila. Otvorte aplikáciu a pokračujte.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Oznámenia</string>
+    <string name="settings_notifications_detail">Vypršaná relácia a opakované chyby synchronizácie</string>
+    <string name="notification_channel_alerts">Upozornenia na synchronizáciu</string>
+    <string name="notification_session_expired_title">Relácia vypršala</string>
+    <string name="notification_session_expired_body">Prihláste sa znova, aby ste mohli pokračovať v synchronizácii.</string>
+    <string name="notification_sync_failed_title">Synchronizácia zlyháva</string>
+    <string name="notification_sync_failed_body">Automatická synchronizácia opakovane zlyhala. Otvorte aplikáciu a skontrolujte to.</string>
 </resources>

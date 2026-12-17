@@ -272,4 +272,12 @@
     <string name="history_notification_channel">기록 동기화</string>
     <string name="history_notification_done">이전 기록 동기화가 완료되었습니다.</string>
     <string name="history_notification_failed">이전 기록 동기화가 중단되었습니다. 이어서 하려면 앱을 여세요.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">알림</string>
+    <string name="settings_notifications_detail">세션 만료 및 반복되는 동기화 실패</string>
+    <string name="notification_channel_alerts">동기화 알림</string>
+    <string name="notification_session_expired_title">세션이 만료되었습니다</string>
+    <string name="notification_session_expired_body">동기화를 계속하려면 다시 로그인하세요.</string>
+    <string name="notification_sync_failed_title">동기화에 실패하고 있습니다</string>
+    <string name="notification_sync_failed_body">자동 동기화가 반복해서 실패했습니다. 앱을 열어 확인하세요.</string>
 </resources>

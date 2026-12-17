@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Тарыхты синхрондоо</string>
     <string name="history_notification_done">Эски тарыхты синхрондоо бүттү.</string>
     <string name="history_notification_failed">Эски тарыхты синхрондоо токтоду. Улантуу үчүн колдонмону ачыңыз.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Билдирмелер</string>
+    <string name="settings_notifications_detail">Сеанстын бүтүшү жана кайталанган синхрондоо каталары</string>
+    <string name="notification_channel_alerts">Синхрондоо эскертүүлөрү</string>
+    <string name="notification_session_expired_title">Сеанс бүттү</string>
+    <string name="notification_session_expired_body">Синхрондоону улантуу үчүн кайра кириңиз.</string>
+    <string name="notification_sync_failed_title">Синхрондоо ийгиликсиз</string>
+    <string name="notification_sync_failed_body">Автоматтык синхрондоо бир нече жолу ийгиликсиз болду. Текшерүү үчүн колдонмону ачыңыз.</string>
 </resources>

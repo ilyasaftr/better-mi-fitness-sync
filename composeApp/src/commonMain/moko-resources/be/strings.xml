@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Сінхранізацыя гісторыі</string>
     <string name="history_notification_done">Сінхранізацыя ранейшых даных завершана.</string>
     <string name="history_notification_failed">Сінхранізацыя ранейшых даных спынена. Адкрыйце праграму, каб працягнуць.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Апавяшчэнні</string>
+    <string name="settings_notifications_detail">Скончаная сесія і паўторныя збоі сінхранізацыі</string>
+    <string name="notification_channel_alerts">Папярэджанні сінхранізацыі</string>
+    <string name="notification_session_expired_title">Сесія скончылася</string>
+    <string name="notification_session_expired_body">Увайдзіце зноў, каб працягнуць сінхранізацыю.</string>
+    <string name="notification_sync_failed_title">Сінхранізацыя не працуе</string>
+    <string name="notification_sync_failed_body">Аўтасінхранізацыя некалькі разоў не ўдалася. Адкрыйце праграму, каб праверыць.</string>
 </resources>

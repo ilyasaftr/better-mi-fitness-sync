@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Tarix sinxronlashi</string>
     <string name="history_notification_done">Eski tarix sinxronlashi yakunlandi.</string>
     <string name="history_notification_failed">Eski tarix sinxronlashi toʻxtatildi. Davom ettirish uchun ilovani oching.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Bildirishnomalar</string>
+    <string name="settings_notifications_detail">Sessiya tugashi va takroriy sinxronlash xatolari</string>
+    <string name="notification_channel_alerts">Sinxronlash ogohlantirishlari</string>
+    <string name="notification_session_expired_title">Sessiya tugadi</string>
+    <string name="notification_session_expired_body">Sinxronlashni davom ettirish uchun qayta kiring.</string>
+    <string name="notification_sync_failed_title">Sinxronlash amalga oshmayapti</string>
+    <string name="notification_sync_failed_body">Avtomatik sinxronlash bir necha marta amalga oshmadi. Tekshirish uchun ilovani oching.</string>
 </resources>

@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ការធ្វើសមកាលកម្មប្រវត្តិ</string>
     <string name="history_notification_done">ការធ្វើសមកាលកម្មប្រវត្តិចាស់ជាងបានបញ្ចប់។</string>
     <string name="history_notification_failed">ការធ្វើសមកាលកម្មប្រវត្តិចាស់ជាងបានឈប់។ បើកកម្មវិធីដើម្បីបន្ត។</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">ការជូនដំណឹង</string>
+    <string name="settings_notifications_detail">វគ្គផុតកំណត់ និងការធ្វើសមកាលកម្មបរាជ័យម្តងហើយម្តងទៀត</string>
+    <string name="notification_channel_alerts">ការជូនដំណឹងសមកាលកម្ម</string>
+    <string name="notification_session_expired_title">វគ្គបានផុតកំណត់</string>
+    <string name="notification_session_expired_body">ចូលម្តងទៀតដើម្បីបន្តធ្វើសមកាលកម្ម។</string>
+    <string name="notification_sync_failed_title">ការធ្វើសមកាលកម្មកំពុងបរាជ័យ</string>
+    <string name="notification_sync_failed_body">ការធ្វើសមកាលកម្មដោយស្វ័យប្រវត្តិបានបរាជ័យម្តងហើយម្តងទៀត។ បើកកម្មវិធីដើម្បីពិនិត្យ។</string>
 </resources>

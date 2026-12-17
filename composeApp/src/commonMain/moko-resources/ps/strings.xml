@@ -272,4 +272,12 @@
     <string name="history_notification_channel">د تاریخ همغږي</string>
     <string name="history_notification_done">د زاړه تاریخ همغږي بشپړه شوه.</string>
     <string name="history_notification_failed">د زاړه تاریخ همغږي ودرېده. د بیا پیل لپاره اپلیکیشن پرانیزئ.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">خبرتیاوې</string>
+    <string name="settings_notifications_detail">ناسته پای ته رسېدلې او تکراري همغږي ناکامۍ</string>
+    <string name="notification_channel_alerts">د همغږۍ خبرتیاوې</string>
+    <string name="notification_session_expired_title">ناسته پای ته ورسېده</string>
+    <string name="notification_session_expired_body">د همغږۍ دوام لپاره بیا ننوځئ.</string>
+    <string name="notification_sync_failed_title">همغږي ناکامېږي</string>
+    <string name="notification_sync_failed_body">اتومات همغږي بیا بیا ناکامه شوې ده. د کتلو لپاره اپلیکیشن پرانیزئ.</string>
 </resources>

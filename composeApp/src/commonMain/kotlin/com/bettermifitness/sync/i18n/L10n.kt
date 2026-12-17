@@ -293,4 +293,15 @@ object L10n {
     val historyNotificationChannel get() = MR.strings.history_notification_channel
     val historyNotificationDone get() = MR.strings.history_notification_done
     val historyNotificationFailed get() = MR.strings.history_notification_failed
+
+    // Notifications
+    val settingsNotifications get() = MR.strings.settings_notifications
+    val settingsNotificationsDetail get() = MR.strings.settings_notifications_detail
+    val notificationChannelAlerts get() = MR.strings.notification_channel_alerts
+    val notificationSessionExpiredTitle
+        get() = MR.strings.notification_session_expired_title
+    val notificationSessionExpiredBody
+        get() = MR.strings.notification_session_expired_body
+    val notificationSyncFailedTitle get() = MR.strings.notification_sync_failed_title
+    val notificationSyncFailedBody get() = MR.strings.notification_sync_failed_body
 }

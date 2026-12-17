@@ -6,6 +6,8 @@ import com.bettermifitness.sync.data.repository.SyncProgress
 import com.bettermifitness.sync.data.repository.SyncRunResult
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
+import com.bettermifitness.sync.notifications.NotificationPolicy
+import com.bettermifitness.sync.notifications.notifyQuietly
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,6 +37,7 @@ class SyncCoordinator(
     private val healthAvailability: HealthAvailability,
     private val healthPermissions: HealthPermissionRequester,
     private val runners: Map<SyncMethod, SyncSourceRunner>,
+    private val notifications: NotificationPolicy? = null,
 ) {
     private val runMutex = Mutex()
 
@@ -107,7 +110,7 @@ class SyncCoordinator(
         }
         isRunning.value = true
         try {
-            val outcome = runInternal(
+            val internal = runInternal(
                 rangeDaysOverride = rangeDaysOverride,
                 requireAutoSync = requireAutoSync,
                 requestHealthPermissions = requestHealthPermissions,
@@ -115,12 +118,17 @@ class SyncCoordinator(
                 resetProgress = resetProgress,
                 userInitiated = userInitiated,
                 expectedUserId = expectedUserId,
-            ).outcome
+            )
+            val outcome = internal.outcome
             // Do not clobber last sync prefs when we never started work.
             if (outcome !is SyncOutcome.AlreadyRunning) {
                 recordOutcome(outcome, recordAsBackground)
                 lastOutcome.value = outcome
                 completedOutcomes.tryEmit(CompletedSync(outcome, recordAsBackground))
+                notifyOutcome(
+                    internal = internal,
+                    autoSync = requireAutoSync && !userInitiated,
+                )
             }
             return outcome
         } finally {
@@ -158,6 +166,19 @@ class SyncCoordinator(
                 enabledOverride = enabled,
                 windowBound = true,
             )
+            // History is user-started, so no failure-streak alerts; a
+            // definitively dead session still alerts once per episode.
+            if (internal.definitiveAuthFailure &&
+                internal.outcome !is SyncOutcome.Skipped
+            ) {
+                notifications.notifyQuietly {
+                    onSessionExpired(internal.boundAccountId)
+                }
+            } else if (internal.outcome is SyncOutcome.Success ||
+                internal.outcome is SyncOutcome.PartialSuccess
+            ) {
+                notifications.notifyQuietly { onSessionRestored() }
+            }
             return HistoryPeriodResult(
                 outcome = internal.outcome,
                 totalRecords = internal.totalRecords,
@@ -325,6 +346,9 @@ class SyncCoordinator(
                 totalRecords = if (outcome is SyncOutcome.Skipped) 0 else result.totalRecords,
                 rateLimited = result.hadRateLimitFailure,
                 retryAfterSeconds = result.rateLimitRetryAfterSeconds,
+                authFailure = result.hadAuthFailure,
+                definitiveAuthFailure = result.hadDefinitiveAuthFailure,
+                boundAccountId = boundAccountId,
             )
         } catch (e: CancellationException) {
             throw e
@@ -351,6 +375,21 @@ class SyncCoordinator(
         val runner = runners[syncPreferences.syncMethod.first()]
             ?: return null to SyncOutcome.Skipped
         return runner to runner.preflight(userInitiated, requireAutoSync)
+    }
+
+    private suspend fun notifyOutcome(internal: InternalRun, autoSync: Boolean) {
+        if (internal.definitiveAuthFailure &&
+            internal.outcome !is SyncOutcome.Skipped
+        ) {
+            notifications.notifyQuietly { onSessionExpired(internal.boundAccountId) }
+        }
+        notifications.notifyQuietly {
+            onSyncOutcome(
+                outcome = internal.outcome,
+                autoSync = autoSync,
+                authFailure = internal.authFailure,
+            )
+        }
     }
 
     private suspend fun recordOutcome(outcome: SyncOutcome, recordAsBackground: Boolean) {
@@ -488,4 +527,7 @@ private data class InternalRun(
     val totalRecords: Int,
     val rateLimited: Boolean = false,
     val retryAfterSeconds: Long? = null,
+    val authFailure: Boolean = false,
+    val definitiveAuthFailure: Boolean = false,
+    val boundAccountId: String? = null,
 )

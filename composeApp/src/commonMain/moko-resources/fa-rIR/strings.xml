@@ -272,4 +272,12 @@
     <string name="history_notification_channel">همگام‌سازی سابقه</string>
     <string name="history_notification_done">همگام‌سازی سابقه قدیمی‌تر تمام شد.</string>
     <string name="history_notification_failed">همگام‌سازی سابقه قدیمی‌تر متوقف شد. برای ادامه برنامه را باز کنید.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">اعلان‌ها</string>
+    <string name="settings_notifications_detail">انقضای جلسه و خرابی‌های مکرر همگام‌سازی</string>
+    <string name="notification_channel_alerts">هشدارهای همگام‌سازی</string>
+    <string name="notification_session_expired_title">جلسه منقضی شد</string>
+    <string name="notification_session_expired_body">برای ادامه همگام‌سازی دوباره وارد شوید.</string>
+    <string name="notification_sync_failed_title">همگام‌سازی ناموفق است</string>
+    <string name="notification_sync_failed_body">همگام‌سازی خودکار بارها ناموفق بوده است. برای بررسی برنامه را باز کنید.</string>
 </resources>

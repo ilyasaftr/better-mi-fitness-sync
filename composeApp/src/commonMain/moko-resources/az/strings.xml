@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Tarixçə sinxronlaşdırması</string>
     <string name="history_notification_done">Daha köhnə tarixçə sinxronlaşdırması tamamlandı.</string>
     <string name="history_notification_failed">Daha köhnə tarixçə sinxronlaşdırması dayandırıldı. Davam etdirmək üçün tətbiqi aç.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Bildirişlər</string>
+    <string name="settings_notifications_detail">Sessiyanın bitməsi və təkrar sinxronizasiya xətaları</string>
+    <string name="notification_channel_alerts">Sinxronizasiya xəbərdarlıqları</string>
+    <string name="notification_session_expired_title">Sessiya bitdi</string>
+    <string name="notification_session_expired_body">Sinxronizasiyanı davam etdirmək üçün yenidən daxil olun.</string>
+    <string name="notification_sync_failed_title">Sinxronizasiya alınmır</string>
+    <string name="notification_sync_failed_body">Avtomatik sinxronizasiya dəfələrlə alınmadı. Yoxlamaq üçün tətbiqi açın.</string>
 </resources>

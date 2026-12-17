@@ -121,7 +121,8 @@ object HistorySyncWork {
             .setSmallIcon(smallIcon(context))
             .setContentTitle(L10n.text(L10n.historySyncing))
             .setContentText(
-                "${L10n.textFmt(L10n.historyNowSyncing, period)} · $periods",
+                "${L10n.textFmt(L10n.historyNowSyncing, period)} · $periods · " +
+                    L10n.textFmt(L10n.syncRecords, state.recordsSynced.toInt()),
             )
             .setOngoing(true)
             .setOnlyAlertOnce(true)

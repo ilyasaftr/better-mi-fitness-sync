@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.bettermifitness.sync.health.WorkoutWritePlanner
+import com.bettermifitness.sync.notifications.NotificationState
+import com.bettermifitness.sync.notifications.NotificationStatePort
 import com.bettermifitness.sync.sync.MetricKeys
 import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +39,8 @@ private val prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
  */
 class SyncPreferences(
     private val dataStore: DataStore<Preferences>,
-) : SyncPreferencesPort, SyncedWorkoutStore, HistorySyncStore, UserPrefsSnapshotPort {
+) : SyncPreferencesPort, SyncedWorkoutStore, HistorySyncStore, UserPrefsSnapshotPort,
+    NotificationStatePort {
     val lastSyncTime: Flow<String?> = dataStore.data.map { it[LAST_SYNC_KEY] }
 
     val lastBackgroundSyncTime: Flow<String?> = dataStore.data.map { it[LAST_BACKGROUND_SYNC_KEY] }
@@ -80,6 +83,11 @@ class SyncPreferences(
         it[DYNAMIC_COLOR_KEY]?.toBooleanStrictOrNull() ?: false
     }
 
+    /** Session-expired / repeated-failure alerts; on unless turned off. */
+    override val notificationsEnabled: Flow<Boolean> = dataStore.data.map {
+        it[NOTIFICATIONS_ENABLED_KEY]?.toBooleanStrictOrNull() ?: true
+    }
+
     /**
      * Hot snapshot shared by all screens: single DataStore subscription for the
      * whole process. Started eagerly so the first emission lands before screens
@@ -93,6 +101,7 @@ class SyncPreferences(
         lastSyncTime,
         lastBackgroundSyncTime,
         dynamicColor,
+        notificationsEnabled,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         UserPrefsSnapshot(
@@ -103,6 +112,7 @@ class SyncPreferences(
             lastSyncTime = values[3] as String?,
             lastBackgroundSyncTime = values[4] as String?,
             dynamicColor = values[5] as Boolean,
+            notificationsEnabled = values[6] as Boolean,
         )
     }.stateIn(
         scope = prefsScope,
@@ -123,6 +133,7 @@ class SyncPreferences(
             currentPeriodStartEpochSeconds = prefs[HISTORY_CURRENT_PERIOD_KEY] ?: 0L,
             periodsDone = prefs[HISTORY_PERIODS_DONE_KEY]?.toIntOrNull() ?: 0,
             totalPeriods = prefs[HISTORY_TOTAL_PERIODS_KEY]?.toIntOrNull() ?: 0,
+            recordsSynced = prefs[HISTORY_RECORDS_KEY] ?: 0L,
             failedPeriodStarts = prefs[HISTORY_FAILED_KEY].orEmpty()
                 .mapNotNull { it.toLongOrNull() }.toSet(),
             enabledMetrics = prefs[HISTORY_ENABLED_KEY] ?: emptySet(),
@@ -149,6 +160,7 @@ class SyncPreferences(
             prefs[HISTORY_CURRENT_PERIOD_KEY] = state.currentPeriodStartEpochSeconds
             prefs[HISTORY_PERIODS_DONE_KEY] = state.periodsDone.toString()
             prefs[HISTORY_TOTAL_PERIODS_KEY] = state.totalPeriods.toString()
+            prefs[HISTORY_RECORDS_KEY] = state.recordsSynced
             prefs[HISTORY_FAILED_KEY] = state.failedPeriodStarts.map { it.toString() }.toSet()
             prefs[HISTORY_ENABLED_KEY] = state.enabledMetrics
             if (state.userId == null) {
@@ -220,6 +232,38 @@ class SyncPreferences(
 
     suspend fun setDynamicColor(enabled: Boolean) {
         dataStore.edit { it[DYNAMIC_COLOR_KEY] = enabled.toString() }
+    }
+
+    override suspend fun setNotificationsEnabled(enabled: Boolean) {
+        dataStore.edit { it[NOTIFICATIONS_ENABLED_KEY] = enabled.toString() }
+    }
+
+    override suspend fun loadNotificationState(): NotificationState {
+        val prefs = dataStore.data.first()
+        return NotificationState(
+            enabled = prefs[NOTIFICATIONS_ENABLED_KEY]?.toBooleanStrictOrNull() ?: true,
+            sessionExpiredNotifiedUserId = prefs[NOTIF_SESSION_USER_KEY],
+            consecutiveAutoSyncFailures = prefs[NOTIF_FAILURE_STREAK_KEY] ?: 0,
+            failureStreakStartedEpochSeconds = prefs[NOTIF_STREAK_STARTED_KEY] ?: 0L,
+            lastAutoSyncSuccessEpochSeconds = prefs[NOTIF_LAST_SUCCESS_KEY] ?: 0L,
+            lastSyncFailureNotifiedEpochSeconds = prefs[NOTIF_LAST_FAILURE_NOTIFIED_KEY] ?: 0L,
+        )
+    }
+
+    override suspend fun saveNotificationState(state: NotificationState) {
+        dataStore.edit { prefs ->
+            prefs[NOTIFICATIONS_ENABLED_KEY] = state.enabled.toString()
+            if (state.sessionExpiredNotifiedUserId == null) {
+                prefs.remove(NOTIF_SESSION_USER_KEY)
+            } else {
+                prefs[NOTIF_SESSION_USER_KEY] = state.sessionExpiredNotifiedUserId
+            }
+            prefs[NOTIF_FAILURE_STREAK_KEY] = state.consecutiveAutoSyncFailures
+            prefs[NOTIF_STREAK_STARTED_KEY] = state.failureStreakStartedEpochSeconds
+            prefs[NOTIF_LAST_SUCCESS_KEY] = state.lastAutoSyncSuccessEpochSeconds
+            prefs[NOTIF_LAST_FAILURE_NOTIFIED_KEY] =
+                state.lastSyncFailureNotifiedEpochSeconds
+        }
     }
 
     suspend fun setSyncRangeDays(days: Int) {
@@ -316,6 +360,13 @@ class SyncPreferences(
         remove(LAST_SYNC_MESSAGE_KEY)
         remove(LAST_BACKGROUND_SYNC_STATUS_KEY)
         remove(LAST_BACKGROUND_SYNC_MESSAGE_KEY)
+        // Notification episode/streak belong to the previous account;
+        // the notifications toggle itself is a phone setting and stays.
+        remove(NOTIF_SESSION_USER_KEY)
+        remove(NOTIF_FAILURE_STREAK_KEY)
+        remove(NOTIF_STREAK_STARTED_KEY)
+        remove(NOTIF_LAST_SUCCESS_KEY)
+        remove(NOTIF_LAST_FAILURE_NOTIFIED_KEY)
         // Synced-workout marks belong to the previous account; clearing
         // them on logout is also the escape hatch that forces workouts
         // to be rewritten on the next sync. Advancing the generation in
@@ -337,6 +388,7 @@ class SyncPreferences(
         remove(HISTORY_CURRENT_PERIOD_KEY)
         remove(HISTORY_PERIODS_DONE_KEY)
         remove(HISTORY_TOTAL_PERIODS_KEY)
+        remove(HISTORY_RECORDS_KEY)
         remove(HISTORY_FAILED_KEY)
         remove(HISTORY_ENABLED_KEY)
         remove(HISTORY_USER_KEY)
@@ -363,6 +415,18 @@ class SyncPreferences(
         private val ENABLED_METRICS_KEY = stringSetPreferencesKey("enabled_metrics")
         private val SYNC_RANGE_DAYS_KEY = intPreferencesKey("sync_range_days")
         private val DYNAMIC_COLOR_KEY = stringPreferencesKey("dynamic_color")
+        private val NOTIFICATIONS_ENABLED_KEY =
+            stringPreferencesKey("notifications_enabled")
+        private val NOTIF_SESSION_USER_KEY =
+            stringPreferencesKey("notif_session_expired_user")
+        private val NOTIF_FAILURE_STREAK_KEY =
+            intPreferencesKey("notif_auto_failure_streak")
+        private val NOTIF_STREAK_STARTED_KEY =
+            longPreferencesKey("notif_failure_streak_started")
+        private val NOTIF_LAST_SUCCESS_KEY =
+            longPreferencesKey("notif_last_auto_success")
+        private val NOTIF_LAST_FAILURE_NOTIFIED_KEY =
+            longPreferencesKey("notif_last_failure_notified")
         private val SYNCED_WORKOUTS_KEY = stringSetPreferencesKey("synced_workouts")
         private val SYNCED_WORKOUTS_GENERATION_KEY =
             longPreferencesKey("synced_workouts_generation")
@@ -377,6 +441,8 @@ class SyncPreferences(
             stringPreferencesKey("history_sync_periods_done")
         private val HISTORY_TOTAL_PERIODS_KEY =
             stringPreferencesKey("history_sync_total_periods")
+        private val HISTORY_RECORDS_KEY =
+            longPreferencesKey("history_sync_records")
         private val HISTORY_FAILED_KEY = stringSetPreferencesKey("history_sync_failed")
         private val HISTORY_ENABLED_KEY = stringSetPreferencesKey("history_sync_enabled")
         private val HISTORY_USER_KEY = stringPreferencesKey("history_sync_user")

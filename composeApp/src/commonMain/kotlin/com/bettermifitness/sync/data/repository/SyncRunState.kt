@@ -33,12 +33,14 @@ internal class RunFailureTracker {
     data class Snapshot(
         val retryableFlags: List<Boolean>,
         val authFailure: Boolean,
+        val definitiveAuthFailure: Boolean,
         val rateLimitFailure: Boolean,
         val rateLimitRetryAfterSeconds: Long?,
     )
 
     private val mutex = Mutex()
     private var sawAuthFailure = false
+    private var sawDefinitiveAuthFailure = false
     private var sawRateLimitFailure = false
     private var rateLimitRetryAfterSeconds: Long? = null
     private var lastRefreshUserMessage: String? = null
@@ -49,6 +51,7 @@ internal class RunFailureTracker {
         Snapshot(
             retryableFlags = retryableFailures.toList(),
             authFailure = sawAuthFailure,
+            definitiveAuthFailure = sawDefinitiveAuthFailure,
             rateLimitFailure = sawRateLimitFailure,
             rateLimitRetryAfterSeconds = rateLimitRetryAfterSeconds,
         )
@@ -62,6 +65,14 @@ internal class RunFailureTracker {
         }
     }
 
+    /**
+     * A 401 that survives a successful refresh: the renewed session is
+     * still rejected, so the session is definitively dead.
+     */
+    suspend fun markDefinitiveAuthFailure() {
+        mutex.withLock { sawDefinitiveAuthFailure = true }
+    }
+
     suspend fun noteRefreshOutcome(refresh: SessionRefreshResult) {
         val message = if (refresh is SessionRefreshResult.NeedsVerification) {
             // Include verification URL so UI can open Xiaomi WebView directly,
@@ -72,9 +83,12 @@ internal class RunFailureTracker {
             refresh.userMessage
         }
         val retryable = refresh is SessionRefreshResult.TransientFailure
+        val definitive = refresh is SessionRefreshResult.NeedsVerification ||
+            (refresh is SessionRefreshResult.NeedsReLogin && refresh.definitive)
         mutex.withLock {
             lastRefreshUserMessage = message
             lastRefreshRetryable = retryable
+            if (definitive) sawDefinitiveAuthFailure = true
         }
     }
 
@@ -145,7 +159,12 @@ internal class AuthRetryExecutor(
             when (val refresh = sharedRefresh.refreshOnce()) {
                 SessionRefreshResult.Success -> {
                     failures.clearRefreshOutcome()
-                    block()
+                    try {
+                        block()
+                    } catch (retryError: MiApiException.AuthExpired) {
+                        failures.markDefinitiveAuthFailure()
+                        throw retryError
+                    }
                 }
                 else -> {
                     failures.noteRefreshOutcome(refresh)
