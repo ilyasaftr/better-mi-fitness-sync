@@ -87,6 +87,7 @@ class CaptchaImageFetchTest {
         // Official getAsStream follows redirects; the passport client
         // does not, so the fetch must hop manually and keep the ick
         // set on the redirect response.
+        // The passport client is built with followRedirects = false.
         val client = HttpClient(MockEngine { request ->
             if (request.url.encodedPath.endsWith("/pass/getCode")) {
                 respond(
@@ -100,7 +101,9 @@ class CaptchaImageFetchTest {
             } else {
                 respond(picture, HttpStatusCode.OK)
             }
-        })
+        }) {
+            followRedirects = false
+        }
         val image = MiAuth().fetchCaptchaImage(client, captchaUrl)
         assertTrue(image.bytes.contentEquals(picture))
         assertEquals("redirect-ick", image.ick)
