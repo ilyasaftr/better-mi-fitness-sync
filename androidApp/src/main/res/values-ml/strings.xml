@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">ഇപ്പോൾ സിങ്ക് ചെയ്യുക</string>
+    <string name="sync_now_shortcut_long">Mi Fitness ഡാറ്റ ഇപ്പോൾ സിങ്ക് ചെയ്യുക</string>
+    <string name="sync_now_tile">ഇപ്പോൾ സിങ്ക് ചെയ്യുക</string>
+    <string name="sync_now_tile_syncing">സിങ്ക് ചെയ്യുന്നു…</string>
+</resources>

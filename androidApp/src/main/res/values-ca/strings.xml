@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Sincronitza ara</string>
+    <string name="sync_now_shortcut_long">Sincronitza ara les dades de Mi Fitness</string>
+    <string name="sync_now_tile">Sincronitza ara</string>
+    <string name="sync_now_tile_syncing">Sincronitzant…</string>
+</resources>

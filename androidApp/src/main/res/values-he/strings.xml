@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">סנכרון עכשיו</string>
+    <string name="sync_now_shortcut_long">סנכרון נתוני Mi Fitness עכשיו</string>
+    <string name="sync_now_tile">סנכרון עכשיו</string>
+    <string name="sync_now_tile_syncing">מסנכרן…</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Συγχρονισμός τώρα</string>
+    <string name="sync_now_shortcut_long">Συγχρονισμός δεδομένων Mi Fitness τώρα</string>
+    <string name="sync_now_tile">Συγχρονισμός τώρα</string>
+    <string name="sync_now_tile_syncing">Συγχρονισμός…</string>
+</resources>

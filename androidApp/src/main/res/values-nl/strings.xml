@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Nu synchroniseren</string>
+    <string name="sync_now_shortcut_long">Mi Fitness-gegevens nu synchroniseren</string>
+    <string name="sync_now_tile">Nu synchroniseren</string>
+    <string name="sync_now_tile_syncing">Synchroniseren…</string>
+</resources>
