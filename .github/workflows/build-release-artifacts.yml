@@ -227,6 +227,13 @@ jobs:
       - name: Unit tests (miclient JVM)
         run: ./gradlew :miclient:androidTest --stacktrace --build-cache --configuration-cache
 
+      # commonTest + androidHostTest on the JVM, including the local-store
+      # suite. 14 string-resource tests are quarantined in
+      # composeApp/build.gradle.kts (host cannot resolve moko resources);
+      # they run on the iOS simulator job.
+      - name: Unit tests (composeApp host)
+        run: ./gradlew :composeApp:testAndroidHostTest --stacktrace --build-cache --configuration-cache
+
       # PR/manual/dispatch builds stay on debug (fast, debuggable);
       # v* tag builds ship assembleRelease signed with the private
       # release key from GitHub secrets.
