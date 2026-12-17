@@ -1,0 +1,1 @@
+Local CSV export and a shareable diagnostics bundle. Session-expired and sync-failure notifications, iOS Live Activity for history sync, and 65 languages. CN login verification channels, logout write protection, heart rate and deletion correctness fixes, and hardened logging.
