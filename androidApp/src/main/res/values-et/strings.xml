@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Sünkrooni nüüd</string>
+    <string name="sync_now_shortcut_long">Sünkrooni Mi Fitnessi andmed nüüd</string>
+    <string name="sync_now_tile">Sünkrooni nüüd</string>
+    <string name="sync_now_tile_syncing">Sünkroonimine…</string>
+</resources>

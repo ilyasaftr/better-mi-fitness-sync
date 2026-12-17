@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Ҳоло ҳамоҳанг кунед</string>
+    <string name="sync_now_shortcut_long">Маълумоти Mi Fitness-ро ҳоло ҳамоҳанг кунед</string>
+    <string name="sync_now_tile">Ҳоло ҳамоҳанг кунед</string>
+    <string name="sync_now_tile_syncing">Ҳамоҳанг шуда истодааст…</string>
+</resources>

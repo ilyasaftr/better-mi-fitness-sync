@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Азыр синхрондоо</string>
+    <string name="sync_now_shortcut_long">Mi Fitness маалыматтарын азыр синхрондоо</string>
+    <string name="sync_now_tile">Азыр синхрондоо</string>
+    <string name="sync_now_tile_syncing">Синхрондошууда…</string>
+</resources>

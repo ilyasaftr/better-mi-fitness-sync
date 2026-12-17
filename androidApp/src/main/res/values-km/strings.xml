@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">ធ្វើសមកាលកម្មឥឡូវនេះ</string>
+    <string name="sync_now_shortcut_long">ធ្វើសមកាលកម្មទិន្នន័យ Mi Fitness ឥឡូវនេះ</string>
+    <string name="sync_now_tile">ធ្វើសមកាលកម្មឥឡូវនេះ</string>
+    <string name="sync_now_tile_syncing">កំពុងធ្វើសមកាលកម្ម…</string>
+</resources>

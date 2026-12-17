@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">اوس همغږي کړئ</string>
+    <string name="sync_now_shortcut_long">اوس د Mi Fitness معلومات همغږي کړئ</string>
+    <string name="sync_now_tile">اوس همغږي کړئ</string>
+    <string name="sync_now_tile_syncing">همغږي کېږي…</string>
+</resources>

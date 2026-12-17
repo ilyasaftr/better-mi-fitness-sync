@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">දැන් සමමුහුර්ත කරන්න</string>
+    <string name="sync_now_shortcut_long">Mi Fitness දත්ත දැන් සමමුහුර්ත කරන්න</string>
+    <string name="sync_now_tile">දැන් සමමුහුර්ත කරන්න</string>
+    <string name="sync_now_tile_syncing">සමමුහුර්ත කරමින්…</string>
+</resources>
