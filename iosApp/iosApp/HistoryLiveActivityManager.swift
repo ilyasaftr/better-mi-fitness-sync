@@ -11,7 +11,7 @@ final class HistoryLiveActivityManager {
 
     private var subscription: FlowSubscription?
     /// String key of the last content state sent (avoids storing a
-    /// 16.1-only type in a class used on iOS 16.0).
+    /// 16.2-only type in a class used on iOS 16.0).
     private var lastStateKey: String?
     private var started = false
 
@@ -20,7 +20,7 @@ final class HistoryLiveActivityManager {
     func start() {
         guard !started else { return }
         started = true
-        guard #available(iOS 16.1, *) else { return }
+        guard #available(iOS 16.2, *) else { return }
         subscription = FlowSubscription(
             IosAppBridge.shared.watchHistory { [weak self] history in
                 Task { @MainActor in
@@ -32,7 +32,7 @@ final class HistoryLiveActivityManager {
 
     @MainActor
     private func handle(_ history: HistoryUiState) {
-        guard #available(iOS 16.1, *) else { return }
+        guard #available(iOS 16.2, *) else { return }
         switch history.status {
         case "RUNNING":
             update(contentState(for: history))
@@ -48,7 +48,7 @@ final class HistoryLiveActivityManager {
         }
     }
 
-    @available(iOS 16.1, *)
+    @available(iOS 16.2, *)
     @MainActor
     private func update(_ state: HistoryLiveActivityAttributes.ContentState) {
         let key = String(describing: state)
@@ -76,7 +76,7 @@ final class HistoryLiveActivityManager {
         }
     }
 
-    @available(iOS 16.1, *)
+    @available(iOS 16.2, *)
     @MainActor
     private func end(_ state: HistoryLiveActivityAttributes.ContentState) {
         lastStateKey = nil
@@ -93,7 +93,7 @@ final class HistoryLiveActivityManager {
         }
     }
 
-    @available(iOS 16.1, *)
+    @available(iOS 16.2, *)
     private func contentState(
         for history: HistoryUiState
     ) -> HistoryLiveActivityAttributes.ContentState {
