@@ -1,7 +1,5 @@
 package com.bettermifitness.sync.diagnostics
 
-import com.bettermifitness.sync.data.localstore.MetricStateCount
-import com.bettermifitness.sync.data.localstore.SyncRun
 import kotlin.time.Instant
 
 /**
@@ -17,6 +15,31 @@ import kotlin.time.Instant
  * Counts and runs cover every account stored on the device, labeled
  * as such, so the bundle stays useful while signed out.
  */
+/** One local-store count row, without any account identity. */
+data class DiagnosticsMetricCount(
+    val metric: String,
+    val destination: String?,
+    val state: String?,
+    val count: Long,
+)
+
+/**
+ * One recent sync run's counters. Deliberately not the stored
+ * sync-run type: that carries the account ID and run ID, neither of
+ * which has a field here, so neither can reach the bundle.
+ */
+data class DiagnosticsSyncRun(
+    val method: String,
+    val startedAtSeconds: Long,
+    val finishedAtSeconds: Long?,
+    val insertedCount: Int,
+    val duplicateCount: Int,
+    val correctedCount: Int,
+    val writtenCount: Int,
+    val failedCount: Int,
+    val error: String?,
+)
+
 data class DiagnosticsInput(
     val generatedAtIso: String,
     val appVersion: String,
@@ -48,9 +71,10 @@ data class DiagnosticsInput(
     val historyMessage: String?,
     val localRecordTotal: Long?,
     val localDatabaseBytes: Long?,
-    val metricStateCounts: List<MetricStateCount>,
-    val recentRuns: List<SyncRun>,
+    val metricStateCounts: List<DiagnosticsMetricCount>,
+    val recentRuns: List<DiagnosticsSyncRun>,
     val debugLogLines: List<String>,
+    val droppedLogLines: Long = 0,
     val knownIdentifiers: List<String> = emptyList(),
 )
 
@@ -160,7 +184,7 @@ object DiagnosticsBundle {
         appendLine()
     }
 
-    private fun runLine(run: SyncRun): String {
+    private fun runLine(run: DiagnosticsSyncRun): String {
         val started = Instant.fromEpochSeconds(run.startedAtSeconds)
         val duration = run.finishedAtSeconds?.let { it - run.startedAtSeconds }
         return "- $started method=${run.method} " +
@@ -171,7 +195,13 @@ object DiagnosticsBundle {
     }
 
     private fun StringBuilder.appendDebugLogSection(input: DiagnosticsInput) {
-        appendLine("== Debug log (this app session, redacted) ==")
+        appendLine(
+            "== App log (redacted, kept on this device across restarts, " +
+                "cleared on logout) ==",
+        )
+        if (input.droppedLogLines > 0) {
+            appendLine("Dropped older log lines: ${input.droppedLogLines}")
+        }
         if (input.debugLogLines.isEmpty()) {
             appendLine("(empty)")
         }

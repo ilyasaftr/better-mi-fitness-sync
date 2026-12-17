@@ -12,5 +12,7 @@ private var koinStarted = false
 fun doInitKoin() {
     if (koinStarted) return
     koinStarted = true
+    // Persisted log ring + session marker, before anything logs.
+    com.bettermifitness.sync.diagnostics.AppLog.initialize()
     com.bettermifitness.sync.di.initKoin()
 }

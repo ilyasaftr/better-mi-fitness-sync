@@ -39,9 +39,11 @@ import kotlinx.coroutines.launch
 import com.bettermifitness.sync.data.localstore.recordCountsByMetricAndState
 import com.bettermifitness.sync.data.localstore.recentSyncRunsAllAccounts
 import com.bettermifitness.sync.data.localstore.totalRecordCount
-import com.bettermifitness.sync.diagnostics.DebugLogBuffer
+import com.bettermifitness.sync.diagnostics.AppLog
 import com.bettermifitness.sync.diagnostics.DiagnosticsBundle
 import com.bettermifitness.sync.diagnostics.DiagnosticsInput
+import com.bettermifitness.sync.diagnostics.DiagnosticsMetricCount
+import com.bettermifitness.sync.diagnostics.DiagnosticsSyncRun
 import com.bettermifitness.sync.platform.appVersionLabel
 import com.bettermifitness.sync.platform.diagnosticsLocaleTag
 import com.bettermifitness.sync.platform.diagnosticsPlatformLabel
@@ -443,9 +445,35 @@ class SettingsViewModel(
                 historyMessage = history.message,
                 localRecordTotal = orNull { localStore.totalRecordCount() },
                 localDatabaseBytes = orNull { localStore.databaseSizeBytes() },
-                metricStateCounts = orNull { localStore.recordCountsByMetricAndState() } ?: emptyList(),
-                recentRuns = orNull { localStore.recentSyncRunsAllAccounts() } ?: emptyList(),
-                debugLogLines = DebugLogBuffer.snapshot(),
+                metricStateCounts = orNull {
+                    localStore.recordCountsByMetricAndState().map { count ->
+                        DiagnosticsMetricCount(
+                            metric = count.metric,
+                            destination = count.destination,
+                            state = count.state,
+                            count = count.count,
+                        )
+                    }
+                } ?: emptyList(),
+                // Map to the diagnostics DTO here so the stored run's
+                // account and run IDs never enter the bundle input.
+                recentRuns = orNull {
+                    localStore.recentSyncRunsAllAccounts().map { run ->
+                        DiagnosticsSyncRun(
+                            method = run.method.name,
+                            startedAtSeconds = run.startedAtSeconds,
+                            finishedAtSeconds = run.finishedAtSeconds,
+                            insertedCount = run.insertedCount,
+                            duplicateCount = run.duplicateCount,
+                            correctedCount = run.correctedCount,
+                            writtenCount = run.writtenCount,
+                            failedCount = run.failedCount,
+                            error = run.error,
+                        )
+                    }
+                } ?: emptyList(),
+                debugLogLines = AppLog.snapshot(),
+                droppedLogLines = AppLog.droppedCount(),
                 knownIdentifiers = knownIdentifiers,
             ),
         )

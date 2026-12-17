@@ -1,0 +1,15 @@
+headers = os/log.h
+package = com.bettermifitness.sync.oslog
+---
+#include <os/log.h>
+
+// os_log_with_type is variadic, which Kotlin/Native cannot call
+// directly, so wrap it with a fixed signature. The message is
+// already redacted by AppLog, hence %{public}s.
+static inline void* bmfs_os_log_create(const char* subsystem, const char* category) {
+    return (void*)os_log_create(subsystem, category);
+}
+
+static inline void bmfs_os_log(void* log, int type, const char* message) {
+    os_log_with_type((os_log_t)log, (os_log_type_t)type, "%{public}s", message);
+}

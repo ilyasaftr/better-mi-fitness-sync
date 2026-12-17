@@ -2,7 +2,8 @@ package com.bettermifitness.sync.health
 
 import com.bettermifitness.sync.i18n.L10n
 import android.content.Context
-import android.util.Log
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
@@ -298,7 +299,7 @@ actual class HealthWriter(private val context: Context) : HealthStore {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "could not delete legacy activity records", e)
+                AppLog.warn(LogCategory.HEALTH, "could not delete legacy activity records", e)
             }
         }
     }
@@ -359,7 +360,7 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                     runCatching { client.deleteRecords(type, emptyList(), ids) }
                         .onFailure { e ->
                             if (e is kotlinx.coroutines.CancellationException) throw e
-                            Log.w(TAG, "could not delete previous workout records before re-insert", e)
+                            AppLog.warn(LogCategory.HEALTH, "could not delete previous workout records before re-insert", e)
                             // The insert below can be ignored when
                             // its content version is lower than the
                             // record that failed to delete, so the
@@ -686,7 +687,6 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     }
 
     companion object {
-        private const val TAG = "HealthWriter"
 
         /** Transport batch size for Health Connect inserts (workouts use 50 for route-heavy batches). */
         const val HEALTH_WRITE_CHUNK_SIZE = 300

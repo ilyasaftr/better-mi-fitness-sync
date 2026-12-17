@@ -8,7 +8,8 @@ import com.bettermifitness.sync.data.localstore.CloudRecordMapper
 import com.bettermifitness.sync.data.localstore.DestinationState
 import com.bettermifitness.sync.data.localstore.HealthDestinationWriter
 import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
-import com.bettermifitness.sync.data.localstore.LocalStoreLog
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import com.bettermifitness.sync.data.localstore.SyncRun
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutState
@@ -152,7 +153,7 @@ internal class WorkoutSyncer(
         // the cost the synced marks exist to avoid. They enter the store
         // when they next change (or after erasing local data, which also
         // clears the marks).
-        LocalStoreLog.info(
+        AppLog.info(LogCategory.SYNC,
             "ingest metric=workouts fetched=${parsed.size} deduped=${withCloud.size} " +
                 "skippedUnchanged=${withCloud.size - pending.size} pending=${pending.size}",
         )
@@ -282,7 +283,7 @@ internal class WorkoutSyncer(
             workoutError = e.message
             throw e
         } finally {
-            LocalStoreLog.info(
+            AppLog.info(LogCategory.DESTINATION,
                 "destination metric=workouts mapped=${workoutRecords.size} " +
                     "healthWritten=$writtenWorkouts healthFailed=$failedWorkouts",
             )

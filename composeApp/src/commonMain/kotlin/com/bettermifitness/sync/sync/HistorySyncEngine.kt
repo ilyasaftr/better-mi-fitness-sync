@@ -5,7 +5,8 @@ import com.bettermifitness.sync.data.preferences.HistorySyncState
 import com.bettermifitness.sync.data.preferences.HistorySyncStatus
 import com.bettermifitness.sync.data.preferences.HistorySyncStore
 import com.bettermifitness.sync.data.preferences.SyncPreferencesPort
-import com.bettermifitness.sync.data.localstore.LocalStoreLog
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
 import com.mifitness.miclient.api.MiApiException
 import kotlin.time.Clock
@@ -389,7 +390,7 @@ class HistorySyncEngine(
     private suspend fun isCloudMethod(): Boolean {
         val cloud = syncPreferences.syncMethod.first() == SyncMethod.MI_CLOUD
         if (!cloud) {
-            LocalStoreLog.info(
+            AppLog.info(LogCategory.HISTORY,
                 "history-sync skipped: sync method is not MI_CLOUD",
             )
         }
@@ -427,7 +428,7 @@ class HistorySyncEngine(
                 attempt,
                 result.retryAfterSeconds,
             )
-            LocalStoreLog.warn(
+            AppLog.warn(LogCategory.HISTORY,
                 "history-rate-limit period=${period.first} attempt=${attempt + 1} " +
                     "delayMs=$delayMillis retryAfterSeconds=${result.retryAfterSeconds}",
             )
@@ -452,7 +453,7 @@ class HistorySyncEngine(
                     attempt,
                     e.retryAfterSeconds,
                 )
-                LocalStoreLog.warn(
+                AppLog.warn(LogCategory.HISTORY,
                     "history-rate-limit probe before=$endEpochSeconds " +
                         "attempt=${attempt + 1} delayMs=$delayMillis " +
                         "retryAfterSeconds=${e.retryAfterSeconds}",

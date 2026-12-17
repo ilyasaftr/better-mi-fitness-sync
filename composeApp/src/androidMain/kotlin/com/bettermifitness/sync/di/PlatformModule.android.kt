@@ -10,6 +10,7 @@ import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.data.preferences.AndroidPlatformDeviceIdStore
 import com.bettermifitness.sync.data.preferences.PlatformDeviceIdStore
 import com.bettermifitness.sync.data.secrets.AndroidSecretStore
+import com.bettermifitness.sync.diagnostics.AppLog
 import com.bettermifitness.sync.data.secrets.SecretStore
 import com.bettermifitness.sync.health.HealthWriter
 import com.bettermifitness.sync.notifications.AndroidNotificationPresenter
@@ -23,6 +24,8 @@ private lateinit var appContext: Context
 /** Must be called before [initKoin] on Android. */
 fun provideAndroidContext(context: Context) {
     appContext = context.applicationContext
+    // Persisted log ring + session marker, before anything logs.
+    AppLog.initialize()
 }
 
 /** Application context set by [provideAndroidContext]. */

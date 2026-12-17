@@ -1,6 +1,7 @@
 package com.bettermifitness.sync.health
 
-import android.util.Log
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BasalMetabolicRateRecord
@@ -70,9 +71,9 @@ internal class AndroidHealthRecordDeleter(
                             // Health Connect reports a non-existing
                             // identifier as an IPC failure; the record
                             // is already gone, which confirms deletion.
-                            Log.w(TAG, "delete $id: already gone", e)
+                            AppLog.warn(LogCategory.HEALTH, "delete before rewrite: record already gone", e)
                         } catch (e: Exception) {
-                            Log.w(TAG, "could not delete $id before rewrite", e)
+                            AppLog.warn(LogCategory.HEALTH, "could not delete record before rewrite", e)
                             failedIds += id
                         }
                     }
@@ -126,7 +127,4 @@ internal class AndroidHealthRecordDeleter(
         }
     }
 
-    private companion object {
-        const val TAG = "HealthWriter"
-    }
 }

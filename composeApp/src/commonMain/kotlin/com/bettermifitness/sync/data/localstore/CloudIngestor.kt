@@ -1,5 +1,8 @@
 package com.bettermifitness.sync.data.localstore
 
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
+
 import com.bettermifitness.sync.sync.SyncMethod
 
 /**
@@ -41,9 +44,9 @@ class CloudIngestor(
             "inserted=${total.inserted} duplicate=${total.duplicatesSkipped} " +
             "corrected=${total.corrected}"
         if (accounted != records.size) {
-            LocalStoreLog.warn("MISMATCH $line accounted=$accounted")
+            AppLog.warn(LogCategory.STORAGE, "MISMATCH $line accounted=$accounted")
         } else {
-            LocalStoreLog.info(line)
+            AppLog.info(LogCategory.STORAGE, line)
         }
         return total
     }
@@ -81,9 +84,9 @@ class CloudIngestor(
             "corrected=${upsert.corrected} retired=${result.retired.size} " +
             "range=[$rangeStartSeconds,$rangeEndExclusiveSeconds)"
         if (accounted != records.size) {
-            LocalStoreLog.warn("MISMATCH $line accounted=$accounted")
+            AppLog.warn(LogCategory.STORAGE, "MISMATCH $line accounted=$accounted")
         } else {
-            LocalStoreLog.info(line)
+            AppLog.info(LogCategory.STORAGE, line)
         }
         return upsert
     }

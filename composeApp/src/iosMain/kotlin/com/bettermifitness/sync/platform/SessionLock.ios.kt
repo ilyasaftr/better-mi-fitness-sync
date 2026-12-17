@@ -1,4 +1,4 @@
-package com.bettermifitness.sync.data
+package com.bettermifitness.sync.platform
 
 import platform.Foundation.NSLock
 

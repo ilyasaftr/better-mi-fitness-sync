@@ -1,7 +1,8 @@
 package com.bettermifitness.sync.data.repository
 
 import com.bettermifitness.sync.data.api.MiDirectApi
-import com.bettermifitness.sync.data.localstore.LocalStoreLog
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import com.bettermifitness.sync.data.parse.MiFitnessParsers
 import com.bettermifitness.sync.sync.HistoryProbeDecision
 import com.bettermifitness.sync.sync.HistoryProbeKeyOutcome
@@ -47,7 +48,7 @@ internal class HistoryProbe(
         val outcomes = coroutineScope {
             probes.map { spec -> async { probeKey(spec) } }.awaitAll()
         }
-        LocalStoreLog.info(
+        AppLog.info(LogCategory.HISTORY,
             HistoryProbeDecision.formatDecisionLine(endEpochSeconds, outcomes),
         )
         HistoryProbeDecision.fatalOutcome(outcomes)?.error?.let { throw it }
@@ -141,7 +142,7 @@ internal class HistoryProbe(
                 HistoryProbeKeyOutcome(spec.key, HistoryProbeKeyResult.ERROR, e)
             }
         }
-        LocalStoreLog.info(HistoryProbeDecision.formatKeyLine(outcome))
+        AppLog.info(LogCategory.HISTORY, HistoryProbeDecision.formatKeyLine(outcome))
         return outcome
     }
 }

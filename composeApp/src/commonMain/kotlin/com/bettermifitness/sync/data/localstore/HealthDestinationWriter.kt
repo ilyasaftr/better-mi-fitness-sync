@@ -1,5 +1,8 @@
 package com.bettermifitness.sync.data.localstore
 
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
+
 import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthRecordIds
 import com.bettermifitness.sync.health.HealthRecordRef
@@ -146,7 +149,7 @@ class HealthDestinationWriter(
             attempted -= retirements.requeuedFingerprints
         }
         if (result.written > 0 || result.failed > 0 || result.unsupported > 0) {
-            LocalStoreLog.info(
+            AppLog.info(LogCategory.DESTINATION,
                 "destination-write metrics=${familyMetrics.sorted()} " +
                     "written=${result.written} failed=${result.failed} " +
                     "unsupported=${result.unsupported}",
@@ -242,7 +245,7 @@ class HealthDestinationWriter(
                 for (item in unreadable) {
                     val reason = reasons.getValue(item.record.fingerprint)
                     store.markFailed(accountId, item.record.fingerprint, error = reason)
-                    LocalStoreLog.warn(
+                    AppLog.warn(LogCategory.DESTINATION,
                         "destination-write unreadable family=$family " +
                             "metric=${item.record.metric} " +
                             "fingerprint=${item.record.fingerprint} error=$reason",
@@ -286,7 +289,7 @@ class HealthDestinationWriter(
                 fingerprints = writable.map { it.record.fingerprint },
                 error = e.message,
             )
-            LocalStoreLog.warn(
+            AppLog.warn(LogCategory.DESTINATION,
                 "destination-write failed family=$family count=${writable.size} error=${e.message}",
             )
             unsupportedResult + unreadableResult + DestinationWriteResult(
@@ -420,7 +423,7 @@ class HealthDestinationWriter(
             // stays RETIRE_PENDING and retries on the next sync. The
             // writes that already landed are not failed by this.
             deleteError = e.message ?: e::class.simpleName ?: "delete failed"
-            LocalStoreLog.warn(
+            AppLog.warn(LogCategory.DESTINATION,
                 "destination-retire metrics=${familyMetrics.sorted()} " +
                     "delete failed error=$deleteError; will retry next sync",
             )
@@ -445,12 +448,12 @@ class HealthDestinationWriter(
                 error = deleteError
                     ?: "Health delete unconfirmed; will retry on next sync",
             )
-            LocalStoreLog.warn(
+            AppLog.warn(LogCategory.DESTINATION,
                 "destination-retire metrics=${familyMetrics.sorted()} " +
                     "delete unconfirmed=${failedRefs.size}; will retry next sync",
             )
         }
-        LocalStoreLog.info(
+        AppLog.info(LogCategory.DESTINATION,
             "destination-retire metrics=${familyMetrics.sorted()} " +
                 "retired=${confirmed.size} pending=${retirePending.size - confirmed.size}",
         )
@@ -602,7 +605,7 @@ class HealthDestinationWriter(
                 flagToClear = CloudRecordMapper.FLAG_SUPPRESSED_BY_WORKOUT_HR,
             )
         }
-        LocalStoreLog.info(
+        AppLog.info(LogCategory.DESTINATION,
             "destination-hr-reconcile suppressed=${suppress.size} restored=${restore.size} " +
                 "windows=${windows.size}",
         )
@@ -631,7 +634,7 @@ class HealthDestinationWriter(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                LocalStoreLog.warn(
+                AppLog.warn(LogCategory.DESTINATION,
                     "destination-write correction delete failed error=${e.message}",
                 )
                 refs
@@ -639,7 +642,7 @@ class HealthDestinationWriter(
             if (failed.isNotEmpty()) {
                 // The replacement insert upserts by the same ID, so an
                 // unconfirmed correction delete does not block the write.
-                LocalStoreLog.warn(
+                AppLog.warn(LogCategory.DESTINATION,
                     "destination-write correction delete unconfirmed=${failed.size}",
                 )
             }

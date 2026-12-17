@@ -5,7 +5,8 @@ import com.bettermifitness.sync.data.localstore.CloudRecordMapper
 import com.bettermifitness.sync.data.localstore.HealthDestinationWriter
 import com.bettermifitness.sync.data.localstore.LocalHealthRecord
 import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
-import com.bettermifitness.sync.data.localstore.LocalStoreLog
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import com.bettermifitness.sync.data.localstore.SyncRun
 import com.bettermifitness.sync.data.localstore.UpsertResult
 import com.bettermifitness.sync.health.HealthTimePolicy
@@ -174,7 +175,7 @@ internal class IngestPipeline(
             if (destination.sessionChanged) {
                 throw SessionChangedDuringSyncException()
             }
-            LocalStoreLog.info(
+            AppLog.info(LogCategory.DESTINATION,
                 "destination metric=$metricKey mapped=${records.size} " +
                     "healthWritten=$written healthFailed=$failed " +
                     "healthUnsupported=${destination.unsupported}",
@@ -193,7 +194,7 @@ internal class IngestPipeline(
         } catch (e: Exception) {
             if (failed == 0 && written == 0) failed = records.size
             error = e.message
-            LocalStoreLog.warn(
+            AppLog.warn(LogCategory.DESTINATION,
                 "destination metric=$metricKey mapped=${records.size} " +
                     "healthWritten=$written healthFailed=$failed error=${e.message}",
             )

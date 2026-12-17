@@ -52,6 +52,7 @@ object DiagnosticsRedactor {
             """cookie|set-cookie|authorization|auth|""" +
             """session_?id|sessionid|session|sid|""" +
             """c_?user_?id|user_?id|account_?id|device_?id|""" +
+            """nonce|_sign|signature|verification_?code|code|""" +
             """email|e-mail|phone|otp)""" +
             """("?)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;\]}]+)""",
     )

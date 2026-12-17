@@ -22,7 +22,8 @@ import platform.CoreFoundation.kCFBooleanTrue
 import platform.Foundation.CFBridgingRelease
 import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
-import platform.Foundation.NSLog
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
@@ -103,7 +104,7 @@ class KeychainSecretStore(
                 when (val status = SecItemCopyMatching(query, result.ptr)) {
                     errSecSuccess -> CFBridgingRelease(result.value) as? NSData
                         ?: run {
-                            NSLog("BetterMi: Keychain read returned a non-data value")
+                            AppLog.warn(LogCategory.AUTH, "Keychain read returned a non-data value")
                             error("Keychain returned a non-data value")
                         }
                     errSecItemNotFound -> null
@@ -113,7 +114,7 @@ class KeychainSecretStore(
         } ?: return null
         return NSString.create(data, NSUTF8StringEncoding)?.let { it as String }
             ?: run {
-                NSLog("BetterMi: Keychain read returned invalid UTF-8")
+                AppLog.warn(LogCategory.AUTH, "Keychain read returned invalid UTF-8")
                 error("Keychain value is not valid UTF-8")
             }
     }
@@ -129,7 +130,7 @@ class KeychainSecretStore(
                 when (val status = SecItemCopyMatching(query, result.ptr)) {
                     errSecSuccess -> CFBridgingRelease(result.value) as? NSData
                         ?: run {
-                            NSLog("BetterMi: Keychain read returned a non-data value")
+                            AppLog.warn(LogCategory.AUTH, "Keychain read returned a non-data value")
                             null
                         }
                     errSecItemNotFound -> null
@@ -142,7 +143,7 @@ class KeychainSecretStore(
         } ?: return null
         return NSString.create(data, NSUTF8StringEncoding)?.let { it as String }
             ?: run {
-                NSLog("BetterMi: Keychain read returned invalid UTF-8")
+                AppLog.warn(LogCategory.AUTH, "Keychain read returned invalid UTF-8")
                 null
             }
     }
@@ -173,7 +174,7 @@ class KeychainSecretStore(
     }
 
     private fun logAccessFailure(operation: String, status: Int) {
-        NSLog("BetterMi: Keychain $operation failed (OSStatus $status)")
+        AppLog.warn(LogCategory.AUTH, "Keychain $operation failed (OSStatus $status)")
     }
 
     /**

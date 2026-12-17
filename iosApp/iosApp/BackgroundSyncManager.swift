@@ -1,6 +1,21 @@
 import BackgroundTasks
 import ComposeApp
 import UIKit
+import os
+
+/// Unified-log destinations matching the Kotlin AppLog subsystem and
+/// categories. Dynamic values stay private by default; only the
+/// app's own task identifiers and status codes are public.
+enum AppLogger {
+    static let background = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.bettermifitness.sync",
+        category: "background"
+    )
+    static let history = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.bettermifitness.sync",
+        category: "history"
+    )
+}
 
 /// Schedules and runs opportunistic background auto-sync.
 ///
@@ -70,22 +85,22 @@ enum BackgroundSyncManager {
         refresh.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         do {
             try BGTaskScheduler.shared.submit(refresh)
-            print("[BGSync] scheduled \(taskIdentifier)")
+            AppLogger.background.info("scheduled \(taskIdentifier, privacy: .public)")
         } catch {
-            print("[BGSync] schedule failed: \(error)")
+            AppLogger.background.error("schedule failed: \(error)")
         }
         let processing = BGProcessingTaskRequest(identifier: processingIdentifier)
         processing.requiresNetworkConnectivity = true
         processing.requiresExternalPower = false
         do {
             try BGTaskScheduler.shared.submit(processing)
-            print("[BGSync] scheduled \(processingIdentifier)")
+            AppLogger.background.info("scheduled \(processingIdentifier, privacy: .public)")
         } catch {
-            print("[BGSync] schedule processing failed: \(error)")
+            AppLogger.background.error("schedule processing failed: \(error)")
         }
         #if DEBUG
         BGTaskScheduler.shared.getPendingTaskRequests { requests in
-            print("[BGSync] pending: \(requests.map(\.identifier))")
+            AppLogger.background.info("pending: \(requests.map(\.identifier), privacy: .public)")
         }
         #endif
     }
@@ -94,7 +109,9 @@ enum BackgroundSyncManager {
     static func cancel() {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: processingIdentifier)
-        print("[BGSync] cancelled \(taskIdentifier) + \(processingIdentifier)")
+        AppLogger.background.info(
+            "cancelled \(taskIdentifier, privacy: .public) + \(processingIdentifier, privacy: .public)"
+        )
     }
 
     /// Keeps a lightweight keepalive tick scheduled even when data sync is off.
@@ -106,9 +123,9 @@ enum BackgroundSyncManager {
         refresh.earliestBeginDate = Date(timeIntervalSinceNow: 12 * 60 * 60)
         do {
             try BGTaskScheduler.shared.submit(refresh)
-            print("[BGSync] scheduled keepalive \(taskIdentifier)")
+            AppLogger.background.info("scheduled keepalive \(taskIdentifier, privacy: .public)")
         } catch {
-            print("[BGSync] keepalive schedule failed: \(error)")
+            AppLogger.background.error("keepalive schedule failed: \(error)")
         }
     }
 
@@ -140,13 +157,13 @@ enum BackgroundSyncManager {
         let host = url.host?.lowercased() ?? ""
         let path = url.path.lowercased()
         guard host == "debug", path.contains("bg-refresh") else { return }
-        print("[BGSync] debug URL trigger — running opportunistic 1-day sync")
+        AppLogger.background.debug("debug URL trigger, running opportunistic 1-day sync")
         BackgroundSync.shared.runSessionRefresh { userId in
             _ = BackgroundSync.shared.runOpportunisticBackgroundSync(
                 expectedUserId: userId as? String ?? ""
             ) { status in
                 let code = (status as? String) ?? "?"
-                print("[BGSync] debug opportunistic finished status=\(code)")
+                AppLogger.background.info("debug opportunistic finished status=\(code, privacy: .public)")
             }
         }
     }
@@ -188,7 +205,7 @@ enum BackgroundSyncManager {
         }
 
         task.expirationHandler = {
-            print("[BGSync] task expired — cancelling in-flight sync")
+            AppLogger.background.notice("task expired, cancelling in-flight sync")
             gate.lock()
             let alreadyFinished = finished
             finished = true
@@ -212,7 +229,7 @@ enum BackgroundSyncManager {
                 // success or quiet skip both count as a completed task for the OS
                 let ok = code == BackgroundSync.shared.STATUS_SUCCESS
                     || code == BackgroundSync.shared.STATUS_SKIPPED
-                print("[BGSync] opportunistic sync finished status=\(code)")
+                AppLogger.background.info("opportunistic sync finished status=\(code, privacy: .public)")
                 finish(success: ok)
             }
             gate.unlock()
@@ -236,7 +253,7 @@ enum BackgroundSyncManager {
         }
 
         task.expirationHandler = {
-            print("[BGSync] processing task expired — cancelling in-flight sync")
+            AppLogger.background.notice("processing task expired, cancelling in-flight sync")
             gate.lock()
             let alreadyFinished = finished
             finished = true
@@ -259,7 +276,7 @@ enum BackgroundSyncManager {
                 let code = (status as? String) ?? BackgroundSync.shared.STATUS_FAILED
                 let ok = code == BackgroundSync.shared.STATUS_SUCCESS
                     || code == BackgroundSync.shared.STATUS_SKIPPED
-                print("[BGSync] processing sync finished status=\(code)")
+                AppLogger.background.info("processing sync finished status=\(code, privacy: .public)")
                 finish(success: ok)
             }
             gate.unlock()
