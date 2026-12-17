@@ -10,6 +10,7 @@ import io.ktor.client.statement.readRawBytes
 import io.ktor.http.Cookie
 import io.ktor.http.Parameters
 import io.ktor.http.Url
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -23,6 +24,53 @@ import kotlinx.serialization.json.jsonPrimitive
 enum class OtpChannel(val flag: Int, val sendPath: String, val verifyPath: String) {
     Phone(4, "sendPhoneTicket", "verifyPhone"),
     Email(8, "sendEmailTicket", "verifyEmail"),
+}
+
+/**
+ * A typed picture captcha the user can solve in the shared captcha step.
+ * Implemented by the password-login challenge and by the OTP-send
+ * challenge, so both flows reuse one image load, refresh, and submit UI.
+ */
+interface PictureCaptcha {
+    val captchaUrl: String
+    val captchaType: String
+    val isPictureCaptcha: Boolean get() = PassportAuthUtils.isPictureCaptchaType(captchaType)
+
+    /** Downloads the image on the challenge session; `ick` stays bound to it. */
+    suspend fun fetchImage(): LoginResult.CaptchaImage
+}
+
+/** Outcome of asking Xiaomi to send an OTP ticket. */
+sealed class SendOtpResult {
+    /** The code was sent; the user can type it now. */
+    data object Sent : SendOtpResult()
+
+    /**
+     * Xiaomi wants a picture captcha before it sends the code (APK
+     * NeedCaptchaException: 87001 wrong/need captcha, 20031 need captcha,
+     * carrying `captchaUrl`/`info` plus `type`). Solve [challenge], then
+     * its submit retries the same send on the same OTP session.
+     */
+    data class CaptchaRequired(val challenge: OtpSendCaptcha) : SendOtpResult()
+}
+
+/**
+ * Picture captcha gating an OTP send, bound to the [LoginResult.OtpRequired]
+ * session that asked for the code. The retry must stay on that session:
+ * the `ick` from the picture and the identity context belong to it.
+ */
+class OtpSendCaptcha internal constructor(
+    private val otp: LoginResult.OtpRequired,
+    val channel: OtpChannel,
+    override val captchaUrl: String,
+    override val captchaType: String,
+) : PictureCaptcha {
+    override suspend fun fetchImage(): LoginResult.CaptchaImage =
+        otp.fetchCaptchaImage(captchaUrl)
+
+    /** Retries the send with the typed code; a wrong code returns a fresh challenge. */
+    suspend fun submitCode(code: String, ick: String): SendOtpResult =
+        otp.sendOtp(channel, icode = code.trim(), ick = ick)
 }
 
 /** Result of a login attempt. */
@@ -53,15 +101,13 @@ sealed class LoginResult {
         internal val sid: String,
         internal val callback: String,
         internal val meta: MetaLoginData,
-        val captchaUrl: String,
-        val captchaType: String,
+        override val captchaUrl: String,
+        override val captchaType: String,
         val deviceId: String,
-    ) : LoginResult() {
-
-        val isPictureCaptcha: Boolean get() = PassportAuthUtils.isPictureCaptchaType(captchaType)
+    ) : LoginResult(), PictureCaptcha {
 
         /** Downloads the image on this challenge's client; `ick` stays bound to it. */
-        suspend fun fetchImage(): CaptchaImage = host.fetchCaptchaImage(client, captchaUrl)
+        override suspend fun fetchImage(): CaptchaImage = host.fetchCaptchaImage(client, captchaUrl)
 
         /** Retries password login with the typed code on the same session. */
         suspend fun submitCode(code: String, ick: String): LoginResult =
@@ -114,20 +160,42 @@ sealed class LoginResult {
             return channels
         }
 
-        suspend fun sendOtp(channel: OtpChannel = OtpChannel.Email) {
+        /**
+         * Asks Xiaomi to send the code on [channel].
+         *
+         * Xiaomi can gate the send itself behind a picture captcha
+         * (87001/20031 with a captcha URL, the APK NeedCaptchaException
+         * shape). That is a solvable step, not a send failure, so it
+         * returns [SendOtpResult.CaptchaRequired] bound to this session
+         * instead of throwing and dropping the captcha URL. Solving it
+         * retries here with [icode] as the typed code and [ick] as the
+         * picture session token, sent as the `ick` cookie the APK posts
+         * alongside `icode` and kept in the form for the identity page.
+         */
+        suspend fun sendOtp(
+            channel: OtpChannel = OtpChannel.Email,
+            icode: String = "",
+            ick: String = "",
+        ): SendOtpResult {
             if (notificationUrl.isEmpty()) {
                 throw MiAuthException("No verification session from Xiaomi — try browser login.")
             }
             warmVerificationSession()
-            warmChannelMask(channel)
+            // A captcha retry must not re-warm the channel page between
+            // fetching the picture and posting its code: the session and
+            // mask are already warm, and the ick binding is the state
+            // that matters now.
+            if (icode.isBlank()) warmChannelMask(channel)
+            if (ick.isNotBlank()) PassportHttpSession.seedIckCookie(cookieStorage, ick)
 
             val response = client.submitForm(
                 url = identityAuthUrl(channel.sendPath),
                 formParameters = Parameters.build {
                     append("retry", "0")
-                    append("icode", "")
+                    append("icode", icode)
                     append("_json", "true")
-                    ickCookie()?.let { append("ick", it) }
+                    val formIck = ick.ifBlank { ickCookie().orEmpty() }
+                    if (formIck.isNotBlank()) append("ick", formIck)
                 },
             ) {
                 header("User-Agent", userAgent)
@@ -139,12 +207,50 @@ sealed class LoginResult {
             val code = obj["code"]?.jsonPrimitive?.content?.toIntOrNull()
                 ?: obj["code"]?.jsonPrimitive?.int
                 ?: -1
-            if (code != 0) {
-                val desc = obj["desc"]?.jsonPrimitive?.content
-                    ?: obj["description"]?.jsonPrimitive?.content
-                    ?: "unknown"
-                throw MiAuthException(PassportAuthUtils.friendlySendOtpError(code, desc))
+            if (code == 0) return SendOtpResult.Sent
+            val desc = obj["desc"]?.jsonPrimitive?.content
+                ?: obj["description"]?.jsonPrimitive?.content
+                ?: "unknown"
+            captchaChallengeOrNull(code, channel, obj)?.let {
+                return SendOtpResult.CaptchaRequired(it)
             }
+            throw MiAuthException(
+                PassportAuthUtils.friendlySendOtpError(code, desc),
+                businessCode = code,
+            )
+        }
+
+        /** Captcha image on this OTP session, shared with the password flow. */
+        internal suspend fun fetchCaptchaImage(captchaUrl: String): CaptchaImage =
+            host.fetchCaptchaImage(client, captchaUrl)
+
+        /**
+         * The send-ticket captcha shape: 87001 (wrong or missing captcha)
+         * and 20031 (need captcha) carry the picture in `captchaUrl`, or
+         * in `info` on the ticket endpoints the APK reads it from there,
+         * plus an optional `type`. No picture URL means nothing typable
+         * to show, so the caller keeps the plain send error.
+         */
+        private fun captchaChallengeOrNull(
+            code: Int,
+            channel: OtpChannel,
+            obj: JsonObject,
+        ): OtpSendCaptcha? {
+            if (code != 87001 && code != 20031) return null
+            fun field(name: String): String =
+                obj[name]?.jsonPrimitive?.content.orEmpty()
+                    .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                    .orEmpty()
+            val captchaPath = field("captchaUrl").ifBlank {
+                field("info").takeIf { it.startsWith("/") || it.startsWith("http") }.orEmpty()
+            }
+            if (captchaPath.isBlank()) return null
+            return OtpSendCaptcha(
+                otp = this,
+                channel = channel,
+                captchaUrl = PassportAuthUtils.absCaptchaUrl(captchaPath),
+                captchaType = field("type"),
+            )
         }
 
         /**
