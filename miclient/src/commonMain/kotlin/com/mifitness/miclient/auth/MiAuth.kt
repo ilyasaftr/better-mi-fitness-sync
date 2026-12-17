@@ -3,6 +3,7 @@ package com.mifitness.miclient.auth
 import com.mifitness.miclient.crypto.MiCloudSigner
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
+import io.ktor.client.plugins.cookies.cookies
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -497,19 +498,50 @@ class MiAuth(
         // fetch: each getCode answers a new image AND a new ick. Callers must
         // fetch once per shown picture — never refetch after the user typed a
         // code — or the submit answers 87001 for a stale image.
-        val url = PassportAuthUtils.absCaptchaUrl(captchaUrl)
+        var url = PassportAuthUtils.absCaptchaUrl(captchaUrl)
         if (url.isBlank()) throw MiAuthException("Captcha image URL is missing")
-        val response = client.get(url) {
-            header("User-Agent", userAgent)
+        // Official getAsStream follows redirects and reads ick from a
+        // merged cookie/header map; the passport client does not follow
+        // redirects, so hop manually and collect ick on every hop.
+        var ick = ""
+        var hops = 0
+        while (true) {
+            val response = client.get(url) {
+                header("User-Agent", userAgent)
+            }
+            val headers = (response.headers.getAll("Set-Cookie") ?: emptyList()) +
+                (response.headers.getAll("set-cookie") ?: emptyList())
+            val hopIck = PassportAuthUtils.setCookieValue(headers, "ick")
+                ?: response.headers["ick"].orEmpty()
+            if (hopIck.isNotBlank()) ick = hopIck
+            val location = response.headers["Location"].orEmpty()
+            if (response.status.value in REDIRECT_CODES && location.isNotBlank() && hops < MAX_CAPTCHA_REDIRECTS) {
+                response.readRawBytes()
+                url = PassportAuthUtils.absCaptchaUrl(location)
+                hops++
+                continue
+            }
+            val bytes = response.readRawBytes()
+            if (bytes.isEmpty()) throw MiAuthException("Captcha image download was empty — refresh and try again")
+            if (ick.isBlank()) ick = storedIck(client, url)
+            // ick is optional in the official SDK: CaptchaView shows the
+            // picture with a null ick and omits the cookie on retry. A
+            // valid picture is never discarded for a missing ick.
+            return LoginResult.CaptchaImage(bytes = bytes, ick = ick)
         }
-        val bytes = response.readRawBytes()
-        if (bytes.isEmpty()) throw MiAuthException("Captcha image download was empty — refresh and try again")
-        val headers = (response.headers.getAll("Set-Cookie") ?: emptyList()) +
-            (response.headers.getAll("set-cookie") ?: emptyList())
-        val ick = PassportAuthUtils.setCookieValue(headers, "ick")
-            ?: response.headers["ick"].orEmpty()
-        if (ick.isBlank()) throw MiAuthException("Captcha session expired — refresh the picture and try again")
-        return LoginResult.CaptchaImage(bytes = bytes, ick = ick)
+    }
+
+    /** ick the cookie plugin already stored, when headers no longer carry it. */
+    private suspend fun storedIck(client: HttpClient, url: String): String {
+        for (candidate in listOf(url, "https://account.xiaomi.com/")) {
+            val stored = runCatching { client.cookies(Url(candidate)) }
+                .getOrNull()
+                ?.firstOrNull { it.name == "ick" }
+                ?.value
+                ?.takeIf { it.isNotBlank() }
+            if (stored != null) return stored
+        }
+        return ""
     }
 
     override suspend fun loginWithCaptcha(
@@ -518,7 +550,8 @@ class MiAuth(
         ick: String,
     ): LoginResult {
         if (code.isBlank()) throw MiAuthException("Type the code shown in the picture first")
-        if (ick.isBlank()) throw MiAuthException("Captcha session expired — refresh the picture and try again")
+        // A blank ick still submits, like the official SDK: the ick
+        // cookie is simply omitted (seedIckCookie no-ops on blank).
         // Post the retry on the SAME session: reseed device id + ick into the
         // challenge jar, reuse the challenge meta. The working Reqable session
         // posts deviceId + ick cookies with captCode and the original triplet.
@@ -1165,5 +1198,8 @@ class MiAuth(
         const val DEFAULT_USER_AGENT = PassportAuthUtils.DEFAULT_USER_AGENT
 
         fun generateDeviceId(): String = PassportAuthUtils.generateDeviceId()
+
+        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+        private const val MAX_CAPTCHA_REDIRECTS = 5
     }
 }

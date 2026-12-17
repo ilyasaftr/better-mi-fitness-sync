@@ -68,6 +68,9 @@ object PassportAuthUtils {
         if (code == 70016) MiAuthException.Kind.InvalidCredential else MiAuthException.Kind.StsFailed
 
     fun friendlyLoginError(code: Int, desc: String): String = when (code) {
+        // APK RESULT_CODE_USERNAME: distinct not-registered outcome,
+        // reached once any picture captcha has been solved.
+        20003 -> "This phone number or email is not registered with Xiaomi. Check it and try again."
         70016 -> "Incorrect email or password, or too many attempts. Wait a few minutes and try again."
         70022 -> "Login rate-limited by Xiaomi. Wait a few minutes, or use browser login."
         81003 -> "Captcha required — use the browser login flow instead."
@@ -138,17 +141,25 @@ object PassportAuthUtils {
      */
     fun setCookieValue(setCookieHeaders: List<String>, name: String): String? {
         for (header in setCookieHeaders) {
-            val firstPair = header.substringBefore(';').trim()
-            val eq = firstPair.indexOf('=')
-            if (eq <= 0) continue
-            if (!firstPair.substring(0, eq).trim().equals(name, ignoreCase = true)) continue
-            if (Regex("""max-age\s*=\s*0(\D|$)""", RegexOption.IGNORE_CASE).containsMatchIn(header)) continue
-            val value = firstPair.substring(eq + 1).trim().trim('"')
-            if (value.lowercase() in DEAD_COOKIE_VALUES) continue
-            return value
+            // Some engines (iOS/Darwin) merge several cookies into one
+            // Set-Cookie header: "a=1; Path=/, ick=2; Path=/". Split on
+            // ", name=" boundaries only, so an Expires date comma
+            // ("Wed, 21 Oct ...") never starts a new cookie.
+            for (cookie in header.split(MERGED_COOKIE_BOUNDARY)) {
+                val firstPair = cookie.substringBefore(';').trim()
+                val eq = firstPair.indexOf('=')
+                if (eq <= 0) continue
+                if (!firstPair.substring(0, eq).trim().equals(name, ignoreCase = true)) continue
+                if (Regex("""max-age\s*=\s*0(\D|$)""", RegexOption.IGNORE_CASE).containsMatchIn(cookie)) continue
+                val value = firstPair.substring(eq + 1).trim().trim('"')
+                if (value.lowercase() in DEAD_COOKIE_VALUES) continue
+                return value
+            }
         }
         return null
     }
+
+    private val MERGED_COOKIE_BOUNDARY = Regex(""",\s*(?=[A-Za-z0-9!#$%&'*+\-.^_`|~]+=)""")
 
     fun parseJsonField(jsonString: String, field: String): String {
         return try {

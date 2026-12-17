@@ -644,13 +644,17 @@ private fun CaptchaStep(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-            TextButton(
-                onClick = onRefresh,
-                enabled = !busy,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(L10n.string(L10n.loginCaptchaRefresh))
+            // With no picture loaded, CaptchaImageBox already shows the
+            // refresh button; do not duplicate it here.
+            if (image != null) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = onRefresh,
+                    enabled = !busy,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(L10n.string(L10n.loginCaptchaRefresh))
+                }
             }
 
             ErrorText(errorMessage)
