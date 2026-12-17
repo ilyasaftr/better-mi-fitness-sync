@@ -35,9 +35,9 @@ struct SyncView: View {
 
                     if history.showsNeedOlderEntry(
                         standardSyncing: store.state.isSyncing,
-                        standardSyncDone: !store.state.metrics.isEmpty
-                            && store.state.metrics.allSatisfy { $0.kind == "success" },
-                        hasMetrics: !store.state.metrics.isEmpty
+                        standardSyncDone: !store.metrics.isEmpty
+                            && store.metrics.allSatisfy { $0.kind == "success" },
+                        hasMetrics: !store.metrics.isEmpty
                     ) {
                         Button(L10n.historyNeedOlder) { showHistorySheet = true }
                             .font(.subheadline.weight(.semibold))
@@ -64,13 +64,13 @@ struct SyncView: View {
                         statusBanner(msg, color: Brand.caution)
                     }
 
-                    if store.state.metrics.isEmpty {
+                    if store.metrics.isEmpty {
                         emptyMetrics
                     } else {
                         VStack(spacing: 0) {
-                            ForEach(Array(store.state.metrics.enumerated()), id: \.element.id) { index, row in
+                            ForEach(Array(store.metrics.enumerated()), id: \.element.id) { index, row in
                                 metricRow(row)
-                                if index < store.state.metrics.count - 1 {
+                                if index < store.metrics.count - 1 {
                                     Divider()
                                         .padding(.leading, 48)
                                 }
@@ -91,7 +91,7 @@ struct SyncView: View {
                 primaryEnabled: history.primaryEnabled(
                     standardSyncing: store.state.isSyncing,
                     healthAvailable: store.state.healthAvailable,
-                    hasMetrics: !store.state.metrics.isEmpty
+                    hasMetrics: !store.metrics.isEmpty
                 ),
                 secondary: history.primaryAction.name == "STOP",
                 primaryAction: {

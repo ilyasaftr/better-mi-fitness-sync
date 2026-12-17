@@ -533,12 +533,38 @@ actual class HealthWriter : HealthStore {
         saveSamples(hkSamples)
     }
 
+    // No HealthKit type for these store metrics; the destination
+    // writer marks them UNSUPPORTED instead of WRITTEN.
+    actual override val unsupportedMetrics: Set<String> = setOf(
+        "body_water_mass",
+        "body_water_percent",
+        "muscle_mass",
+        "muscle_percent",
+        "bone_mass",
+        "basal_metabolism",
+        "visceral_fat",
+        "protein_percent",
+        "protein_mass",
+        "fat_mass",
+        "blood_pressure_pulse",
+    )
+
+    // HealthKit has one body-temperature type; writeTemperature
+    // prefers the body value and drops skin when both are present.
+    // Skin-only samples still write as the fallback.
+    actual override val metricsShadowedBySibling: Map<String, String> = mapOf(
+        "skin_temperature" to "body_temperature",
+    )
+
     /**
-     * Best-effort delete by sync identifier before a correction rewrite.
-     * A type/ID pair with no matching sample is not an error here: the
-     * replacement insert upserts by the same sync identifier anyway.
+     * Delete by sync identifier, returning refs whose deletion could
+     * not be confirmed. A type/ID pair with no matching sample is not
+     * an error here: the predicate delete succeeds with nothing to
+     * remove, which confirms the record is gone.
      */
-    actual override suspend fun deleteRecords(refs: List<HealthRecordRef>) {
+    actual override suspend fun deleteRecords(
+        refs: List<HealthRecordRef>,
+    ): List<HealthRecordRef> {
         val byType = mutableMapOf<HKSampleType, MutableSet<String>>()
         fun add(type: HKSampleType?, ids: List<String>) {
             if (type != null && ids.isNotEmpty()) {
@@ -614,6 +640,7 @@ actual class HealthWriter : HealthStore {
                 else -> Unit
             }
         }
+        val failedIds = mutableSetOf<String>()
         for ((type, ids) in byType) {
             for (chunk in ids.chunked(IOS_SAVE_CHUNK_SIZE)) {
                 val predicate = HKQuery.predicateForObjectsWithMetadataKey(
@@ -639,9 +666,13 @@ actual class HealthWriter : HealthStore {
                     throw e
                 } catch (e: Exception) {
                     NSLog("BetterMi: delete before rewrite failed: ${e.message}")
+                    failedIds += chunk
                 }
             }
         }
+        // A ref with no HealthKit targets was never written here, so
+        // its deletion is trivially confirmed.
+        return refs.filter { ref -> ref.candidateIds.any { it in failedIds } }
     }
 
     actual override suspend fun readLatestWeight(): WeightMeasurement? {

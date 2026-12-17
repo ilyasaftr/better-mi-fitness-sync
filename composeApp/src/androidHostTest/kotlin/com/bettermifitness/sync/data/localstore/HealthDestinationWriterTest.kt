@@ -38,6 +38,13 @@ class HealthDestinationWriterTest {
         val workoutWrites = mutableListOf<List<WorkoutSession>>()
         var workoutComplete = true
         val deletedRefs = mutableListOf<HealthRecordRef>()
+        override var unsupportedMetrics: Set<String> = emptySet()
+        override var metricsShadowedBySibling: Map<String, String> = emptyMap()
+        /** Candidate IDs whose deletion cannot be confirmed. */
+        val failDeleteCandidateIds = mutableSetOf<String>()
+        var deleteException: Exception? = null
+        val temperatureWrites = mutableListOf<List<TemperatureSample>>()
+        val bloodPressureWrites = mutableListOf<List<BloodPressureSample>>()
 
         private fun maybeFail() {
             if (failNextWrite) {
@@ -75,13 +82,25 @@ class HealthDestinationWriterTest {
             return workoutComplete
         }
 
-        override suspend fun writeBloodPressure(samples: List<BloodPressureSample>) = maybeFail()
-        override suspend fun writeTemperature(samples: List<TemperatureSample>) = maybeFail()
+        override suspend fun writeBloodPressure(samples: List<BloodPressureSample>) {
+            maybeFail()
+            bloodPressureWrites += samples
+        }
+        override suspend fun writeTemperature(samples: List<TemperatureSample>) {
+            maybeFail()
+            temperatureWrites += samples
+        }
         override suspend fun writeVo2Max(samples: List<Vo2MaxSample>) = maybeFail()
         override suspend fun writeHrv(samples: List<HrvSample>) = maybeFail()
 
-        override suspend fun deleteRecords(refs: List<HealthRecordRef>) {
+        override suspend fun deleteRecords(
+            refs: List<HealthRecordRef>,
+        ): List<HealthRecordRef> {
             deletedRefs += refs
+            deleteException?.let { throw it }
+            return refs.filter { ref ->
+                ref.candidateIds.any { it in failDeleteCandidateIds }
+            }
         }
     }
 
@@ -642,6 +661,295 @@ class HealthDestinationWriterTest {
             val deletedIds = fake.deletedRefs.flatMap { it.candidateIds }
             assertTrue("mifit-steps-$bucket:15m" in deletedIds, "$deletedIds")
             assertEquals(1L, store.recordCount("account-a"))
+        }
+    }
+
+    @Test
+    fun unsupportedWeightCompanionsAreNotWrittenCountedOrReprocessed() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            fake.unsupportedMetrics = setOf(
+                "bmi",
+                "body_water_percent",
+                "muscle_mass",
+                "muscle_percent",
+                "visceral_fat",
+                "protein_percent",
+                "protein_mass",
+                "fat_mass",
+            )
+            val writer = writer(store, fake)
+            val records = CloudRecordMapper.weight(
+                listOf(
+                    WeightMeasurement(
+                        timestamp = t,
+                        weightKg = 70.0,
+                        bodyFatPercent = 18.5,
+                        bmi = 22.9,
+                        bodyWaterPercent = 55.0,
+                        muscleMassKg = 28.0,
+                        musclePercent = 40.0,
+                        visceralFat = 8.0,
+                        proteinPercent = 16.0,
+                        proteinMassKg = 11.2,
+                        fatMassKg = 13.0,
+                    ),
+                ),
+                now,
+                null,
+                source = SyncMethod.MI_CLOUD,
+            )
+            store.upsert("account-a", records)
+
+            val result = writer.writePending(
+                "account-a",
+                CloudRecordMapper.familyMetrics("weight"),
+            )
+            // Only weight + body fat land in Health; the eight
+            // companions the platform cannot represent are unsupported,
+            // never written and never failed.
+            assertEquals(2, result.written)
+            assertEquals(8, result.unsupported)
+            assertEquals(0, result.failed)
+            assertEquals(0L, store.pendingCount("account-a"))
+            val unsupported = records.filter { it.metric in fake.unsupportedMetrics }
+            assertEquals(
+                unsupported.map { it.fingerprint }.toSet(),
+                result.unsupportedFingerprints,
+            )
+            for (record in unsupported) {
+                assertEquals(
+                    DestinationState.UNSUPPORTED,
+                    store.recordWithDestination("account-a", record.fingerprint)?.state,
+                    record.metric,
+                )
+            }
+
+            // Not reprocessed on the next sync while still unsupported.
+            val again = writer.writePending(
+                "account-a",
+                CloudRecordMapper.familyMetrics("weight"),
+            )
+            assertEquals(0, again.written)
+            assertEquals(0, again.unsupported)
+            assertEquals(1, fake.weightWrites.size)
+
+            // Support appears: requeued and written on the next pass.
+            fake.unsupportedMetrics = emptySet()
+            val supported = writer.writePending(
+                "account-a",
+                CloudRecordMapper.familyMetrics("weight"),
+            )
+            assertEquals(8, supported.written)
+            assertEquals(0, supported.unsupported)
+            for (record in unsupported) {
+                assertEquals(
+                    DestinationState.WRITTEN,
+                    store.recordWithDestination("account-a", record.fingerprint)?.state,
+                    record.metric,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun bloodPressurePulseIsUnsupportedNotWritten() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            fake.unsupportedMetrics = setOf("blood_pressure_pulse")
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.bloodPressure(
+                    listOf(BloodPressureSample(t, 120, 80, pulseBpm = 62)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            val result = writer.writePending(
+                "account-a",
+                CloudRecordMapper.familyMetrics("blood_pressure"),
+            )
+            assertEquals(2, result.written)
+            assertEquals(1, result.unsupported)
+            assertEquals(0, result.failed)
+            assertEquals(62, fake.bloodPressureWrites.single().single().pulseBpm)
+            assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
+    @Test
+    fun shadowedSkinTemperatureIsUnsupportedOnlyWithBodySibling() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            fake.metricsShadowedBySibling = mapOf(
+                "skin_temperature" to "body_temperature",
+            )
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.temperature(
+                    listOf(
+                        TemperatureSample(t, bodyCelsius = 36.6, skinCelsius = 33.1),
+                        TemperatureSample(t + 3600, skinCelsius = 33.4),
+                    ),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            val result = writer.writePending(
+                "account-a",
+                CloudRecordMapper.familyMetrics("temperature"),
+            )
+            // Body + skin-only fallback write; skin next to body is
+            // dropped by the platform writer, so it is unsupported.
+            assertEquals(2, result.written)
+            assertEquals(1, result.unsupported)
+            assertEquals(0, result.failed)
+            assertEquals(0L, store.pendingCount("account-a"))
+
+            val again = writer.writePending(
+                "account-a",
+                CloudRecordMapper.familyMetrics("temperature"),
+            )
+            assertEquals(0, again.written)
+            assertEquals(0, again.unsupported)
+        }
+    }
+
+    @Test
+    fun retirementFailedDeleteStaysRetryableUntilConfirmed() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val bucket = t - 900
+            store.replaceRange(
+                accountId = "account-a",
+                metric = "steps",
+                rangeStartSeconds = bucket,
+                rangeEndExclusiveSeconds = bucket + 900,
+                records = stepsPieces(
+                    bucket,
+                    Triple(bucket, bucket + 299, 300),
+                    Triple(bucket + 600, bucket + 899, 200),
+                ),
+                tombstones = listOf(legacyTombstone(bucket)),
+            )
+            writer.writePending("account-a", setOf("steps"))
+
+            // Boundary moves: both pieces retire, one delete fails.
+            val retiringPiece = "mifit-steps-$bucket-${bucket + 299}:piece"
+            fake.failDeleteCandidateIds += retiringPiece
+            store.replaceRange(
+                accountId = "account-a",
+                metric = "steps",
+                rangeStartSeconds = bucket,
+                rangeEndExclusiveSeconds = bucket + 900,
+                records = stepsPieces(
+                    bucket,
+                    Triple(bucket, bucket + 119, 100),
+                    Triple(bucket + 480, bucket + 899, 250),
+                ),
+                tombstones = listOf(legacyTombstone(bucket)),
+            )
+            val result = writer.writePending("account-a", setOf("steps"))
+            assertEquals(2, result.written)
+            assertEquals(0, result.failed)
+
+            // Confirmed piece finalized; failed piece stays
+            // RETIRE_PENDING with the reason recorded.
+            val failed = store.recordWithDestination("account-a", retiringPiece)
+            assertEquals(DestinationState.RETIRE_PENDING, failed?.state)
+            assertTrue(failed?.lastError?.isNotBlank() == true, "${failed?.lastError}")
+            val confirmed = store.recordWithDestination(
+                "account-a",
+                "mifit-steps-${bucket + 600}-${bucket + 899}:piece",
+            )
+            assertEquals(DestinationState.RETIRED, confirmed?.state)
+
+            // Next sync retries the delete even with nothing pending.
+            fake.failDeleteCandidateIds.clear()
+            fake.deletedRefs.clear()
+            writer.writePending("account-a", setOf("steps"))
+            assertTrue(
+                fake.deletedRefs.any { retiringPiece in it.candidateIds },
+                "${fake.deletedRefs}",
+            )
+            assertEquals(
+                DestinationState.RETIRED,
+                store.recordWithDestination("account-a", retiringPiece)?.state,
+            )
+        }
+    }
+
+    @Test
+    fun retirementDeleterThrowingKeepsRetirementsRetryable() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            val bucket = t - 900
+            store.replaceRange(
+                accountId = "account-a",
+                metric = "steps",
+                rangeStartSeconds = bucket,
+                rangeEndExclusiveSeconds = bucket + 900,
+                records = stepsPieces(bucket, Triple(bucket, bucket + 299, 300)),
+                tombstones = listOf(legacyTombstone(bucket)),
+            )
+            fake.deleteException = IllegalStateException("health unavailable")
+            // The replacement write still lands and is counted; the
+            // unconfirmed retirement does not fail the pass.
+            val result = writer.writePending("account-a", setOf("steps"))
+            assertEquals(1, result.written)
+            assertEquals(0, result.failed)
+            val tombstone = store.recordWithDestination(
+                "account-a",
+                "mifit-steps-$bucket:15m",
+            )
+            assertEquals(DestinationState.RETIRE_PENDING, tombstone?.state)
+            assertEquals("health unavailable", tombstone?.lastError)
+
+            fake.deleteException = null
+            writer.writePending("account-a", setOf("steps"))
+            assertEquals(
+                DestinationState.RETIRED,
+                store.recordWithDestination("account-a", "mifit-steps-$bucket:15m")?.state,
+            )
+        }
+    }
+
+    @Test
+    fun correctionDeleteFailureDoesNotBlockRewrite() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            writer.writePending("account-a", setOf("steps"))
+
+            fake.failDeleteCandidateIds += "mifit-steps-$t:15m"
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(StepsRecord(date = t.toString(), steps = 1150, endTime = t + 899)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            val result = writer.writePending("account-a", setOf("steps"))
+            assertEquals(1, result.written)
+            assertEquals(1150, fake.stepsWrites.last().single().steps)
+            assertEquals(0L, store.pendingCount("account-a"))
         }
     }
 

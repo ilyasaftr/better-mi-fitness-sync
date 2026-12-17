@@ -53,6 +53,16 @@ enum class DestinationState {
     FAILED,
 
     /**
+     * The destination platform cannot represent this record (no
+     * record type for the metric, e.g. muscle mass in Health Connect
+     * / HealthKit, or shadowed by a sibling the writer prefers).
+     * Never counted as written and excluded from pending reads, so
+     * it is not reprocessed every sync. The destination writer
+     * requeues it to PENDING if platform support appears.
+     */
+    UNSUPPORTED,
+
+    /**
      * Retired by a range replacement (issue #106); the Health copy is
      * deleted once the replacement write succeeds, then the row stays
      * as a RETIRED tombstone so duplicate re-ingest cannot resurrect it.

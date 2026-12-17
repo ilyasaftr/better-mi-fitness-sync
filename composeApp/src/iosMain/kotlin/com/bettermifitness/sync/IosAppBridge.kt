@@ -8,6 +8,7 @@ import com.bettermifitness.sync.platform.FlowWatcher
 import com.bettermifitness.sync.platform.watchStateFlow
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.ui.SyncMetric
+import com.bettermifitness.sync.ui.homeHealthBanner
 import com.bettermifitness.sync.ui.home.HomeUiState
 import com.bettermifitness.sync.ui.home.HomeViewModel
 import com.bettermifitness.sync.ui.login.LoginUiState
@@ -101,6 +102,8 @@ object IosAppBridge : KoinComponent {
     fun watchSettings(vm: SettingsViewModel, onEach: (SettingsUiState) -> Unit): FlowWatcher =
         watchStateFlow(vm.uiState, onEach)
 
+    fun currentHomeState(vm: HomeViewModel): HomeUiState = vm.uiState.value
+
     fun currentSettingsState(vm: SettingsViewModel): SettingsUiState = vm.uiState.value
 
     fun currentSyncState(vm: SyncViewModel): SyncUiState = vm.uiState.value
@@ -140,4 +143,19 @@ object IosAppBridge : KoinComponent {
         state.visibleMetrics.map { it.key }
 
     fun visibleMetricLabels(state: SyncUiState): List<String> = state.visibleMetrics.map { L10n.metric(it.key) }
+
+    /** Shared Home banner decision as a stable name for Swift. */
+    fun homeHealthBannerKind(state: HomeUiState): String = homeHealthBanner(
+        healthNeedsAction = state.healthNeedsAction,
+        healthWeightReadMissing = state.healthWeightReadMissing,
+        enabledMetricsCount = state.enabledMetricsCount,
+    )?.name ?: ""
+
+    /**
+     * Enabled metric keys in display order. Swift reads this list
+     * instead of casting the Kotlin Set, so a bridging surprise can
+     * only ever mean "none enabled", never "all enabled".
+     */
+    fun enabledMetricKeys(state: SettingsUiState): List<String> =
+        SyncMetric.entries.map { it.key }.filter { it in state.enabledMetrics }
 }

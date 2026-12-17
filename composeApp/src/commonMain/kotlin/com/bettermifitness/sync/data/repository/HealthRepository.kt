@@ -41,6 +41,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import com.bettermifitness.sync.data.localstore.finishSyncRun
+import com.bettermifitness.sync.data.localstore.startSyncRun
 
 /**
  * Orchestrates Mi fetch → parse → local-store ingest → platform health write.
@@ -379,14 +381,14 @@ class HealthRepository(
                         accountId = context.accountId,
                         familyMetrics = CloudRecordMapper.familyMetrics(key),
                     )
-                    if (retry.written > 0 || retry.failed > 0) {
+                    if (retry.written > 0 || retry.failed > 0 || retry.unsupported > 0) {
                         context.mutex.withLock {
                             context.written += retry.written
                             context.failed += retry.failed
                         }
                         LocalStoreLog.info(
                             "destination-retry metric=$key written=${retry.written} " +
-                                "failed=${retry.failed}",
+                                "failed=${retry.failed} unsupported=${retry.unsupported}",
                         )
                     }
                 } catch (e: CancellationException) {

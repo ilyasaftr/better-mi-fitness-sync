@@ -67,6 +67,8 @@ import com.bettermifitness.sync.ui.components.PrimaryButton
 import com.bettermifitness.sync.ui.components.StickyCtaBar
 import com.bettermifitness.sync.ui.icons.AppIcon
 import com.bettermifitness.sync.ui.icons.AppIcons
+import com.bettermifitness.sync.ui.HomeHealthBanner
+import com.bettermifitness.sync.ui.homeHealthBanner
 
 /**
  * Home hub (parity with iOS SwiftUI HomeView):
@@ -323,9 +325,15 @@ private fun LetterAvatar(letter: String) {
 
 private data class Banner(val title: String, val detail: String, val error: Boolean)
 
-private fun blockingBanner(state: HomeUiState, healthName: String): Banner? {
-    if (state.healthNeedsAction) {
-        return Banner(
+private fun blockingBanner(state: HomeUiState, healthName: String): Banner? =
+    when (
+        homeHealthBanner(
+            healthNeedsAction = state.healthNeedsAction,
+            healthWeightReadMissing = state.healthWeightReadMissing,
+            enabledMetricsCount = state.enabledMetricsCount,
+        )
+    ) {
+        HomeHealthBanner.NEEDS_ACTION -> Banner(
             title = state.healthStatusTitle.ifBlank {
                 L10n.textFmt(L10n.openHealth, healthName)
             },
@@ -334,23 +342,18 @@ private fun blockingBanner(state: HomeUiState, healthName: String): Banner? {
             },
             error = true,
         )
-    }
-    if (state.healthWeightReadMissing) {
-        return Banner(
+        HomeHealthBanner.WEIGHT_READ_MISSING -> Banner(
             title = L10n.text(L10n.healthAllowAccess),
             detail = state.healthStatusDetail,
             error = false,
         )
-    }
-    if (state.enabledMetricsCount == 0) {
-        return Banner(
+        HomeHealthBanner.NOTHING_SELECTED -> Banner(
             title = L10n.text(L10n.homeNothingSelectedTitle),
             detail = L10n.textFmt(L10n.homeNothingSelectedDetail, healthName),
             error = false,
         )
+        null -> null
     }
-    return null
-}
 
 @Composable
 private fun BlockingBannerCard(banner: Banner) {

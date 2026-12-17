@@ -28,6 +28,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.bettermifitness.sync.data.localstore.clearAccount
+import com.bettermifitness.sync.data.localstore.databaseSizeBytes
+import com.bettermifitness.sync.data.localstore.recordCount
 
 data class SettingsUiState(
     /**

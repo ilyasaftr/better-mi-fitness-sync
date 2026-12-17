@@ -14,7 +14,7 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            if store.state.healthNeedsAction {
+            if store.state.healthNeedsAction || store.state.healthWeightReadMissing {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(store.state.healthStatusTitle)
@@ -79,7 +79,7 @@ struct SettingsView: View {
                 Section(L10n.settingsSectionMetrics) {
                     ForEach(Array(zip(store.metricKeys, store.metricLabels)), id: \.0) { key, label in
                         Toggle(isOn: Binding(
-                            get: { store.state.enabledMetrics.contains(key) },
+                            get: { store.enabledMetrics.contains(key) },
                             set: { store.setMetric(key, enabled: $0) }
                         )) {
                             Label {
@@ -123,7 +123,7 @@ struct SettingsView: View {
                 }
                 .disabled(
                     store.state.erasingLocalData ||
-                        (store.state.localRecordCount ?? 0) == 0
+                        (store.state.localRecordCount?.int64Value ?? 0) == 0
                 )
                 // Anchored to the Erase row itself: attaching this to
                 // the whole List made iOS present it as a detached

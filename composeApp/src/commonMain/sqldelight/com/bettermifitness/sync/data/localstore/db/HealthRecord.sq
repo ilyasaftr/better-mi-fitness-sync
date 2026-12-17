@@ -174,8 +174,9 @@ SELECT *
 FROM record_destination
 WHERE accountId = ? AND recordFingerprint = ? AND destination = ?;
 
--- Pending includes FAILED: a failed Health write retries from the store
--- without refetching from cloud or band.
+-- Pending includes FAILED (retry without refetching). UNSUPPORTED is
+-- excluded: it is requeued explicitly if platform support appears,
+-- so unsupported history is not rescanned on every sync.
 getPendingForDestination:
 SELECT health_record.*, record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
@@ -210,6 +211,42 @@ UPDATE record_destination
 SET state = 'FAILED',
     lastError = ?
 WHERE accountId = ? AND recordFingerprint = ? AND destination = ?;
+
+-- The destination platform cannot represent this record. externalId
+-- and needsRewrite are preserved: if support appears and the record
+-- is requeued, a correction rewrite still deletes the old Health
+-- copy first.
+markDestinationUnsupported:
+UPDATE record_destination
+SET state = 'UNSUPPORTED',
+    lastError = NULL
+WHERE accountId = ? AND recordFingerprint = ? AND destination = ?;
+
+-- Platform support appeared for a previously unsupported metric:
+-- back to PENDING so the next destination pass writes it. Metrics
+-- still unsupported (or shadowed by a sibling) stay UNSUPPORTED.
+requeueUnsupportedForDestination:
+UPDATE record_destination
+SET state = 'PENDING'
+WHERE accountId = :accountId
+  AND destination = :destination
+  AND state = 'UNSUPPORTED'
+  AND recordFingerprint IN (
+      SELECT fingerprint FROM health_record
+      WHERE accountId = :accountId
+        AND metric IN :familyMetrics
+        AND metric NOT IN :stillUnsupportedMetrics
+  );
+
+-- A retirement delete that could not be confirmed: stay
+-- RETIRE_PENDING for the next sync, with the reason recorded.
+markRetireDeleteFailed:
+UPDATE record_destination
+SET lastError = :lastError
+WHERE accountId = :accountId
+  AND recordFingerprint = :recordFingerprint
+  AND destination = :destination
+  AND state = 'RETIRE_PENDING';
 
 -- Correction of an already-written record: back to pending, keeping the
 -- externalId so the writer can delete the old Health record first.

@@ -134,6 +134,14 @@ jobs:
       - name: Unit tests (miclient JVM)
         run: ./gradlew :miclient:androidTest --stacktrace --build-cache --configuration-cache
 
+      # Same host suite as the Android job, so a push to main cannot
+      # break commonTest/androidHostTest (incl. the local store)
+      # unnoticed between PRs. Quarantined string-resource tests are
+      # listed by name in composeApp/build.gradle.kts and run on the
+      # iOS simulator job.
+      - name: Unit tests (composeApp host)
+        run: ./gradlew :composeApp:testAndroidHostTest --stacktrace --build-cache --configuration-cache
+
   android-apk:
     name: Android APK
     # Full build: PR, manual, reusable call, or v* tag (tag push keeps event_name=push).
@@ -226,6 +234,13 @@ jobs:
       # commonTest in composeApp runs on K/N iOS sim (macOS job); miclient has a JVM target.
       - name: Unit tests (miclient JVM)
         run: ./gradlew :miclient:androidTest --stacktrace --build-cache --configuration-cache
+
+      # commonTest + androidHostTest on the JVM, including the local-store
+      # suite. 14 string-resource tests are quarantined in
+      # composeApp/build.gradle.kts (host cannot resolve moko resources);
+      # they run on the iOS simulator job.
+      - name: Unit tests (composeApp host)
+        run: ./gradlew :composeApp:testAndroidHostTest --stacktrace --build-cache --configuration-cache
 
       # PR/manual/dispatch builds stay on debug (fast, debuggable);
       # v* tag builds ship assembleRelease signed with the private

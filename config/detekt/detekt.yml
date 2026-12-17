@@ -12,6 +12,7 @@ complexity:
       - '**/data/localstore/CloudRecordMapper.kt'
       - '**/commonTest/**'
       - '**/androidTest/**'
+      - '**/androidHostTest/**'
       - '**/iosTest/**'
   LongMethod:
     active: true
@@ -69,6 +70,7 @@ naming:
     excludes:
       - '**/commonTest/**'
       - '**/androidTest/**'
+      - '**/androidHostTest/**'
       - '**/iosTest/**'
       - '**/MainViewController.kt'
   TopLevelPropertyNaming:

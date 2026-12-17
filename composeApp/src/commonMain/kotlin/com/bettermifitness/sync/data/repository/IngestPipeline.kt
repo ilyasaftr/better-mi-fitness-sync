@@ -12,6 +12,8 @@ import com.bettermifitness.sync.health.HealthTimePolicy
 import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
+import com.bettermifitness.sync.data.localstore.finishSyncRun
+import com.bettermifitness.sync.data.localstore.startSyncRun
 
 /**
  * Local-store ingest pipeline shared by every metric: parsed records
@@ -117,7 +119,8 @@ internal class IngestPipeline(
             failed = destination.failed
             LocalStoreLog.info(
                 "destination metric=$metricKey mapped=${records.size} " +
-                    "healthWritten=$written healthFailed=$failed",
+                    "healthWritten=$written healthFailed=$failed " +
+                    "healthUnsupported=${destination.unsupported}",
             )
             if (destination.failed > 0) {
                 throw IllegalStateException(
