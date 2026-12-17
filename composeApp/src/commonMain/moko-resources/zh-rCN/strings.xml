@@ -272,4 +272,12 @@
     <string name="history_notification_channel">历史记录同步</string>
     <string name="history_notification_done">更早的历史记录同步已完成。</string>
     <string name="history_notification_failed">更早的历史记录同步已停止。打开应用以继续。</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">通知</string>
+    <string name="settings_notifications_detail">会话过期和反复同步失败</string>
+    <string name="notification_channel_alerts">同步提醒</string>
+    <string name="notification_session_expired_title">会话已过期</string>
+    <string name="notification_session_expired_body">请重新登录以继续同步。</string>
+    <string name="notification_sync_failed_title">同步失败</string>
+    <string name="notification_sync_failed_body">自动同步反复失败。请打开应用检查。</string>
 </resources>

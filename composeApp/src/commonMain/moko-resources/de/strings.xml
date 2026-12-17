@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Verlaufssynchronisierung</string>
     <string name="history_notification_done">Synchronisierung des älteren Verlaufs fertig.</string>
     <string name="history_notification_failed">Synchronisierung des älteren Verlaufs gestoppt. Öffne die App, um fortzusetzen.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Benachrichtigungen</string>
+    <string name="settings_notifications_detail">Sitzung abgelaufen und wiederholte Synchronisierungsfehler</string>
+    <string name="notification_channel_alerts">Synchronisierungswarnungen</string>
+    <string name="notification_session_expired_title">Sitzung abgelaufen</string>
+    <string name="notification_session_expired_body">Melden Sie sich erneut an, um weiter zu synchronisieren.</string>
+    <string name="notification_sync_failed_title">Synchronisierung schlägt fehl</string>
+    <string name="notification_sync_failed_body">Die automatische Synchronisierung ist wiederholt fehlgeschlagen. Öffnen Sie die App, um dies zu prüfen.</string>
 </resources>

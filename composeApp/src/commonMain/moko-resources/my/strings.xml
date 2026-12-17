@@ -272,4 +272,12 @@
     <string name="history_notification_channel">မှတ်တမ်း စင့်ခ်</string>
     <string name="history_notification_done">ပိုမိုဟောင်းသော မှတ်တမ်း စင့်ခ် ပြီးမြောက်ပါပြီ။</string>
     <string name="history_notification_failed">ပိုမိုဟောင်းသော မှတ်တမ်း စင့်ခ် ရပ်တန့်ခဲ့သည်။ ပြန်ဆက်လုပ်ရန် အက်ပ်ကို ဖွင့်ပါ။</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">အကြောင်းကြားချက်များ</string>
+    <string name="settings_notifications_detail">ဆက်ရှင်သက်တမ်းကုန်ခြင်းနှင့် ထပ်ခါတလဲလဲ sync ပျက်ကွက်မှုများ</string>
+    <string name="notification_channel_alerts">Sync သတိပေးချက်များ</string>
+    <string name="notification_session_expired_title">ဆက်ရှင် သက်တမ်းကုန်သွားပါပြီ</string>
+    <string name="notification_session_expired_body">Sync ဆက်လုပ်ရန် ထပ်မံ sign in ဝင်ပါ။</string>
+    <string name="notification_sync_failed_title">Sync ပျက်ကွက်နေသည်</string>
+    <string name="notification_sync_failed_body">Auto-sync ထပ်ခါတလဲလဲ ပျက်ကွက်ခဲ့သည်။ စစ်ဆေးရန် အက်ပ်ကိုဖွင့်ပါ။</string>
 </resources>

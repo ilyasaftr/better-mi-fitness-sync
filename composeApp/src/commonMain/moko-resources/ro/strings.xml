@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Sincronizare istoric</string>
     <string name="history_notification_done">Sincronizarea istoricului mai vechi s-a încheiat.</string>
     <string name="history_notification_failed">Sincronizarea istoricului mai vechi s-a oprit. Deschide aplicația pentru a relua.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Notificări</string>
+    <string name="settings_notifications_detail">Sesiune expirată și eșecuri repetate de sincronizare</string>
+    <string name="notification_channel_alerts">Alerte de sincronizare</string>
+    <string name="notification_session_expired_title">Sesiunea a expirat</string>
+    <string name="notification_session_expired_body">Conectați-vă din nou pentru a continua sincronizarea.</string>
+    <string name="notification_sync_failed_title">Sincronizarea eșuează</string>
+    <string name="notification_sync_failed_body">Sincronizarea automată a eșuat în mod repetat. Deschideți aplicația pentru a verifica.</string>
 </resources>

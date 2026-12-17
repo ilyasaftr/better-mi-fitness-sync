@@ -6,8 +6,17 @@ package com.bettermifitness.sync.data
 sealed class SessionRefreshResult {
     data object Success : SessionRefreshResult()
 
-    /** passToken invalid/missing — full sign-in required. */
-    data class NeedsReLogin(val reason: String) : SessionRefreshResult()
+    /**
+     * passToken invalid/missing — full sign-in required.
+     * [definitive] is true only when a saved session is known dead
+     * (70016 after silent re-login failed, or stored credentials too
+     * incomplete to refresh), never for signed-out or logout races.
+     * Only definitive death may post the session-expired notification.
+     */
+    data class NeedsReLogin(
+        val reason: String,
+        val definitive: Boolean = false,
+    ) : SessionRefreshResult()
 
     /** Xiaomi security challenge during refresh. */
     data class NeedsVerification(

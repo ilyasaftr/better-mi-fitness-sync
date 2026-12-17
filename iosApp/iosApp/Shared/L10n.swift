@@ -204,4 +204,10 @@ enum L10n {
     static var historyFromDate: String { s(strings.history_from_date) }
     static var historyToDate: String { s(strings.history_to_date) }
     static var historyPickDate: String { s(strings.history_pick_date) }
+
+    // Notifications
+    static var settingsNotifications: String { s(strings.settings_notifications) }
+    static var settingsNotificationsDetail: String { s(strings.settings_notifications_detail) }
+    static var historyNotificationDoneText: String { s(strings.history_notification_done) }
+    static var historyNotificationFailedText: String { s(strings.history_notification_failed) }
 }

@@ -19,6 +19,28 @@ import kotlinx.coroutines.withContext
 interface SilentReloginPort {
     /** Returns fresh credentials, or null when silent sign-in is unavailable or blocked. */
     suspend fun attempt(deviceId: String): MiCredentials?
+
+    /**
+     * [attempt] with the failure classified, so a transient network
+     * failure during silent re-login is not reported as a dead session.
+     */
+    suspend fun attemptOutcome(deviceId: String): SilentReloginOutcome =
+        attempt(deviceId)?.let { SilentReloginOutcome.Success(it) }
+            ?: SilentReloginOutcome.Unavailable
+}
+
+/** Classified silent re-login result. */
+sealed class SilentReloginOutcome {
+    data class Success(val credentials: MiCredentials) : SilentReloginOutcome()
+
+    /** No saved pair, blocked, revoked, or inside the attempt cooldown. */
+    data object Unavailable : SilentReloginOutcome()
+
+    /** Xiaomi refused the saved pair (wrong password or a challenge). */
+    data object DefinitiveRefusal : SilentReloginOutcome()
+
+    /** Network or server glitch; a later attempt may succeed. */
+    data object TransientFailure : SilentReloginOutcome()
 }
 
 /** Persisted bookkeeping for silent re-login (not secret). */
@@ -159,17 +181,23 @@ class SilentRelogin(
         }
     }
 
-    override suspend fun attempt(deviceId: String): MiCredentials? {
-        if (deviceId.isBlank()) return null
+    override suspend fun attempt(deviceId: String): MiCredentials? =
+        (attemptOutcome(deviceId) as? SilentReloginOutcome.Success)?.credentials
+
+    override suspend fun attemptOutcome(deviceId: String): SilentReloginOutcome {
+        if (deviceId.isBlank()) return SilentReloginOutcome.Unavailable
         val prepared = mutex.withLock {
-            if (revoked) return null
-            if (state.isBlocked()) return null
+            if (revoked) return SilentReloginOutcome.Unavailable
+            if (state.isBlocked()) return SilentReloginOutcome.Unavailable
             val now = nowEpochSeconds()
             val last = state.lastAttemptEpochSeconds()
             // A wall clock that moved behind the recorded attempt must not
             // bypass the cooldown and allow an immediate password retry.
-            if (last != null && now - last < MIN_INTERVAL.inWholeSeconds) return null
-            val saved = secrets.get(KEY_CREDENTIALS)?.let(::decode) ?: return null
+            if (last != null && now - last < MIN_INTERVAL.inWholeSeconds) {
+                return SilentReloginOutcome.Unavailable
+            }
+            val saved = secrets.get(KEY_CREDENTIALS)?.let(::decode)
+                ?: return SilentReloginOutcome.Unavailable
             state.recordAttempt(now)
             PreparedAttempt(generation, saved.email, saved.password)
         }
@@ -190,20 +218,26 @@ class SilentRelogin(
             }
             if (!registered) {
                 deferred.cancel()
-                return@supervisorScope null
+                return@supervisorScope SilentReloginOutcome.Unavailable
             }
             deferred.start()
             try {
                 val credentials = deferred.await()
                 // A logout or new sign-in during the request owns the session now.
-                if (generation != prepared.generation) {
-                    null
-                } else {
-                    credentials.takeIf { it.passToken.isNotBlank() }
+                when {
+                    generation != prepared.generation ->
+                        SilentReloginOutcome.Unavailable
+                    credentials.passToken.isBlank() ->
+                        SilentReloginOutcome.DefinitiveRefusal
+                    else -> SilentReloginOutcome.Success(credentials)
                 }
             } catch (e: CancellationException) {
                 // Cancelled by remember/forget: the attempt simply no longer applies.
-                if (generation != prepared.generation) null else throw e
+                if (generation != prepared.generation) {
+                    SilentReloginOutcome.Unavailable
+                } else {
+                    throw e
+                }
             } catch (e: MiAuthException) {
                 // A challenge needs a person, and an InvalidCredential answer is a wrong password
                 // or Xiaomi's "too many attempts" limit: stop until the user signs in again.
@@ -215,10 +249,12 @@ class SilentRelogin(
                     mutex.withLock {
                         if (generation == prepared.generation) state.setBlocked(true)
                     }
+                    SilentReloginOutcome.DefinitiveRefusal
+                } else {
+                    SilentReloginOutcome.TransientFailure
                 }
-                null
             } catch (_: Exception) {
-                null
+                SilentReloginOutcome.TransientFailure
             } finally {
                 withContext(NonCancellable) {
                     mutex.withLock {

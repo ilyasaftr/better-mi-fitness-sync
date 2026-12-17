@@ -288,6 +288,13 @@ class HistorySyncEngine(
                             } else {
                                 current.periodsDone
                             },
+                            // A retry re-syncs records the partial first
+                            // pass already counted; only first passes add.
+                            recordsSynced = if (retryStart == null) {
+                                current.recordsSynced + result.totalRecords
+                            } else {
+                                current.recordsSynced
+                            },
                             failedPeriodStarts = when {
                                 partial -> current.failedPeriodStarts + period.first
                                 retryStart != null ->

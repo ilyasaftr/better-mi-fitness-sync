@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Sincronització de l\'historial</string>
     <string name="history_notification_done">La sincronització de l\'historial antic ha acabat.</string>
     <string name="history_notification_failed">La sincronització de l\'historial antic s\'ha aturat. Obre l\'app per reprendre-la.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Notificacions</string>
+    <string name="settings_notifications_detail">Sessió caducada i errors de sincronització repetits</string>
+    <string name="notification_channel_alerts">Alertes de sincronització</string>
+    <string name="notification_session_expired_title">La sessió ha caducat</string>
+    <string name="notification_session_expired_body">Torna a iniciar la sessió per continuar sincronitzant.</string>
+    <string name="notification_sync_failed_title">La sincronització falla</string>
+    <string name="notification_sync_failed_body">La sincronització automàtica ha fallat repetidament. Obre l'aplicació per comprovar-ho.</string>
 </resources>

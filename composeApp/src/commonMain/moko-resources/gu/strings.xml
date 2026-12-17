@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ઇતિહાસ સિંક</string>
     <string name="history_notification_done">જૂના ઇતિહાસનું સિંક પૂર્ણ થયું.</string>
     <string name="history_notification_failed">જૂના ઇતિહાસનું સિંક અટક્યું. ફરી શરૂ કરવા ઍપ ખોલો.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">સૂચનાઓ</string>
+    <string name="settings_notifications_detail">સત્ર સમાપ્ત અને વારંવાર સિંક નિષ્ફળતા</string>
+    <string name="notification_channel_alerts">સિંક ચેતવણીઓ</string>
+    <string name="notification_session_expired_title">સત્ર સમાપ્ત થયું</string>
+    <string name="notification_session_expired_body">સિંક ચાલુ રાખવા ફરી સાઇન ઇન કરો.</string>
+    <string name="notification_sync_failed_title">સિંક નિષ્ફળ થઈ રહ્યું છે</string>
+    <string name="notification_sync_failed_body">ઓટો-સિંક વારંવાર નિષ્ફળ થયું છે. તપાસવા એપ ખોલો.</string>
 </resources>

@@ -12,6 +12,8 @@ import com.bettermifitness.sync.data.preferences.PlatformDeviceIdStore
 import com.bettermifitness.sync.data.secrets.AndroidSecretStore
 import com.bettermifitness.sync.data.secrets.SecretStore
 import com.bettermifitness.sync.health.HealthWriter
+import com.bettermifitness.sync.notifications.AndroidNotificationPresenter
+import com.bettermifitness.sync.notifications.NotificationPresenter
 import okio.Path.Companion.toPath
 import org.koin.core.module.Module
 import org.koin.dsl.module
@@ -44,4 +46,5 @@ actual fun platformModule(): Module = module {
     single { HealthWriter(appContext) }
     single<SecretStore> { AndroidSecretStore(get()) }
     single<PlatformDeviceIdStore> { AndroidPlatformDeviceIdStore(appContext) }
+    single<NotificationPresenter> { AndroidNotificationPresenter(appContext) }
 }

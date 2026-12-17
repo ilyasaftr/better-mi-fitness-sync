@@ -43,6 +43,7 @@ data class SettingsUiState(
     val rangeDays: Int = 7,
     val autoSync: Boolean = false,
     val dynamicColor: Boolean = false,
+    val notificationsEnabled: Boolean = true,
     val lastBackgroundSyncLabel: String = L10n.text(L10n.homeNever),
     val lastBackgroundStatusTitle: String = L10n.text(L10n.outcomeNotSynced),
     val lastBackgroundDetail: String = L10n.text(L10n.outcomeIdleDetail),
@@ -84,6 +85,7 @@ internal fun SettingsUiState.withPreferences(snapshot: UserPrefsSnapshot): Setti
     rangeDays = snapshot.syncRangeDays,
     autoSync = snapshot.autoSync,
     dynamicColor = snapshot.dynamicColor,
+    notificationsEnabled = snapshot.notificationsEnabled,
 )
 
 class SettingsViewModel(
@@ -137,6 +139,7 @@ class SettingsViewModel(
             rangeDays = snap.syncRangeDays,
             autoSync = snap.autoSync,
             dynamicColor = snap.dynamicColor,
+            notificationsEnabled = snap.notificationsEnabled,
         ) to snap.ready
     }
 
@@ -145,6 +148,7 @@ class SettingsViewModel(
         val rangeDays: Int,
         val autoSync: Boolean,
         val dynamicColor: Boolean,
+        val notificationsEnabled: Boolean,
     )
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -163,6 +167,7 @@ class SettingsViewModel(
             rangeDays = config.first.rangeDays,
             autoSync = config.first.autoSync,
             dynamicColor = config.first.dynamicColor,
+            notificationsEnabled = config.first.notificationsEnabled,
             history = configAndHistory.second,
             lastBackgroundSyncLabel = RelativeTime.format(lastBg.first),
             lastBackgroundStatusTitle = SyncOutcomeLabels.title(lastBg.second),
@@ -354,6 +359,12 @@ class SettingsViewModel(
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch {
             syncPreferences.setDynamicColor(enabled)
+        }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            syncPreferences.setNotificationsEnabled(enabled)
         }
     }
 

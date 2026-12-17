@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Sincronizzazione cronologia</string>
     <string name="history_notification_done">Sincronizzazione della cronologia precedente completata.</string>
     <string name="history_notification_failed">Sincronizzazione della cronologia precedente interrotta. Apri l'app per riprendere.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Notifiche</string>
+    <string name="settings_notifications_detail">Sessione scaduta ed errori di sincronizzazione ripetuti</string>
+    <string name="notification_channel_alerts">Avvisi di sincronizzazione</string>
+    <string name="notification_session_expired_title">Sessione scaduta</string>
+    <string name="notification_session_expired_body">Accedi di nuovo per continuare la sincronizzazione.</string>
+    <string name="notification_sync_failed_title">La sincronizzazione non riesce</string>
+    <string name="notification_sync_failed_body">La sincronizzazione automatica è fallita più volte. Apri l'app per controllare.</string>
 </resources>

@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ଇତିହାସ ସିଙ୍କ</string>
     <string name="history_notification_done">ପୁରୁଣା ଇତିହାସ ସିଙ୍କ ଶେଷ ହେଲା।</string>
     <string name="history_notification_failed">ପୁରୁଣା ଇତିହାସ ସିଙ୍କ ବନ୍ଦ ହେଲା। ପୁଣି ଆରମ୍ଭ କରିବା ପାଇଁ ଆପ୍ ଖୋଲନ୍ତୁ।</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">ବିଜ୍ଞପ୍ତି</string>
+    <string name="settings_notifications_detail">ସେସନ୍ ଶେଷ ଏବଂ ବାରମ୍ବାର ସିଙ୍କ୍ ବିଫଳତା</string>
+    <string name="notification_channel_alerts">ସିଙ୍କ୍ ସତର୍କତା</string>
+    <string name="notification_session_expired_title">ସେସନ୍ ଶେଷ ହୋଇଛି</string>
+    <string name="notification_session_expired_body">ସିଙ୍କ୍ ଜାରି ରଖିବାକୁ ପୁଣି ସାଇନ୍ ଇନ୍ କରନ୍ତୁ।</string>
+    <string name="notification_sync_failed_title">ସିଙ୍କ୍ ବିଫଳ ହେଉଛି</string>
+    <string name="notification_sync_failed_body">ଅଟୋ-ସିଙ୍କ୍ ବାରମ୍ବାର ବିଫଳ ହୋଇଛି। ଯାଞ୍ଚ କରିବାକୁ ଆପ୍ ଖୋଲନ୍ତୁ।</string>
 </resources>

@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Sincronización del historial</string>
     <string name="history_notification_done">Sincronización del historial anterior finalizada.</string>
     <string name="history_notification_failed">Sincronización del historial anterior detenida. Abre la app para continuar.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Notificaciones</string>
+    <string name="settings_notifications_detail">Sesión caducada y errores de sincronización repetidos</string>
+    <string name="notification_channel_alerts">Alertas de sincronización</string>
+    <string name="notification_session_expired_title">La sesión caducó</string>
+    <string name="notification_session_expired_body">Inicia sesión de nuevo para seguir sincronizando.</string>
+    <string name="notification_sync_failed_title">La sincronización está fallando</string>
+    <string name="notification_sync_failed_body">La sincronización automática ha fallado repetidamente. Abre la aplicación para comprobarlo.</string>
 </resources>

@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Előzmény szinkronizálás</string>
     <string name="history_notification_done">A régebbi előzmények szinkronizálása befejeződött.</string>
     <string name="history_notification_failed">A régebbi előzmények szinkronizálása leállt. Nyissa meg az alkalmazást a folytatáshoz.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Értesítések</string>
+    <string name="settings_notifications_detail">Lejárt munkamenet és ismétlődő szinkronizálási hibák</string>
+    <string name="notification_channel_alerts">Szinkronizálási riasztások</string>
+    <string name="notification_session_expired_title">A munkamenet lejárt</string>
+    <string name="notification_session_expired_body">Jelentkezzen be újra a szinkronizálás folytatásához.</string>
+    <string name="notification_sync_failed_title">A szinkronizálás sikertelen</string>
+    <string name="notification_sync_failed_body">Az automatikus szinkronizálás többször sikertelen volt. Nyissa meg az alkalmazást az ellenőrzéshez.</string>
 </resources>

@@ -11,6 +11,8 @@ import com.bettermifitness.sync.data.preferences.PlatformDeviceIdStore
 import com.bettermifitness.sync.data.secrets.KeychainSecretStore
 import com.bettermifitness.sync.data.secrets.SecretStore
 import com.bettermifitness.sync.health.HealthWriter
+import com.bettermifitness.sync.notifications.IosNotificationPresenter
+import com.bettermifitness.sync.notifications.NotificationPresenter
 import kotlinx.cinterop.ExperimentalForeignApi
 import okio.Path.Companion.toPath
 import org.koin.core.module.Module
@@ -42,4 +44,5 @@ actual fun platformModule(): Module = module {
     single { HealthWriter() }
     single<SecretStore> { KeychainSecretStore() }
     single<PlatformDeviceIdStore> { IosPlatformDeviceIdStore() }
+    single<NotificationPresenter> { IosNotificationPresenter() }
 }

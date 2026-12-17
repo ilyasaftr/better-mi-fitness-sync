@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Geçmiş senkronizasyonu</string>
     <string name="history_notification_done">Daha eski geçmiş senkronizasyonu tamamlandı.</string>
     <string name="history_notification_failed">Daha eski geçmiş senkronizasyonu durdu. Devam etmek için uygulamayı açın.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Bildirimler</string>
+    <string name="settings_notifications_detail">Oturum süresi doldu ve yinelenen senkronizasyon hataları</string>
+    <string name="notification_channel_alerts">Senkronizasyon uyarıları</string>
+    <string name="notification_session_expired_title">Oturum süresi doldu</string>
+    <string name="notification_session_expired_body">Senkronizasyona devam etmek için tekrar giriş yapın.</string>
+    <string name="notification_sync_failed_title">Senkronizasyon başarısız oluyor</string>
+    <string name="notification_sync_failed_body">Otomatik senkronizasyon tekrar tekrar başarısız oldu. Kontrol etmek için uygulamayı açın.</string>
 </resources>

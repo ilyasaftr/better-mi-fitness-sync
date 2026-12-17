@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ہسٹری سنک</string>
     <string name="history_notification_done">پرانی ہسٹری سنک مکمل ہو گئی۔</string>
     <string name="history_notification_failed">پرانی ہسٹری سنک رک گئی۔ جاری رکھنے کے لیے ایپ کھولیں۔</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">اطلاعات</string>
+    <string name="settings_notifications_detail">سیشن ختم اور بار بار سنک ناکامیاں</string>
+    <string name="notification_channel_alerts">سنک انتباہات</string>
+    <string name="notification_session_expired_title">سیشن ختم ہو گیا</string>
+    <string name="notification_session_expired_body">سنک جاری رکھنے کے لیے دوبارہ سائن ان کریں۔</string>
+    <string name="notification_sync_failed_title">سنک ناکام ہو رہا ہے</string>
+    <string name="notification_sync_failed_body">آٹو سنک بار بار ناکام ہوا ہے۔ جانچنے کے لیے ایپ کھولیں۔</string>
 </resources>

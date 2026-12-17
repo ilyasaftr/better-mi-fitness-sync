@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Đồng bộ lịch sử</string>
     <string name="history_notification_done">Đồng bộ lịch sử cũ hơn đã xong.</string>
     <string name="history_notification_failed">Đồng bộ lịch sử cũ hơn đã dừng. Mở ứng dụng để tiếp tục.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Thông báo</string>
+    <string name="settings_notifications_detail">Phiên đã hết hạn và lỗi đồng bộ lặp lại</string>
+    <string name="notification_channel_alerts">Cảnh báo đồng bộ</string>
+    <string name="notification_session_expired_title">Phiên đã hết hạn</string>
+    <string name="notification_session_expired_body">Đăng nhập lại để tiếp tục đồng bộ.</string>
+    <string name="notification_sync_failed_title">Đồng bộ đang thất bại</string>
+    <string name="notification_sync_failed_body">Đồng bộ tự động đã thất bại nhiều lần. Mở ứng dụng để kiểm tra.</string>
 </resources>

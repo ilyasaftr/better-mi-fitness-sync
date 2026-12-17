@@ -62,6 +62,7 @@ import com.bettermifitness.sync.theme.BrandSpacing
 import com.bettermifitness.sync.ui.SyncMetric
 import com.bettermifitness.sync.ui.HistoryUiState
 import com.bettermifitness.sync.ui.components.HistoryActionRow
+import com.bettermifitness.sync.ui.components.rememberHistoryNotificationPermissionRequester
 import com.bettermifitness.sync.ui.components.HistoryRangeSheet
 import com.bettermifitness.sync.ui.components.StatusBanner
 import com.bettermifitness.sync.ui.components.StatusTone
@@ -170,6 +171,7 @@ fun SettingsScreen(
                 AutoSyncCard(
                     state = state,
                     onAutoSyncChange = viewModel::setAutoSync,
+                    onNotificationsChange = viewModel::setNotificationsEnabled,
                     onTestBg = viewModel::runBackgroundRefreshTest,
                 )
                 WhatToSyncCard(
@@ -401,8 +403,10 @@ private fun HowFarBackCard(
 private fun AutoSyncCard(
     state: SettingsUiState,
     onAutoSyncChange: (Boolean) -> Unit,
+    onNotificationsChange: (Boolean) -> Unit,
     onTestBg: () -> Unit,
 ) {
+    val requestNotificationPermission = rememberHistoryNotificationPermissionRequester()
     SettingsGroup(title = L10n.string(L10n.settingsSectionAutoSync)) {
         Row(
             modifier = Modifier
@@ -419,7 +423,48 @@ private fun AutoSyncCard(
             )
             Switch(
                 checked = state.autoSync,
-                onCheckedChange = onAutoSyncChange,
+                onCheckedChange = { enabled ->
+                    // Failure alerts are part of auto-sync; ask once here
+                    // instead of silently never alerting.
+                    if (enabled && state.notificationsEnabled) {
+                        requestNotificationPermission()
+                    }
+                    onAutoSyncChange(enabled)
+                },
+            )
+        }
+        HorizontalDivider(
+            Modifier.padding(start = 14.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    L10n.string(L10n.settingsNotifications),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    L10n.string(L10n.settingsNotificationsDetail),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = state.notificationsEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled) requestNotificationPermission()
+                    onNotificationsChange(enabled)
+                },
+                modifier = Modifier.semantics {
+                    contentDescription = L10n.text(L10n.settingsNotifications)
+                },
             )
         }
 

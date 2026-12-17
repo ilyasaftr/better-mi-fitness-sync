@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ചരിത്ര സിങ്ക്</string>
     <string name="history_notification_done">പഴയ ചരിത്ര സിങ്ക് പൂർത്തിയായി.</string>
     <string name="history_notification_failed">പഴയ ചരിത്ര സിങ്ക് നിർത്തി. തുടരാൻ ആപ്പ് തുറക്കുക.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">അറിയിപ്പുകൾ</string>
+    <string name="settings_notifications_detail">സെഷൻ കാലഹരണപ്പെട്ടതും ആവർത്തിച്ചുള്ള സിങ്ക് പരാജയങ്ങളും</string>
+    <string name="notification_channel_alerts">സിങ്ക് അലേർട്ടുകൾ</string>
+    <string name="notification_session_expired_title">സെഷൻ കാലഹരണപ്പെട്ടു</string>
+    <string name="notification_session_expired_body">സിങ്ക് തുടരാൻ വീണ്ടും സൈൻ ഇൻ ചെയ്യുക.</string>
+    <string name="notification_sync_failed_title">സിങ്ക് പരാജയപ്പെടുന്നു</string>
+    <string name="notification_sync_failed_body">ഓട്ടോ-സിങ്ക് ആവർത്തിച്ച് പരാജയപ്പെട്ടു. പരിശോധിക്കാൻ ആപ്പ് തുറക്കുക.</string>
 </resources>

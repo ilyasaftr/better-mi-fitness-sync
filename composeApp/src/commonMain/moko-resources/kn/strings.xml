@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ಇತಿಹಾಸ ಸಿಂಕ್</string>
     <string name="history_notification_done">ಹಳೆಯ ಇತಿಹಾಸ ಸಿಂಕ್ ಮುಗಿಯಿತು.</string>
     <string name="history_notification_failed">ಹಳೆಯ ಇತಿಹಾಸ ಸಿಂಕ್ ನಿಂತಿತು. ಮುಂದುವರಿಸಲು ಆಪ್ ತೆರೆಯಿರಿ.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">ಅಧಿಸೂಚನೆಗಳು</string>
+    <string name="settings_notifications_detail">ಸೆಷನ್ ಮುಕ್ತಾಯ ಮತ್ತು ಪುನರಾವರ್ತಿತ ಸಿಂಕ್ ವೈಫಲ್ಯಗಳು</string>
+    <string name="notification_channel_alerts">ಸಿಂಕ್ ಎಚ್ಚರಿಕೆಗಳು</string>
+    <string name="notification_session_expired_title">ಸೆಷನ್ ಮುಕ್ತಾಯಗೊಂಡಿದೆ</string>
+    <string name="notification_session_expired_body">ಸಿಂಕ್ ಮುಂದುವರಿಸಲು ಮತ್ತೆ ಸೈನ್ ಇನ್ ಮಾಡಿ.</string>
+    <string name="notification_sync_failed_title">ಸಿಂಕ್ ವಿಫಲವಾಗುತ್ತಿದೆ</string>
+    <string name="notification_sync_failed_body">ಸ್ವಯಂ-ಸಿಂಕ್ ಪದೇ ಪದೇ ವಿಫಲವಾಗಿದೆ. ಪರಿಶೀಲಿಸಲು ಅಪ್ಲಿಕೇಶನ್ ತೆರೆಯಿರಿ.</string>
 </resources>

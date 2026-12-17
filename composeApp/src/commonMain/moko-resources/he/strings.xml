@@ -272,4 +272,12 @@
     <string name="history_notification_channel">סנכרון היסטוריה</string>
     <string name="history_notification_done">סנכרון ההיסטוריה הישנה יותר הסתיים.</string>
     <string name="history_notification_failed">סנכרון ההיסטוריה הישנה יותר נעצר. פתחו את האפליקציה כדי להמשיך.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">התראות</string>
+    <string name="settings_notifications_detail">תפוגת הפעלה וכשלי סנכרון חוזרים</string>
+    <string name="notification_channel_alerts">התראות סנכרון</string>
+    <string name="notification_session_expired_title">ההפעלה פגה</string>
+    <string name="notification_session_expired_body">היכנס שוב כדי להמשיך לסנכרן.</string>
+    <string name="notification_sync_failed_title">הסנכרון נכשל</string>
+    <string name="notification_sync_failed_body">הסנכרון האוטומטי נכשל שוב ושוב. פתח את האפליקציה כדי לבדוק.</string>
 </resources>

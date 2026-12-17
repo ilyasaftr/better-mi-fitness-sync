@@ -507,6 +507,15 @@ jobs:
           fi
           ls -la "$APP"/AppIcon*.png "$APP/Assets.car" 2>/dev/null || true
 
+          # Live Activity widget extension must be embedded; without it
+          # the history Live Activity silently never appears.
+          if [ ! -d "$APP/PlugIns/HistoryWidget.appex" ]; then
+            echo "ERROR: HistoryWidget.appex missing from app bundle PlugIns"
+            ls -la "$APP" || true
+            exit 1
+          fi
+          ls -la "$APP/PlugIns"
+
           mkdir -p Payload dist
           rm -rf Payload/*
           cp -R "$APP" Payload/

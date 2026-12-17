@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Istorijos sinchronizavimas</string>
     <string name="history_notification_done">Senesnės istorijos sinchronizavimas baigtas.</string>
     <string name="history_notification_failed">Senesnės istorijos sinchronizavimas sustabdytas. Atidarykite programėlę, kad tęstumėte.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Pranešimai</string>
+    <string name="settings_notifications_detail">Sesijos pabaiga ir pasikartojančios sinchronizavimo klaidos</string>
+    <string name="notification_channel_alerts">Sinchronizavimo įspėjimai</string>
+    <string name="notification_session_expired_title">Sesija baigėsi</string>
+    <string name="notification_session_expired_body">Prisijunkite dar kartą, kad galėtumėte tęsti sinchronizavimą.</string>
+    <string name="notification_sync_failed_title">Sinchronizavimas nepavyksta</string>
+    <string name="notification_sync_failed_body">Automatinis sinchronizavimas kelis kartus nepavyko. Atidarykite programą ir patikrinkite.</string>
 </resources>

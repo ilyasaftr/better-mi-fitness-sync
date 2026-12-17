@@ -5,6 +5,8 @@ import com.bettermifitness.sync.data.preferences.CredentialsPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
 import com.mifitness.miclient.api.MiDataClient
 import com.mifitness.miclient.auth.MiAuthException
+import com.bettermifitness.sync.notifications.NotificationPolicy
+import com.bettermifitness.sync.notifications.notifyQuietly
 import com.mifitness.miclient.auth.MiCredentials
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -23,6 +25,7 @@ class MiSessionManager(
     private val silentRelogin: SilentReloginPort? = null,
     private val fetchAvatarIcon: suspend (MiCredentials, suspend (String) -> Unit) -> String? =
         { _, _ -> null },
+    private val notifications: NotificationPolicy? = null,
 ) : SyncSessionPort {
     private var dataClient: MiDataClient? = null
     private var directApi: MiDirectApi? = null
@@ -181,17 +184,35 @@ class MiSessionManager(
      * Uses passToken to obtain a new serviceToken, persists it, and re-activates the client.
      * Serialized so concurrent metric failures do not stampede passport (APK update lock).
      */
-    suspend fun refreshSessionDetailed(): SessionRefreshResult = refreshMutex.withLock {
+    suspend fun refreshSessionDetailed(): SessionRefreshResult {
+        val userId = activeUserIdOrNull ?: credentialsStore.loadCredentials()?.userId
+        val result = refreshSessionDetailedLocked()
+        // Definitive death alerts once per episode; transient failures
+        // and signed-out races never alert. Success resets the episode.
+        when {
+            result.isSuccess -> notifications.notifyQuietly { onSessionRestored() }
+            result is SessionRefreshResult.NeedsVerification ->
+                notifications.notifyQuietly { onSessionExpired(userId) }
+            result is SessionRefreshResult.NeedsReLogin && result.definitive ->
+                notifications.notifyQuietly { onSessionExpired(userId) }
+            else -> Unit
+        }
+        return result
+    }
+
+    private suspend fun refreshSessionDetailedLocked(): SessionRefreshResult = refreshMutex.withLock {
         val current = credentialsStore.loadCredentials()
             ?: return@withLock SessionRefreshResult.NeedsReLogin("No saved credentials")
         if (current.passToken.isBlank()) {
             return@withLock SessionRefreshResult.NeedsReLogin(
                 "No passToken saved — sign in again to stay connected across days",
+                definitive = true,
             )
         }
         if (current.deviceId.isBlank()) {
             return@withLock SessionRefreshResult.NeedsReLogin(
                 "No deviceId saved — sign in again",
+                definitive = true,
             )
         }
 
@@ -212,7 +233,10 @@ class MiSessionManager(
                 MiAuthException.Kind.InvalidCredential,
                 -> silentReloginOrNeedsReLogin(current.copy(passToken = storedPass), generationAtStart, e)
                 MiAuthException.Kind.MissingDeviceId,
-                -> SessionRefreshResult.NeedsReLogin(e.message ?: "Sign in again")
+                -> SessionRefreshResult.NeedsReLogin(
+                    e.message ?: "Sign in again",
+                    definitive = true,
+                )
                 MiAuthException.Kind.NeedsVerification ->
                     SessionRefreshResult.NeedsVerification(
                         reason = e.message ?: "Xiaomi requires re-verification",
@@ -263,11 +287,32 @@ class MiSessionManager(
         generationAtStart: Long,
         cause: MiAuthException,
     ): SessionRefreshResult = try {
-        val fresh = silentRelogin?.attempt(expected.deviceId)
-        if (fresh == null || fresh.userId != expected.userId) {
-            SessionRefreshResult.NeedsReLogin(cause.message ?: "Sign in again")
-        } else {
-            publish(expected, fresh, generationAtStart)
+        when (val outcome = silentRelogin?.attemptOutcome(expected.deviceId)
+            ?: SilentReloginOutcome.Unavailable) {
+            is SilentReloginOutcome.Success -> {
+                val fresh = outcome.credentials
+                if (fresh.userId != expected.userId) {
+                    SessionRefreshResult.NeedsReLogin(
+                        cause.message ?: "Sign in again",
+                        definitive = true,
+                    )
+                } else {
+                    publish(expected, fresh, generationAtStart)
+                }
+            }
+            // A network glitch during silent re-login says nothing about
+            // the session itself; report it as retryable, never as an
+            // expired-session alert.
+            SilentReloginOutcome.TransientFailure ->
+                SessionRefreshResult.TransientFailure(
+                    "Could not renew session — try again",
+                )
+            SilentReloginOutcome.Unavailable,
+            SilentReloginOutcome.DefinitiveRefusal,
+            -> SessionRefreshResult.NeedsReLogin(
+                cause.message ?: "Sign in again",
+                definitive = true,
+            )
         }
     } catch (e: CancellationException) {
         throw e

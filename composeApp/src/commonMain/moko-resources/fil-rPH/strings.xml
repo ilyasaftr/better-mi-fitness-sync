@@ -272,4 +272,12 @@
     <string name="history_notification_channel">History sync</string>
     <string name="history_notification_done">Natapos ang sync ng mas lumang history.</string>
     <string name="history_notification_failed">Huminto ang sync ng mas lumang history. Buksan ang app para ituloy.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Mga notification</string>
+    <string name="settings_notifications_detail">Nag-expire ang session at paulit-ulit na pagkabigo ng sync</string>
+    <string name="notification_channel_alerts">Mga alerto sa sync</string>
+    <string name="notification_session_expired_title">Nag-expire ang session</string>
+    <string name="notification_session_expired_body">Mag-sign in muli para magpatuloy sa pag-sync.</string>
+    <string name="notification_sync_failed_title">Nabibigo ang sync</string>
+    <string name="notification_sync_failed_body">Paulit-ulit na nabigo ang auto-sync. Buksan ang app para tingnan.</string>
 </resources>

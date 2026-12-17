@@ -22,6 +22,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.preferences.TokenStore
+import com.bettermifitness.sync.notifications.AppNotificationKind
+import com.bettermifitness.sync.notifications.NotificationNavigation
 import com.bettermifitness.sync.ui.home.HomeScreen
 import com.bettermifitness.sync.ui.login.LoginScreen
 import com.bettermifitness.sync.ui.settings.SettingsScreen
@@ -69,6 +71,28 @@ fun NavGraph() {
         if (auth != AuthBootstrap.Loading) AuthBootstrapGate.ready = true
     }
 
+    // Notification tap routing: session-expired opens login, sync
+    // failure opens Sync (handled inside the logged-in graph below).
+    val notificationDestination = NotificationNavigation.destination
+    LaunchedEffect(notificationDestination, auth) {
+        when {
+            notificationDestination == null ||
+                auth == AuthBootstrap.Loading -> Unit
+            notificationDestination == AppNotificationKind.DESTINATION_LOGIN -> {
+                NotificationNavigation.consume()
+                if (auth == AuthBootstrap.LoggedIn) {
+                    auth = AuthBootstrap.LoggedOut
+                }
+            }
+            notificationDestination == AppNotificationKind.DESTINATION_SYNC &&
+                auth == AuthBootstrap.LoggedOut -> {
+                // Signed out: the login screen is the destination.
+                NotificationNavigation.consume()
+            }
+            else -> Unit
+        }
+    }
+
     // Cold start: load saved credentials once.
     LaunchedEffect(Unit) {
         if (auth == AuthBootstrap.LoggedIn && sessionManager.isActive) {
@@ -111,6 +135,14 @@ fun NavGraph() {
 
         AuthBootstrap.LoggedIn -> {
             val navController = rememberNavController()
+            LaunchedEffect(notificationDestination) {
+                if (notificationDestination ==
+                    AppNotificationKind.DESTINATION_SYNC
+                ) {
+                    NotificationNavigation.consume()
+                    navController.navigate(SyncRoute) { launchSingleTop = true }
+                }
+            }
             NavHost(
                 navController = navController,
                 startDestination = HomeRoute,

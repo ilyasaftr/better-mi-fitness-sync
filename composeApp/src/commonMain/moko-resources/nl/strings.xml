@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Geschiedenissynchronisatie</string>
     <string name="history_notification_done">Synchronisatie van oudere geschiedenis voltooid.</string>
     <string name="history_notification_failed">Synchronisatie van oudere geschiedenis gestopt. Open de app om te hervatten.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Meldingen</string>
+    <string name="settings_notifications_detail">Sessie verlopen en herhaalde synchronisatiefouten</string>
+    <string name="notification_channel_alerts">Synchronisatiemeldingen</string>
+    <string name="notification_session_expired_title">Sessie verlopen</string>
+    <string name="notification_session_expired_body">Log opnieuw in om door te gaan met synchroniseren.</string>
+    <string name="notification_sync_failed_title">Synchronisatie mislukt</string>
+    <string name="notification_sync_failed_body">Automatische synchronisatie is herhaaldelijk mislukt. Open de app om te controleren.</string>
 </resources>

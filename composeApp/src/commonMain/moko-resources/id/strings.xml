@@ -264,4 +264,12 @@
     <string name="history_notification_channel">Sinkron riwayat</string>
     <string name="history_notification_done">Sinkron riwayat lama selesai.</string>
     <string name="history_notification_failed">Sinkron riwayat lama berhenti. Buka aplikasi untuk melanjutkan.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Notifikasi</string>
+    <string name="settings_notifications_detail">Sesi berakhir dan kegagalan sinkronisasi berulang</string>
+    <string name="notification_channel_alerts">Peringatan sinkronisasi</string>
+    <string name="notification_session_expired_title">Sesi berakhir</string>
+    <string name="notification_session_expired_body">Masuk lagi untuk terus menyinkronkan.</string>
+    <string name="notification_sync_failed_title">Sinkronisasi gagal</string>
+    <string name="notification_sync_failed_body">Sinkronisasi otomatis berulang kali gagal. Buka aplikasi untuk memeriksa.</string>
 </resources>

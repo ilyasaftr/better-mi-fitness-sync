@@ -57,6 +57,17 @@ struct SettingsView: View {
                         get: { store.state.autoSync },
                         set: { store.setAutoSync($0) }
                     ))
+                    Toggle(isOn: Binding(
+                        get: { store.state.notificationsEnabled },
+                        set: { store.setNotificationsEnabled($0) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.settingsNotifications)
+                            Text(L10n.settingsNotificationsDetail)
+                                .font(.caption)
+                                .foregroundStyle(Brand.secondaryLabel)
+                        }
+                    }
                     if store.state.canTestBgRefresh {
                         Button {
                             store.runBgTest()

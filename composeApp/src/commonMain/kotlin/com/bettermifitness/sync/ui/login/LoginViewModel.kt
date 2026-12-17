@@ -7,6 +7,8 @@ import com.bettermifitness.sync.data.MiSessionManager
 import com.bettermifitness.sync.data.SilentRelogin
 import com.bettermifitness.sync.data.preferences.TokenStore
 import com.bettermifitness.sync.i18n.L10n
+import com.bettermifitness.sync.notifications.NotificationPolicy
+import com.bettermifitness.sync.notifications.notifyQuietly
 import com.mifitness.miclient.auth.LoginResult
 import com.mifitness.miclient.auth.MiAuth
 import com.mifitness.miclient.auth.MiCredentials
@@ -46,6 +48,7 @@ class LoginViewModel(
     private val tokenStore: TokenStore,
     private val regionDiscovery: MiRegionDiscovery,
     private val silentRelogin: SilentRelogin,
+    private val notifications: NotificationPolicy? = null,
 ) : ViewModel() {
 
     val uiState: StateFlow<LoginUiState>
@@ -551,6 +554,8 @@ class LoginViewModel(
         }
         sessionManager.activate(effective)
         tokenStore.saveCredentials(effective)
+        // A fresh sign-in ends any session-expired episode.
+        notifications.notifyQuietly { onSessionRestored() }
         // Only now that the account is committed does its pair become usable
         // for silent re-login. remember() is best-effort and never fails a
         // sign-in Xiaomi already accepted.

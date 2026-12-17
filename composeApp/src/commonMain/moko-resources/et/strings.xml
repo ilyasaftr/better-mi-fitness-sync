@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Ajaloo sünkroonimine</string>
     <string name="history_notification_done">Vanema ajaloo sünkroonimine lõppes.</string>
     <string name="history_notification_failed">Vanema ajaloo sünkroonimine peatus. Ava rakendus, et jätkata.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Teavitused</string>
+    <string name="settings_notifications_detail">Seansi aegumine ja korduvad sünkroonimisvead</string>
+    <string name="notification_channel_alerts">Sünkroonimishoiatused</string>
+    <string name="notification_session_expired_title">Seanss aegus</string>
+    <string name="notification_session_expired_body">Sünkroonimise jätkamiseks logige uuesti sisse.</string>
+    <string name="notification_sync_failed_title">Sünkroonimine ebaõnnestub</string>
+    <string name="notification_sync_failed_body">Automaatne sünkroonimine on korduvalt ebaõnnestunud. Kontrollimiseks avage rakendus.</string>
 </resources>

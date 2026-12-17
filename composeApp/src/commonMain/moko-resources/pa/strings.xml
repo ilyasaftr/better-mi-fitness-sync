@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ਇਤਿਹਾਸ ਸਿੰਕ</string>
     <string name="history_notification_done">ਪੁਰਾਣੇ ਇਤਿਹਾਸ ਦਾ ਸਿੰਕ ਪੂਰਾ ਹੋ ਗਿਆ।</string>
     <string name="history_notification_failed">ਪੁਰਾਣੇ ਇਤਿਹਾਸ ਦਾ ਸਿੰਕ ਰੁਕ ਗਿਆ। ਜਾਰੀ ਰੱਖਣ ਲਈ ਐਪ ਖੋਲ੍ਹੋ।</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">ਸੂਚਨਾਵਾਂ</string>
+    <string name="settings_notifications_detail">ਸੈਸ਼ਨ ਖਤਮ ਅਤੇ ਵਾਰ-ਵਾਰ ਸਿੰਕ ਅਸਫਲਤਾ</string>
+    <string name="notification_channel_alerts">ਸਿੰਕ ਅਲਰਟ</string>
+    <string name="notification_session_expired_title">ਸੈਸ਼ਨ ਖਤਮ ਹੋ ਗਿਆ</string>
+    <string name="notification_session_expired_body">ਸਿੰਕ ਜਾਰੀ ਰੱਖਣ ਲਈ ਫਿਰ ਸਾਈਨ ਇਨ ਕਰੋ।</string>
+    <string name="notification_sync_failed_title">ਸਿੰਕ ਅਸਫਲ ਹੋ ਰਿਹਾ ਹੈ</string>
+    <string name="notification_sync_failed_body">ਆਟੋ-ਸਿੰਕ ਵਾਰ-ਵਾਰ ਅਸਫਲ ਹੋਇਆ ਹੈ। ਜਾਂਚਣ ਲਈ ਐਪ ਖੋਲ੍ਹੋ।</string>
 </resources>

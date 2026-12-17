@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Vēstures sinhronizācija</string>
     <string name="history_notification_done">Vecākas vēstures sinhronizācija pabeigta.</string>
     <string name="history_notification_failed">Vecākas vēstures sinhronizācija apturēta. Atveriet lietotni, lai atsāktu.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Paziņojumi</string>
+    <string name="settings_notifications_detail">Sesijas beigas un atkārtotas sinhronizācijas kļūdas</string>
+    <string name="notification_channel_alerts">Sinhronizācijas brīdinājumi</string>
+    <string name="notification_session_expired_title">Sesija ir beigusies</string>
+    <string name="notification_session_expired_body">Pierakstieties vēlreiz, lai turpinātu sinhronizāciju.</string>
+    <string name="notification_sync_failed_title">Sinhronizācija neizdodas</string>
+    <string name="notification_sync_failed_body">Automātiskā sinhronizācija vairākkārt nav izdevusies. Atveriet lietotni, lai pārbaudītu.</string>
 </resources>

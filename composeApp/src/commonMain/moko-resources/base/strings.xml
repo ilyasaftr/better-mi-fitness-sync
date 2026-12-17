@@ -272,4 +272,12 @@
     <string name="history_notification_channel">History sync</string>
     <string name="history_notification_done">Older history sync finished.</string>
     <string name="history_notification_failed">Older history sync stopped. Open the app to resume.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_detail">Session expired and repeated sync failures</string>
+    <string name="notification_channel_alerts">Sync alerts</string>
+    <string name="notification_session_expired_title">Session expired</string>
+    <string name="notification_session_expired_body">Sign in again to keep syncing.</string>
+    <string name="notification_sync_failed_title">Sync is failing</string>
+    <string name="notification_sync_failed_body">Auto-sync has failed repeatedly. Open the app to check.</string>
 </resources>

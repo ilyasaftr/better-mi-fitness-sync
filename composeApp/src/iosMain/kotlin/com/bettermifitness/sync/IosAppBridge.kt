@@ -6,7 +6,10 @@ import com.bettermifitness.sync.data.repository.SyncState
 import com.bettermifitness.sync.i18n.L10n
 import com.bettermifitness.sync.platform.FlowWatcher
 import com.bettermifitness.sync.platform.watchStateFlow
+import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncCoordinator
+import com.bettermifitness.sync.ui.HistoryUiState
+import com.bettermifitness.sync.ui.toUiState
 import com.bettermifitness.sync.ui.SyncMetric
 import com.bettermifitness.sync.ui.homeHealthBanner
 import com.bettermifitness.sync.ui.home.HomeUiState
@@ -35,6 +38,7 @@ object IosAppBridge : KoinComponent {
     private val sessionManager: MiSessionManager by inject()
     private val tokenStore: TokenStore by inject()
     private val syncCoordinator: SyncCoordinator by inject()
+    private val historyEngine: HistorySyncEngine by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     fun createLoginViewModel(): LoginViewModel = get()
@@ -110,6 +114,15 @@ object IosAppBridge : KoinComponent {
 
     fun watchSync(vm: SyncViewModel, onEach: (SyncUiState) -> Unit): FlowWatcher =
         watchStateFlow(vm.uiState, onEach)
+
+    /** History backfill state for the Live Activity manager. */
+    fun watchHistory(onEach: (HistoryUiState) -> Unit): FlowWatcher {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val job = scope.launch {
+            historyEngine.state.collect { onEach(it.toUiState()) }
+        }
+        return FlowWatcher { job.cancel() }
+    }
 
     /** All metrics for Settings toggles (key + label). */
     fun allMetricKeys(): List<String> = SyncMetric.entries.map { it.key }

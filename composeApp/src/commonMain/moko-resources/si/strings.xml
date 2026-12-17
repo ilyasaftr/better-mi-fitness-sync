@@ -272,4 +272,12 @@
     <string name="history_notification_channel">ඉතිහාස සමමුහුර්තය</string>
     <string name="history_notification_done">පැරණි ඉතිහාස සමමුහුර්තය අවසන් විය.</string>
     <string name="history_notification_failed">පැරණි ඉතිහාස සමමුහුර්තය නතර විය. නැවත ආරම්භ කිරීමට ඇප් එක විවෘත කරන්න.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">දැනුම්දීම්</string>
+    <string name="settings_notifications_detail">සැසිය කල් ඉකුත් වීම සහ නැවත නැවත සමමුහුර්ත අසාර්ථකත්වය</string>
+    <string name="notification_channel_alerts">සමමුහුර්ත ඇඟවීම්</string>
+    <string name="notification_session_expired_title">සැසිය කල් ඉකුත් විය</string>
+    <string name="notification_session_expired_body">සමමුහුර්ත කිරීම දිගටම කරගෙන යාමට නැවත පුරන්න.</string>
+    <string name="notification_sync_failed_title">සමමුහුර්ත කිරීම අසාර්ථක වෙමින් පවතී</string>
+    <string name="notification_sync_failed_body">ස්වයං සමමුහුර්ත කිරීම නැවත නැවත අසාර්ථක විය. පරීක්ෂා කිරීමට යෙදුම විවෘත කරන්න.</string>
 </resources>

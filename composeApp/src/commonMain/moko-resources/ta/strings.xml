@@ -272,4 +272,12 @@
     <string name="history_notification_channel">வரலாற்று ஒத்திசைவு</string>
     <string name="history_notification_done">பழைய வரலாற்று ஒத்திசைவு முடிந்தது.</string>
     <string name="history_notification_failed">பழைய வரலாற்று ஒத்திசைவு நின்றது. தொடர ஆப்பைத் திறக்கவும்.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">அறிவிப்புகள்</string>
+    <string name="settings_notifications_detail">அமர்வு காலாவதி மற்றும் மீண்டும் மீண்டும் ஒத்திசைவு தோல்விகள்</string>
+    <string name="notification_channel_alerts">ஒத்திசைவு எச்சரிக்கைகள்</string>
+    <string name="notification_session_expired_title">அமர்வு காலாவதியானது</string>
+    <string name="notification_session_expired_body">ஒத்திசைவைத் தொடர மீண்டும் உள்நுழையவும்.</string>
+    <string name="notification_sync_failed_title">ஒத்திசைவு தோல்வியடைகிறது</string>
+    <string name="notification_sync_failed_body">தானியங்கு ஒத்திசைவு மீண்டும் மீண்டும் தோல்வியடைந்தது. சரிபார்க்க பயன்பாட்டைத் திறக்கவும்.</string>
 </resources>

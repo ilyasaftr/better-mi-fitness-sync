@@ -20,6 +20,8 @@ targets:
     sources:
       - path: iosApp
         type: group
+      - path: HistoryLiveActivity
+        type: group
     settings:
       base:
         INFOPLIST_FILE: iosApp/Info.plist
@@ -42,6 +44,12 @@ targets:
     dependencies:
       # SQLDelight native driver links the system SQLite.
       - sdk: libsqlite3.tbd
+      # History-sync Live Activity (lock screen + Dynamic Island).
+      # Embedded in PlugIns/; display only, no entitlements or app
+      # group, so sideload re-signing only needs the extension bundle
+      # id covered by the same certificate/profile as the app.
+      - target: HistoryWidget
+        embed: true
     entitlements:
       path: iosApp.entitlements
       properties:
@@ -87,3 +95,27 @@ targets:
             -Pmoko.resources.BUILT_PRODUCTS_DIR="$BUILT_PRODUCTS_DIR" \
             -Pmoko.resources.CONTENTS_FOLDER_PATH="$CONTENTS_FOLDER_PATH"
         basedOnDependencyAnalysis: false
+
+  HistoryWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget:
+      iOS: "16.1"
+    sources:
+      - path: HistoryWidget
+        type: group
+      - path: HistoryLiveActivity
+        type: group
+    settings:
+      base:
+        INFOPLIST_FILE: HistoryWidget/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.bettermifitness.sync.historywidget
+        PRODUCT_NAME: HistoryWidget
+        MARKETING_VERSION: "1.2.0"
+        CURRENT_PROJECT_VERSION: "1002000"
+        SKIP_INSTALL: "YES"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_REQUIRED: "YES"
+        CODE_SIGNING_ALLOWED: "YES"
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"

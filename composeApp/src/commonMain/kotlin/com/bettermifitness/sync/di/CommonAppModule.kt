@@ -27,6 +27,9 @@ import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.health.HealthStore
 import com.bettermifitness.sync.health.HealthWeightReader
 import com.bettermifitness.sync.health.HealthWriter
+import com.bettermifitness.sync.notifications.NotificationPolicy
+import com.bettermifitness.sync.notifications.NotificationPresenter
+import com.bettermifitness.sync.notifications.NotificationStatePort
 import com.bettermifitness.sync.data.preferences.HistorySyncStore
 import com.bettermifitness.sync.sync.DirectBleSyncRunner
 import com.bettermifitness.sync.sync.HistorySyncEngine
@@ -52,6 +55,13 @@ fun commonAppModule(): Module = module {
     single<CredentialsPort> { get<CredentialsStore>() }
     single { SyncPreferences(get()) }
     single<SyncPreferencesPort> { get<SyncPreferences>() }
+    single<NotificationStatePort> { get<SyncPreferences>() }
+    single {
+        NotificationPolicy(
+            store = get<NotificationStatePort>(),
+            presenter = get<NotificationPresenter>(),
+        )
+    }
     single<UserPrefsSnapshotPort> { get<SyncPreferences>() }
     single<SyncedWorkoutStore> { get<SyncPreferences>() }
     single { ReloginStateStore(get()) }
@@ -75,6 +85,7 @@ fun commonAppModule(): Module = module {
                 auth.refreshWithPassToken(credentials, onPassTokenRotated = onRotated)
             },
             silentRelogin = get<SilentRelogin>(),
+            notifications = get<NotificationPolicy>(),
             fetchAvatarIcon = { credentials, onRotated ->
                 com.mifitness.miclient.auth.MiAccountAvatar.fetchIconUrl(credentials, onRotated)
             },
@@ -141,6 +152,7 @@ fun commonAppModule(): Module = module {
             healthAvailability = get<HealthAvailability>(),
             healthPermissions = get<HealthPermissionRequester>(),
             runners = get(),
+            notifications = get<NotificationPolicy>(),
         )
     }
 
@@ -151,6 +163,7 @@ fun commonAppModule(): Module = module {
             tokenStore = get(),
             regionDiscovery = get(),
             silentRelogin = get(),
+            notifications = get<NotificationPolicy>(),
         )
     }
     single<HistorySyncStore> { get<SyncPreferences>() }

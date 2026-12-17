@@ -272,4 +272,12 @@
     <string name="history_notification_channel">Синхронізація історії</string>
     <string name="history_notification_done">Синхронізацію давнішої історії завершено.</string>
     <string name="history_notification_failed">Синхронізацію давнішої історії зупинено. Відкрийте застосунок, щоб продовжити.</string>
+    <!-- Notifications -->
+    <string name="settings_notifications">Сповіщення</string>
+    <string name="settings_notifications_detail">Сеанс завершився та повторні помилки синхронізації</string>
+    <string name="notification_channel_alerts">Попередження про синхронізацію</string>
+    <string name="notification_session_expired_title">Сеанс завершився</string>
+    <string name="notification_session_expired_body">Увійдіть знову, щоб продовжити синхронізацію.</string>
+    <string name="notification_sync_failed_title">Синхронізація не вдається</string>
+    <string name="notification_sync_failed_body">Автоматична синхронізація кілька разів не вдалася. Відкрийте застосунок, щоб перевірити.</string>
 </resources>

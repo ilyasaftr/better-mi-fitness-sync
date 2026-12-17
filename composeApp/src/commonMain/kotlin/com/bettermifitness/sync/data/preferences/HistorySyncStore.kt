@@ -44,6 +44,8 @@ data class HistorySyncState(
     val periodsDone: Int = 0,
     /** 0 when unknown (entire history). */
     val totalPeriods: Int = 0,
+    /** Records synced by finished periods of this run (Live Activity / notification). */
+    val recordsSynced: Long = 0L,
     val failedPeriodStarts: Set<Long> = emptySet(),
     val enabledMetrics: Set<String> = emptySet(),
     val userId: String? = null,
