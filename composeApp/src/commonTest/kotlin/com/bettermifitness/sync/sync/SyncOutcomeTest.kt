@@ -63,6 +63,50 @@ class SyncOutcomeTest {
     }
 
     @Test
+    fun skippedMetrics_aggregateCleanly() {
+        val progress = SyncProgress(
+            heartRate = SyncState.Success(10),
+            steps = SyncState.Skipped,
+            sleep = SyncState.Skipped,
+        )
+        val result = SyncRunResult.from(
+            progress = progress,
+            metricKeys = listOf("heart_rate", "steps", "sleep"),
+            retryableFlags = emptyList(),
+            authFailure = false,
+        )
+        // Fenced metrics are neither success nor failure, and their
+        // presence proves the session changed mid-run.
+        assertEquals(2, result.skipped)
+        assertEquals(1, result.attempted)
+        assertEquals(1, result.succeeded)
+        assertEquals(0, result.failed)
+        assertTrue(result.sessionChanged)
+        assertFalse(result.hadRetryableFailure)
+        assertFalse(result.hadAuthFailure)
+    }
+
+    @Test
+    fun allMetricsSkipped_isEmpty() {
+        val progress = SyncProgress(
+            heartRate = SyncState.Skipped,
+            steps = SyncState.Skipped,
+        )
+        val result = SyncRunResult.from(
+            progress = progress,
+            metricKeys = listOf("heart_rate", "steps"),
+            retryableFlags = emptyList(),
+            authFailure = false,
+            sessionChanged = true,
+        )
+        // All-fenced maps to SyncOutcome.Skipped in the coordinator
+        // (empty result), with no last-sync stamp.
+        assertTrue(result.isEmpty)
+        assertEquals(2, result.skipped)
+        assertTrue(result.sessionChanged)
+    }
+
+    @Test
     fun statusCodes_stable() {
         assertEquals("success", SyncOutcome.Success.toStatusCode())
         assertEquals(

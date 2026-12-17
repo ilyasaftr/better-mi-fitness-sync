@@ -29,9 +29,14 @@ class MiSessionManager(
     private val refreshMutex = Mutex()
 
     /**
-     * Bumped on every activate/clear. A refresh captures it before the
-     * passport call and must not publish its result if logout or a new
-     * sign-in replaced the session meanwhile (issue #60).
+     * Bumped when the session identity changes: logout ([clear]), a
+     * different account signing in, or any sign-in after logout (so a
+     * same-account re-login is a new generation). A same-account
+     * re-activation (passport refresh, restore) does not bump it, so
+     * work bound to the session survives a refresh. A refresh captures
+     * it before the passport call and must not publish its result if
+     * logout or a new sign-in replaced the session meanwhile (#60);
+     * a sync run binds it so its writes fence on logout (#71).
      */
     private var sessionGeneration = 0L
     private var activeUserId: String? = null
@@ -51,6 +56,29 @@ class MiSessionManager(
     /** API client bound to [userId], or null if that account is not active. */
     fun apiFor(userId: String): MiDirectApi? = sessionLock.withLock {
         if (activeUserId == userId) directApi else null
+    }
+
+    /**
+     * Atomically captures the active account, its client, and the
+     * session generation for one sync run (issue #71). [expectedUserId]
+     * names the account the run was queued for; null binds whoever is
+     * active now. Returns null when that account is not the active
+     * session, so the caller skips instead of running unbound.
+     */
+    fun bindSession(expectedUserId: String?): BoundMiSession? = sessionLock.withLock {
+        val userId = expectedUserId ?: activeUserId ?: return@withLock null
+        if (activeUserId != userId) return@withLock null
+        directApi?.let { BoundMiSession(userId, it, sessionGeneration) }
+    }
+
+    /**
+     * True while [bound] is still the live session: same account and
+     * same generation. Logout, an account switch, and a same-account
+     * logout/sign-in cycle all make it false; a same-account refresh
+     * keeps it true.
+     */
+    fun isSessionCurrent(bound: BoundMiSession): Boolean = sessionLock.withLock {
+        activeUserId == bound.userId && sessionGeneration == bound.generation
     }
 
     /** Activates the session with fresh credentials (called after login). */
@@ -310,3 +338,17 @@ class MiSessionManager(
         }
     }
 }
+
+/**
+ * One sync run's binding to the session it started under: the account,
+ * the client captured at bind time, and the session generation.
+ * Fetches may resolve a fresher same-account client after a refresh,
+ * but writes fence on [MiSessionManager.isSessionCurrent] so a run
+ * that outlives logout (or a same-account re-login) cannot land
+ * Health writes, ingests, or uploads for the signed-out session.
+ */
+class BoundMiSession internal constructor(
+    val userId: String,
+    val api: MiDirectApi,
+    internal val generation: Long,
+)

@@ -174,9 +174,24 @@ internal class SyncRunState(
     val boundApi: MiDirectApi?,
     private val resolveApi: () -> MiDirectApi,
     sharedRefresh: SharedAuthRefresh,
+    private val sessionCurrent: () -> Boolean = { true },
 ) {
     val api: MiDirectApi
         get() = resolveApi()
+
+    /** True while the session this run bound to is still the live one. */
+    val isSessionCurrent: Boolean
+        get() = sessionCurrent()
+
+    /**
+     * Write fence (issue #71): throws [SessionChangedDuringSyncException]
+     * when logout, an account switch, or a same-account re-login has
+     * replaced the bound session, so the caller stops before storing,
+     * writing, or uploading anything for the signed-out session.
+     */
+    fun requireSessionCurrent() {
+        if (!isSessionCurrent) throw SessionChangedDuringSyncException()
+    }
 
     val failures = RunFailureTracker()
     val authRetry = AuthRetryExecutor(sharedRefresh, failures)
@@ -184,3 +199,13 @@ internal class SyncRunState(
     /** Set by the run owner only when the run has an account to log against. */
     var logContext: RunLogContext? = null
 }
+
+/**
+ * The bound session ended mid-run (logout, account switch, or a
+ * same-account re-login). A clean stop, not a metric failure: the
+ * metric reports Skipped, records already ingested stay pending
+ * under their account for the next same-account sign-in, and the
+ * coordinator maps the run to Skipped without a last-sync stamp.
+ */
+internal class SessionChangedDuringSyncException :
+    Exception("Account changed during sync")

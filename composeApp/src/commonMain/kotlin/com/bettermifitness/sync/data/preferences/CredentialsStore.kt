@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.mifitness.miclient.auth.MiCredentials
 import com.mifitness.miclient.auth.MiRegion
@@ -323,6 +324,28 @@ class CredentialsStore(
         }
     }
 
+    /**
+     * Persistent manual-sync epoch (issue #71). Bumped in the same
+     * DataStore transaction that removes credentials on logout, so a
+     * queued tile/shortcut sync captured before logout can never run
+     * after it, not even after a same-account re-login. Starts at 0
+     * on installs that predate the key.
+     */
+    suspend fun manualSyncEpoch(): Long =
+        dataStore.data.first()[MANUAL_SYNC_EPOCH_KEY] ?: 0L
+
+    /**
+     * Account + epoch from one DataStore snapshot, or null when no
+     * session is stored (signed out, or logout is pending). Manual
+     * sync enqueue captures this and rechecks it before queueing.
+     */
+    suspend fun manualSyncBinding(): ManualSyncBinding? {
+        val prefs = dataStore.data.first()
+        if (prefs[LOGOUT_PENDING_KEY] == true) return null
+        val userId = prefs[MI_USER_ID_KEY]?.takeIf { it.isNotBlank() } ?: return null
+        return ManualSyncBinding(userId, prefs[MANUAL_SYNC_EPOCH_KEY] ?: 0L)
+    }
+
     /** Clears session credentials but keeps the stable device identity. */
     suspend fun clearCredentials() {
         dataStore.edit { it.removeCredentials() }
@@ -334,6 +357,10 @@ class CredentialsStore(
      * one DataStore transaction (issue #60).
      */
     internal fun MutablePreferences.removeCredentials() {
+        // Same transaction as the credential removal: manual-sync
+        // work queued for the outgoing session is stale from the
+        // moment logout commits (issue #71).
+        this[MANUAL_SYNC_EPOCH_KEY] = (this[MANUAL_SYNC_EPOCH_KEY] ?: 0L) + 1L
         remove(LOGOUT_PENDING_KEY)
         remove(TOKEN_KEY)
         remove(MI_USER_ID_KEY)
@@ -364,5 +391,20 @@ class CredentialsStore(
         private val C_USER_ID_KEY = stringPreferencesKey("c_user_id")
         private val SESSION_REFRESHED_AT_KEY = stringPreferencesKey("session_refreshed_at")
         private val LOGOUT_PENDING_KEY = booleanPreferencesKey("logout_pending")
+        private val MANUAL_SYNC_EPOCH_KEY = longPreferencesKey("manual_sync_epoch")
     }
 }
+
+/** Account a manual sync was queued for, plus the epoch it was queued under. */
+data class ManualSyncBinding(
+    val userId: String,
+    val epoch: Long,
+)
+
+/**
+ * Epoch guard for queued manual sync: work captured before a logout
+ * (older epoch) or without an epoch at all (queued by a build that
+ * predates it) must not run against the current session.
+ */
+fun isManualSyncEpochCurrent(capturedEpoch: Long?, currentEpoch: Long): Boolean =
+    capturedEpoch != null && capturedEpoch == currentEpoch

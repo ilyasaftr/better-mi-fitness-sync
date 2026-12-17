@@ -118,7 +118,7 @@ object IosAppBridge : KoinComponent {
 
     fun metricStatusKind(vm: SyncViewModel, key: String): String =
         when (val s = vm.stateFor(vm.uiState.value.progress, key)) {
-            is SyncState.Idle -> "idle"
+            is SyncState.Idle, is SyncState.Skipped -> "idle"
             is SyncState.InProgress -> "progress"
             is SyncState.Progress -> "progress"
             is SyncState.Success -> "success"
@@ -127,7 +127,7 @@ object IosAppBridge : KoinComponent {
 
     fun metricStatusText(vm: SyncViewModel, key: String): String =
         when (val s = vm.stateFor(vm.uiState.value.progress, key)) {
-            is SyncState.Idle -> L10n.text(L10n.syncStatusWaiting)
+            is SyncState.Idle, is SyncState.Skipped -> L10n.text(L10n.syncStatusWaiting)
             is SyncState.InProgress -> L10n.text(L10n.syncStatusSyncing)
             is SyncState.Progress -> "${L10n.text(L10n.syncStatusSyncing)} ${s.done}/${s.total}"
             is SyncState.Success -> if (s.count > 0) L10n.textFmt(L10n.syncRecords, s.count) else L10n.text(L10n.syncStatusDone)

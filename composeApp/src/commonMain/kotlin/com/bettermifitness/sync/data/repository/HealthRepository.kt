@@ -129,13 +129,23 @@ class HealthRepository(
             // old one, and its marks could skip the successor's
             // workouts. Binding both to the account active at start
             // keeps snapshot and data source on the same session.
-            val runUserId = expectedUserId ?: session.activeUserIdOrNull
-            val boundApi = if (runUserId != null) {
-                session.apiFor(runUserId)
-                    ?: return SyncRunResult(0, 0, 0, 0, false, false, emptyList())
-            } else {
-                null
-            }
+            // Atomic bind (issue #71): account, client, and session
+            // generation captured together. No bindable session (signed
+            // out, or a successor account is active) means Skipped,
+            // never an unbound run against whoever signs in next.
+            val bound = session.bindSession(expectedUserId)
+                ?: return SyncRunResult(
+                    attempted = 0,
+                    succeeded = 0,
+                    failed = 0,
+                    totalRecords = 0,
+                    hadRetryableFailure = false,
+                    hadAuthFailure = false,
+                    errorMessages = emptyList(),
+                    sessionChanged = expectedUserId != null,
+                )
+            val runUserId = bound.userId
+            val boundApi = bound.api
             // Bind the synced-workout marks to the account generation
             // before any fetch starts, alongside the account client:
             // if logout commits first and a successor signs in, this
@@ -148,6 +158,20 @@ class HealthRepository(
             } else {
                 null
             }
+            // Logout during the mark capture: the whole run is a clean
+            // Skipped before any metric starts or progress resets.
+            if (!session.isSessionCurrent(bound)) {
+                return SyncRunResult(
+                    attempted = 0,
+                    succeeded = 0,
+                    failed = 0,
+                    totalRecords = 0,
+                    hadRetryableFailure = false,
+                    hadAuthFailure = false,
+                    errorMessages = emptyList(),
+                    sessionChanged = true,
+                )
+            }
             // Fresh per-run state, created only after binding and the mark
             // capture above: the early return for a missing client and a
             // capture cancellation both leave progress untouched, exactly
@@ -158,16 +182,15 @@ class HealthRepository(
                 source = source,
                 boundUserId = runUserId,
                 boundApi = boundApi,
-                resolveApi = {
-                    runUserId?.let { session.apiFor(it) ?: boundApi } ?: session.api
-                },
+                resolveApi = { session.apiFor(runUserId) ?: boundApi },
                 sharedRefresh = SharedAuthRefresh {
-                    if (runUserId != null && session.activeUserIdOrNull != runUserId) {
+                    if (!session.isSessionCurrent(bound)) {
                         SessionRefreshResult.NeedsReLogin("Account changed during sync")
                     } else {
                         session.refreshSessionDetailed()
                     }
                 },
+                sessionCurrent = { session.isSessionCurrent(bound) },
             )
             return syncAllBound(run, from, to, enabled, syncedState, windowBound)
         } finally {
@@ -367,36 +390,8 @@ class HealthRepository(
             hrManualLatest?.await()
         }
 
-        // Retry pending Health writes for metrics whose fetch failed:
-        // the records are already in the store, so no refetch is needed
-        // to land them. Workouts are excluded here; their per-workout
-        // timeout and progress belong to the workouts metric itself.
         if (context != null) {
-            for (key in enabled) {
-                if (key == CloudRecordMapper.METRIC_WORKOUTS) continue
-                val state = syncProgress.value.stateForKey(key)
-                if (state !is SyncState.Error) continue
-                try {
-                    val retry = destinationWriter.writePending(
-                        accountId = context.accountId,
-                        familyMetrics = CloudRecordMapper.familyMetrics(key),
-                    )
-                    if (retry.written > 0 || retry.failed > 0 || retry.unsupported > 0) {
-                        context.mutex.withLock {
-                            context.written += retry.written
-                            context.failed += retry.failed
-                        }
-                        LocalStoreLog.info(
-                            "destination-retry metric=$key written=${retry.written} " +
-                                "failed=${retry.failed} unsupported=${retry.unsupported}",
-                        )
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    LocalStoreLog.warn("destination-retry metric=$key error=${e.message}")
-                }
-            }
+            retryPendingWrites(run, enabled, context)
         }
 
         val failures = run.failures.snapshot()
@@ -407,6 +402,7 @@ class HealthRepository(
             authFailure = failures.authFailure,
             rateLimitFailure = failures.rateLimitFailure,
             rateLimitRetryAfterSeconds = failures.rateLimitRetryAfterSeconds,
+            sessionChanged = !run.isSessionCurrent,
         )
         if (context != null) {
             try {
@@ -437,6 +433,50 @@ class HealthRepository(
             )
         }
         return result
+    }
+
+    /**
+     * Retry pending Health writes for metrics whose fetch failed:
+     * the records are already in the store, so no refetch is needed
+     * to land them. Workouts are excluded here; their per-workout
+     * timeout and progress belong to the workouts metric itself.
+     * Fenced on the bound session like every other Health write.
+     */
+    private suspend fun retryPendingWrites(
+        run: SyncRunState,
+        enabled: Set<String>,
+        context: RunLogContext,
+    ) {
+        for (key in enabled) {
+            if (key == CloudRecordMapper.METRIC_WORKOUTS) continue
+            if (!run.isSessionCurrent) break
+            val state = syncProgress.value.stateForKey(key)
+            if (state !is SyncState.Error) continue
+            try {
+                val retry = destinationWriter.writePending(
+                    accountId = context.accountId,
+                    familyMetrics = CloudRecordMapper.familyMetrics(key),
+                    sessionFence = { run.isSessionCurrent },
+                )
+                if (retry.written > 0 || retry.failed > 0 || retry.unsupported > 0) {
+                    context.mutex.withLock {
+                        context.written += retry.written
+                        context.failed += retry.failed
+                    }
+                    LocalStoreLog.info(
+                        "destination-retry metric=$key written=${retry.written} " +
+                            "failed=${retry.failed} unsupported=${retry.unsupported}",
+                    )
+                }
+                // Fence tripped during this retry: counts above
+                // stand, remaining metrics do not retry.
+                if (retry.sessionChanged) break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LocalStoreLog.warn("destination-retry metric=$key error=${e.message}")
+            }
+        }
     }
 
     private fun observedAt(): Long = HealthTimePolicy.nowEpochSeconds()
@@ -884,6 +924,9 @@ class HealthRepository(
                     } else {
                         healthMeasurement
                     }
+                    // Uploading to Mi is a write for the bound session:
+                    // fence it like the Health writes (issue #71).
+                    run.requireSessionCurrent()
                     when (val result = run.api.uploadWeight(upload)) {
                         WeightUploadResult.Accepted -> 1
                         is WeightUploadResult.AcceptedWithoutComposition -> {
@@ -1118,9 +1161,20 @@ class HealthRepository(
             setState(metric, SyncState.Success(run.authRetry.execute(block)))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: SessionChangedDuringSyncException) {
+            // Clean stop, not a failure: no failure is recorded, so
+            // retry/auth classification stays exactly as it was.
+            setState(metric, SyncState.Skipped)
         } catch (e: Exception) {
-            run.failures.recordFailure(e)
-            setState(metric, SyncState.Error(run.failures.friendlyMessage(e)))
+            if (!run.isSessionCurrent) {
+                // The failure surfaced because the session ended
+                // (auth refresh rejected after logout, stale workout
+                // snapshot, ...): same clean Skipped outcome.
+                setState(metric, SyncState.Skipped)
+            } else {
+                run.failures.recordFailure(e)
+                setState(metric, SyncState.Error(run.failures.friendlyMessage(e)))
+            }
         }
     }
     private suspend fun setState(metric: String, state: SyncState) {

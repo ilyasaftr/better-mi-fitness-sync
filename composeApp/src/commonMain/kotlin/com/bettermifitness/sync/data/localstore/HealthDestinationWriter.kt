@@ -19,6 +19,12 @@ data class DestinationWriteResult(
     val failedFingerprints: Set<String> = emptySet(),
     val unsupportedFingerprints: Set<String> = emptySet(),
     val firstError: String? = null,
+    /**
+     * The caller's session fence tripped mid-pass (logout): the pass
+     * stopped before the next batch/workout/retirement and the
+     * remaining records stay pending under their account.
+     */
+    val sessionChanged: Boolean = false,
 ) {
     operator fun plus(other: DestinationWriteResult): DestinationWriteResult =
         DestinationWriteResult(
@@ -29,6 +35,7 @@ data class DestinationWriteResult(
             failedFingerprints = failedFingerprints + other.failedFingerprints,
             unsupportedFingerprints = unsupportedFingerprints + other.unsupportedFingerprints,
             firstError = firstError ?: other.firstError,
+            sessionChanged = sessionChanged || other.sessionChanged,
         )
 }
 
@@ -66,7 +73,11 @@ class HealthDestinationWriter(
         familyMetrics: Set<String>,
         workoutTimeoutMs: Long = DEFAULT_WORKOUT_TIMEOUT_MS,
         onWorkoutProgress: (suspend (done: Int, total: Int) -> Unit)? = null,
+        sessionFence: () -> Boolean = { true },
     ): DestinationWriteResult {
+        // Logout fence (issue #71): a run whose session ended must not
+        // mutate the store or Health at all, not even requeueing.
+        if (!sessionFence()) return DestinationWriteResult(sessionChanged = true)
         // Records marked UNSUPPORTED by an earlier pass write now if
         // the platform gained support for their metric. Still-
         // unsupported metrics stay out of pending reads entirely.
@@ -79,6 +90,12 @@ class HealthDestinationWriter(
         var result = DestinationWriteResult()
         val attempted = mutableSetOf<String>()
         while (true) {
+            // Rechecked per batch: a long backlog stops at the next
+            // batch boundary after logout; the rest stays pending.
+            if (!sessionFence()) {
+                result += DestinationWriteResult(sessionChanged = true)
+                break
+            }
             val pending = store.pendingForDestination(
                 accountId = accountId,
                 limit = BATCH_SIZE,
@@ -91,6 +108,7 @@ class HealthDestinationWriter(
                 pending,
                 workoutTimeoutMs,
                 onWorkoutProgress,
+                sessionFence,
             )
             result += batchResult
             // A failed batch stays FAILED for the next sync; do not spin
@@ -105,8 +123,12 @@ class HealthDestinationWriter(
         // written; a failed write keeps the old records until the
         // retry lands. This also runs when nothing was pending, so a
         // process death between write and delete still migrates.
-        if (result.failed == 0) {
-            processRetirements(accountId, familyMetrics)
+        if (result.failed == 0 && !result.sessionChanged) {
+            if (!sessionFence()) {
+                result += DestinationWriteResult(sessionChanged = true)
+            } else if (processRetirements(accountId, familyMetrics, sessionFence)) {
+                result += DestinationWriteResult(sessionChanged = true)
+            }
         }
         if (result.written > 0 || result.failed > 0 || result.unsupported > 0) {
             LocalStoreLog.info(
@@ -123,15 +145,27 @@ class HealthDestinationWriter(
         pending: List<PendingDestinationRecord>,
         workoutTimeoutMs: Long,
         onWorkoutProgress: (suspend (done: Int, total: Int) -> Unit)?,
+        sessionFence: () -> Boolean,
     ): DestinationWriteResult {
         val families = pending.groupBy { CloudRecordMapper.familyOf(it.record.metric) }
         var result = DestinationWriteResult()
         for ((family, familyPending) in families) {
-            result += if (family == CloudRecordMapper.METRIC_WORKOUTS) {
-                writeWorkouts(accountId, familyPending, workoutTimeoutMs, onWorkoutProgress)
-            } else {
-                writeFamilyBatch(accountId, family, familyPending)
+            if (!sessionFence()) {
+                result += DestinationWriteResult(sessionChanged = true)
+                break
             }
+            result += if (family == CloudRecordMapper.METRIC_WORKOUTS) {
+                writeWorkouts(
+                    accountId,
+                    familyPending,
+                    workoutTimeoutMs,
+                    onWorkoutProgress,
+                    sessionFence,
+                )
+            } else {
+                writeFamilyBatch(accountId, family, familyPending, sessionFence)
+            }
+            if (result.sessionChanged) break
         }
         return result
     }
@@ -140,7 +174,9 @@ class HealthDestinationWriter(
         accountId: String,
         family: String,
         pending: List<PendingDestinationRecord>,
+        sessionFence: () -> Boolean,
     ): DestinationWriteResult {
+        if (!sessionFence()) return DestinationWriteResult(sessionChanged = true)
         var writable = pending
         var unsupportedResult = DestinationWriteResult()
         var unreadableResult = DestinationWriteResult()
@@ -204,6 +240,13 @@ class HealthDestinationWriter(
                 )
             }
             if (writable.isEmpty()) return unsupportedResult + unreadableResult
+            // Last check before the Health mutation itself: marking
+            // unsupported/unreadable above is store bookkeeping, but
+            // the delete + insert below must not land after logout.
+            if (!sessionFence()) {
+                return unsupportedResult + unreadableResult +
+                    DestinationWriteResult(sessionChanged = true)
+            }
             deleteCorrections(writable)
             writeFamily(
                 family,
@@ -244,9 +287,15 @@ class HealthDestinationWriter(
         pending: List<PendingDestinationRecord>,
         workoutTimeoutMs: Long,
         onWorkoutProgress: (suspend (done: Int, total: Int) -> Unit)?,
+        sessionFence: () -> Boolean,
     ): DestinationWriteResult {
         var result = DestinationWriteResult()
-        pending.forEachIndexed { index, item ->
+        for ((index, item) in pending.withIndex()) {
+            // Rechecked per workout: each write is its own Health
+            // mutation, so logout stops the next one, not the batch.
+            if (!sessionFence()) {
+                return result + DestinationWriteResult(sessionChanged = true)
+            }
             onWorkoutProgress?.invoke(index, pending.size)
             val payload = CloudRecordMapper.toWorkoutPayload(item.record)
             if (payload == null) {
@@ -260,9 +309,12 @@ class HealthDestinationWriter(
                     failedFingerprints = setOf(item.record.fingerprint),
                     firstError = "Unreadable workout payload",
                 )
-                return@forEachIndexed
+                continue
             }
             try {
+                if (!sessionFence()) {
+                    return result + DestinationWriteResult(sessionChanged = true)
+                }
                 deleteCorrections(listOf(item))
                 val complete = withTimeout(workoutTimeoutMs) {
                     healthWriter.writeWorkouts(listOf(payload.session))
@@ -319,12 +371,17 @@ class HealthDestinationWriter(
      * could not be confirmed stays RETIRE_PENDING and retries on the
      * next sync instead of orphaning the Health copy.
      */
+    /** @return true when the session fence stopped the deletions. */
     private suspend fun processRetirements(
         accountId: String,
         familyMetrics: Set<String>,
-    ) {
+        sessionFence: () -> Boolean,
+    ): Boolean {
         val retirePending = store.retirePending(accountId, familyMetrics)
-        if (retirePending.isEmpty()) return
+        if (retirePending.isEmpty()) return false
+        // Deleting Health copies after logout is still a write for
+        // the signed-out session; retirements stay RETIRE_PENDING.
+        if (!sessionFence()) return true
         val refs = retirePending.map { item ->
             HealthRecordRef(
                 metric = item.record.metric,
@@ -378,6 +435,7 @@ class HealthDestinationWriter(
             "destination-retire metrics=${familyMetrics.sorted()} " +
                 "retired=${confirmed.size} pending=${retirePending.size - confirmed.size}",
         )
+        return false
     }
 
     /** Deletes the previous Health copy of corrected records first. */

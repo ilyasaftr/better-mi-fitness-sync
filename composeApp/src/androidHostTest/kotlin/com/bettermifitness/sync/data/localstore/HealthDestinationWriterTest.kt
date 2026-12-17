@@ -953,6 +953,42 @@ class HealthDestinationWriterTest {
         }
     }
 
+    @Test
+    fun sessionFenceTripped_writesNothingAndKeepsRecordsPending() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+
+            // Logout already landed: no Health write, no store
+            // mutation, the record stays pending for the next
+            // same-account sign-in.
+            val fenced = writer.writePending(
+                "account-a",
+                setOf("steps"),
+                sessionFence = { false },
+            )
+            assertTrue(fenced.sessionChanged)
+            assertEquals(0, fenced.written)
+            assertEquals(0, fenced.failed)
+            assertTrue(fake.stepsWrites.isEmpty())
+            assertEquals(1L, store.pendingCount("account-a"))
+
+            // The same record lands once the session is live again.
+            val written = writer.writePending("account-a", setOf("steps"))
+            assertEquals(1, written.written)
+            assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
     private fun writer(
         store: LocalHealthRecordStore,
         fake: FakeHealthWriter,

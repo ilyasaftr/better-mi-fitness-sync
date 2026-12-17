@@ -95,6 +95,9 @@ internal class WorkoutSyncer(
         hrSamples: List<HeartRateSample>,
         syncedState: Result<BoundSyncedWorkoutState>,
     ): Int {
+        // Logout fence (issue #71): a session that ended during the
+        // fetch stops here as Skipped, before marks, ingest, or writes.
+        run.requireSessionCurrent()
         // No early return on an empty fetch: FAILED workouts from
         // earlier syncs still retry from the store below.
         // Marks and generation were captured before fetching: if
@@ -162,9 +165,11 @@ internal class WorkoutSyncer(
             .filter { it in stored }
             .toSet()
         if (staleIds.isNotEmpty()) {
+            run.requireSessionCurrent()
             syncedWorkouts.removeSyncedWorkouts(staleIds, storedState.generation)
         }
 
+        run.requireSessionCurrent()
         val enriched = enrichWorkouts(run, pending, hrSamples)
         val context = run.logContext?.takeIf { it.accountId == accountId }
         val runId = context?.id ?: pipeline.newRunId()
@@ -188,6 +193,9 @@ internal class WorkoutSyncer(
         // Normalization-rejected workouts (e.g. over 24 hours) never
         // enter the store; they count as incomplete, as before.
         val rejectedCount = enriched.size - workoutRecords.size
+        // Enrichment fetches with the bound client; if logout landed
+        // meanwhile, nothing enriched is stored for that session.
+        run.requireSessionCurrent()
         val ingestResult = try {
             ingestor.ingest(
                 accountId = accountId,
@@ -214,6 +222,7 @@ internal class WorkoutSyncer(
             val writeStartedSec = HealthTimePolicy.nowEpochSeconds()
             // Health writes come from the store, including FAILED
             // workouts from earlier syncs that are no longer fetched.
+            run.requireSessionCurrent()
             val destination = destinationWriter.writePending(
                 accountId = accountId,
                 familyMetrics = setOf(CloudRecordMapper.METRIC_WORKOUTS),
@@ -221,14 +230,20 @@ internal class WorkoutSyncer(
                 onWorkoutProgress = { done, total ->
                     onWorkoutProgress(done, total)
                 },
+                sessionFence = { run.isSessionCurrent },
             )
             writtenWorkouts = destination.written
             failedWorkouts += destination.failed
+            if (destination.sessionChanged) {
+                throw SessionChangedDuringSyncException()
+            }
             // Keep the synced marks in step during the transition: only
             // after a complete write, only when enrichment got the
             // detail a later sync could still add, and only when
             // normalization did not clamp the interval.
+            run.requireSessionCurrent()
             enriched.forEachIndexed { index, enrichment ->
+                run.requireSessionCurrent()
                 val fingerprint = workoutRecordsByIndex[index]?.fingerprint
                     ?: return@forEachIndexed
                 if (fingerprint !in destination.writtenFingerprints) return@forEachIndexed
@@ -259,6 +274,10 @@ internal class WorkoutSyncer(
                         (destination.firstError ?: "workout normalization rejected"),
                 )
             }
+        } catch (e: SessionChangedDuringSyncException) {
+            // Clean stop: written counts stand, marks stay unwritten
+            // (the WRITTEN store records suppress any re-import).
+            throw e
         } catch (e: Exception) {
             workoutError = e.message
             throw e

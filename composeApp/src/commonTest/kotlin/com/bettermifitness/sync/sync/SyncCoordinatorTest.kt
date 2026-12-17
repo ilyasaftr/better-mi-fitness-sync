@@ -201,6 +201,65 @@ class SyncCoordinatorTest {
     }
 
     @Test
+    fun accountChangesMidRun_skipsWithoutStamping() = runBlocking {
+        val prefs = FakePrefs()
+        prefs.lastStatus = SyncOutcome.STATUS_SUCCESS
+        val session = FakeSession(true)
+        session.activeUserId = "111"
+        val runner = FakeSyncRunner(
+            result = SyncRunResult(
+                attempted = 2,
+                succeeded = 2,
+                failed = 0,
+                totalRecords = 10,
+                hadRetryableFailure = false,
+                hadAuthFailure = false,
+                errorMessages = emptyList(),
+            ),
+            // Logout lands while the run is in flight.
+            onSync = { session.activeUserId = null },
+        )
+        val outcome = coordinator(prefs = prefs, token = "t", session = session, runner = runner).run(
+            requestHealthPermissions = false,
+            userInitiated = true,
+        )
+        // Clean Skipped: no last-sync stamp, prior outcome untouched.
+        assertEquals(SyncOutcome.Skipped, outcome)
+        assertEquals(null, prefs.lastSyncStamp)
+        assertEquals(SyncOutcome.STATUS_SUCCESS, prefs.lastStatus)
+    }
+
+    @Test
+    fun sessionChangedResult_skipsWithoutStamping() = runBlocking {
+        val prefs = FakePrefs()
+        prefs.lastStatus = SyncOutcome.STATUS_SUCCESS
+        val session = FakeSession(true)
+        // Same account signed back in: the account id matches again,
+        // only the repository's generation-level flag sees the change.
+        session.activeUserId = "111"
+        val runner = FakeSyncRunner(
+            result = SyncRunResult(
+                attempted = 1,
+                succeeded = 1,
+                failed = 0,
+                totalRecords = 5,
+                hadRetryableFailure = false,
+                hadAuthFailure = false,
+                errorMessages = emptyList(),
+                skipped = 1,
+                sessionChanged = true,
+            ),
+        )
+        val outcome = coordinator(prefs = prefs, token = "t", session = session, runner = runner).run(
+            requestHealthPermissions = false,
+            userInitiated = true,
+        )
+        assertEquals(SyncOutcome.Skipped, outcome)
+        assertEquals(null, prefs.lastSyncStamp)
+        assertEquals(SyncOutcome.STATUS_SUCCESS, prefs.lastStatus)
+    }
+
+    @Test
     fun concurrentRun_secondReturnsAlreadyRunning() = runBlocking {
         val hold = kotlinx.coroutines.CompletableDeferred<Unit>()
         val release = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -384,6 +443,8 @@ class SyncCoordinatorTest {
     private class FakeSession(private val ok: Boolean) : SyncSessionPort {
         var staleRefreshes = 0
         var ensureActiveCalls = 0
+        var activeUserId: String? = null
+        override val activeUserIdOrNull: String? get() = activeUserId
         override suspend fun ensureActive(): Boolean {
             ensureActiveCalls++
             return ok
@@ -413,9 +474,15 @@ class SyncCoordinatorTest {
         var lastMessage: String? = null
         var lastBgStatus: String? = null
         var lastBgMessage: String? = null
+        var lastSyncStamp: String? = null
+        var lastBgSyncStamp: String? = null
 
-        override suspend fun updateLastSync(timestamp: String) = Unit
-        override suspend fun updateLastBackgroundSync(timestamp: String) = Unit
+        override suspend fun updateLastSync(timestamp: String) {
+            lastSyncStamp = timestamp
+        }
+        override suspend fun updateLastBackgroundSync(timestamp: String) {
+            lastBgSyncStamp = timestamp
+        }
         override suspend fun updateLastSyncOutcome(status: String, message: String?) {
             lastStatus = status
             lastMessage = message
@@ -442,6 +509,7 @@ class SyncCoordinatorTest {
     }
 
     private class FakeSyncRunner(
+        private val onSync: () -> Unit = {},
         private val result: SyncRunResult = SyncRunResult(
             attempted = 0,
             succeeded = 0,
@@ -467,6 +535,7 @@ class SyncCoordinatorTest {
         ): SyncRunResult {
             syncCalls++
             lastSource = source
+            onSync()
             return result
         }
         override fun resetProgress() {

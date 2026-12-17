@@ -336,7 +336,8 @@ private fun MetricRow(metric: SyncMetric, syncState: SyncState) {
                 MaterialTheme.colorScheme.primary
         is SyncState.Success -> L10n.string(L10n.syncStatusDone) to MaterialTheme.colorScheme.primary
         is SyncState.Error -> L10n.string(L10n.syncStatusFailed) to MaterialTheme.colorScheme.error
-        is SyncState.Idle -> L10n.string(L10n.syncStatusWaiting) to MaterialTheme.colorScheme.onSurfaceVariant
+        is SyncState.Idle, is SyncState.Skipped ->
+            L10n.string(L10n.syncStatusWaiting) to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Row(
@@ -384,7 +385,7 @@ private fun MetricRow(metric: SyncMetric, syncState: SyncState) {
                         Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.error,
                     )
-                is SyncState.Idle -> { }
+                is SyncState.Idle, is SyncState.Skipped -> { }
             }
             Text(
                 label,

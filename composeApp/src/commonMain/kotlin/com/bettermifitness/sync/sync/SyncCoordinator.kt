@@ -228,6 +228,10 @@ class SyncCoordinator(
         if (expectedUserId != null && session.activeUserIdOrNull != expectedUserId) {
             return InternalRun(SyncOutcome.Skipped, totalRecords = 0)
         }
+        // Account this run binds to, for the mid-run change check
+        // below. The repository also reports a generation-level
+        // change (same-account re-login) via the result.
+        val boundAccountId = expectedUserId ?: session.activeUserIdOrNull
 
         // Roll the passport session forward if it has gone stale, before the auto-sync
         // gate: even a run that ends up Skipped (background tick racing a disabled toggle)
@@ -302,13 +306,23 @@ class SyncCoordinator(
                     userInitiated = userInitiated,
                     requireAutoSync = requireAutoSync,
                     stampLastSync = false,
+                    boundAccountId = boundAccountId,
                 )
             } else {
-                mapRunResult(result, now.toString(), recordAsBackground, userInitiated, requireAutoSync)
+                mapRunResult(
+                    result,
+                    now.toString(),
+                    recordAsBackground,
+                    userInitiated,
+                    requireAutoSync,
+                    boundAccountId = boundAccountId,
+                )
             }
             InternalRun(
                 outcome = outcome,
-                totalRecords = result.totalRecords,
+                // A session-changed run reports no records: history
+                // must not advance on a fenced period.
+                totalRecords = if (outcome is SyncOutcome.Skipped) 0 else result.totalRecords,
                 rateLimited = result.hadRateLimitFailure,
                 retryAfterSeconds = result.rateLimitRetryAfterSeconds,
             )
@@ -360,7 +374,18 @@ class SyncCoordinator(
         userInitiated: Boolean,
         requireAutoSync: Boolean,
         stampLastSync: Boolean = true,
+        boundAccountId: String? = null,
     ): SyncOutcome {
+        // Logout / account switch / same-account re-login landed
+        // mid-run (issue #71): whatever already succeeded, the run is
+        // a clean Skipped. No last-sync stamp (checked before the
+        // stamp below), no outcome record, no background retry for
+        // the signed-out session.
+        if (result.sessionChanged ||
+            (boundAccountId != null && session.activeUserIdOrNull != boundAccountId)
+        ) {
+            return SyncOutcome.Skipped
+        }
         if (result.isEmpty) return SyncOutcome.Skipped
         if (stampLastSync && result.succeeded > 0) {
             syncPreferences.updateLastSync(now)
