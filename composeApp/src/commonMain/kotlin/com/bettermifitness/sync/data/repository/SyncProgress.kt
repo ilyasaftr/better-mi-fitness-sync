@@ -22,6 +22,9 @@ sealed class SyncState {
     data class Progress(val done: Int, val total: Int) : SyncState()
     data class Success(val count: Int) : SyncState()
     data class Error(val message: String) : SyncState()
+
+    /** Clean stop: the bound session ended mid-run (logout). Shows as Waiting. */
+    data object Skipped : SyncState()
 }
 
 internal fun SyncProgress.withMetric(metric: String, state: SyncState): SyncProgress = when (metric) {

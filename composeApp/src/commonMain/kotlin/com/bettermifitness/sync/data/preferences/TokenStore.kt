@@ -34,6 +34,12 @@ class TokenStore(
 
     suspend fun loadCredentials(): MiCredentials? = credentials.loadCredentials()
 
+    /** See [CredentialsStore.manualSyncEpoch]. */
+    suspend fun manualSyncEpoch(): Long = credentials.manualSyncEpoch()
+
+    /** See [CredentialsStore.manualSyncBinding]. */
+    suspend fun manualSyncBinding(): ManualSyncBinding? = credentials.manualSyncBinding()
+
     suspend fun updateLastSync(timestamp: String) = sync.updateLastSync(timestamp)
 
     suspend fun updateLastBackgroundSync(timestamp: String) = sync.updateLastBackgroundSync(timestamp)

@@ -92,6 +92,9 @@ internal class IngestPipeline(
     ) {
         val accountId = run.boundUserId ?: activeUserId()
             ?: throw IllegalStateException("Not logged in — call activate() first")
+        // Logout fence (issue #71): nothing is stored for a session
+        // that already ended while the fetch was in flight.
+        run.requireSessionCurrent()
         val context = run.logContext?.takeIf { it.accountId == accountId }
         val runId = context?.id ?: newRunId()
         val startedAt = HealthTimePolicy.nowEpochSeconds()
@@ -111,12 +114,20 @@ internal class IngestPipeline(
             inserted = result.inserted
             duplicates = result.duplicatesSkipped
             corrected = result.corrected
+            // Fence between ingest and destination write: records
+            // ingested just before logout stay pending under their
+            // account and land on the next same-account sign-in.
+            run.requireSessionCurrent()
             val destination = destinationWriter.writePending(
                 accountId = accountId,
                 familyMetrics = CloudRecordMapper.familyMetrics(metricKey),
+                sessionFence = { run.isSessionCurrent },
             )
             written = destination.written
             failed = destination.failed
+            if (destination.sessionChanged) {
+                throw SessionChangedDuringSyncException()
+            }
             LocalStoreLog.info(
                 "destination metric=$metricKey mapped=${records.size} " +
                     "healthWritten=$written healthFailed=$failed " +
@@ -127,6 +138,9 @@ internal class IngestPipeline(
                     destination.firstError ?: "Health write failed for $metricKey",
                 )
             }
+        } catch (e: SessionChangedDuringSyncException) {
+            // Clean stop: counts already recorded stand, no error.
+            throw e
         } catch (e: CancellationException) {
             error = e.message
             throw e

@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.bettermifitness.sync.data.MiSessionManager
+import com.bettermifitness.sync.data.preferences.TokenStore
+import com.bettermifitness.sync.data.preferences.isManualSyncEpochCurrent
 import com.bettermifitness.sync.di.initKoin
 import org.koin.core.context.GlobalContext
 import org.koin.mp.KoinPlatform
@@ -38,6 +40,22 @@ class MiSyncWorker(
         }
         return try {
             ensureKoin()
+            if (userInitiated) {
+                // Epoch guard (issue #71): manual work queued before a
+                // logout, or by a build without epochs, is a clean
+                // skip. It must not run for the next sign-in, even
+                // when the same account signed back in.
+                val capturedEpoch = inputData
+                    .getLong(KEY_MANUAL_SYNC_EPOCH, MISSING_EPOCH)
+                    .takeIf { it >= 0L }
+                val currentEpoch = KoinPlatform.getKoin()
+                    .get<TokenStore>()
+                    .manualSyncEpoch()
+                if (!isManualSyncEpochCurrent(capturedEpoch, currentEpoch)) {
+                    Log.i(TAG, "manual sync skipped: stale epoch")
+                    return Result.success()
+                }
+            }
             val coordinator = KoinPlatform.getKoin().get<SyncCoordinator>()
             val outcome = coordinator.run(
                 rangeDaysOverride = if (userInitiated) 0 else 1,
@@ -111,5 +129,7 @@ class MiSyncWorker(
         const val KEY_REFRESH_ONLY = "refresh_only"
         const val KEY_USER_INITIATED = "user_initiated"
         const val KEY_EXPECTED_USER_ID = "expected_user_id"
+        const val KEY_MANUAL_SYNC_EPOCH = "manual_sync_epoch"
+        private const val MISSING_EPOCH = -1L
     }
 }

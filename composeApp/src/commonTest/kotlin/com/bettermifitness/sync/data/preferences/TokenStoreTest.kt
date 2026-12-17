@@ -101,6 +101,47 @@ class TokenStoreTest {
         assertEquals("device-abc", store.credentials.loadDeviceId())
     }
 
+    @Test
+    fun clear_bumpsManualSyncEpochInSameTransaction() = runTest {
+        val store = TokenStore(FakeDataStore())
+        val credentials = MiCredentials(
+            userId = "12345",
+            ssecurity = "ssecurity",
+            serviceToken = "token",
+            passToken = "pass",
+            deviceId = "device-abc",
+            region = "sg",
+            cUserId = "c-123",
+        )
+        store.saveCredentials(credentials)
+
+        // Queued under epoch 0 while signed in.
+        val binding = store.manualSyncBinding()
+        assertEquals(ManualSyncBinding("12345", 0L), binding)
+        assertTrue(isManualSyncEpochCurrent(binding?.epoch, store.manualSyncEpoch()))
+
+        store.clear()
+
+        // Logout bumped the epoch with the credential removal: the
+        // queued work is stale and there is no binding while out.
+        assertEquals(1L, store.manualSyncEpoch())
+        assertNull(store.manualSyncBinding())
+        assertFalse(isManualSyncEpochCurrent(binding?.epoch, store.manualSyncEpoch()))
+        // Work queued by a build without epochs is stale too.
+        assertFalse(isManualSyncEpochCurrent(null, store.manualSyncEpoch()))
+
+        // Same account signs back in: new binding, new epoch, and the
+        // pre-logout capture still does not match.
+        store.saveCredentials(credentials)
+        assertEquals(ManualSyncBinding("12345", 1L), store.manualSyncBinding())
+        assertFalse(isManualSyncEpochCurrent(binding?.epoch, store.manualSyncEpoch()))
+        assertTrue(isManualSyncEpochCurrent(1L, store.manualSyncEpoch()))
+
+        // Every logout bumps again.
+        store.clear()
+        assertEquals(2L, store.manualSyncEpoch())
+    }
+
     private class FakeSecretStore : SecretStore {
         val values = mutableMapOf<String, String>()
         var failRemove = false

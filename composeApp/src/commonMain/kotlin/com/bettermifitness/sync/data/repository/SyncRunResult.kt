@@ -17,6 +17,14 @@ data class SyncRunResult(
     val hadRateLimitFailure: Boolean = false,
     /** Largest Retry-After (seconds) seen among rate-limited metrics. */
     val rateLimitRetryAfterSeconds: Long? = null,
+    /** Metrics fenced by a mid-run session change; neither success nor failure. */
+    val skipped: Int = 0,
+    /**
+     * The bound session ended mid-run (logout / account switch /
+     * same-account re-login). The coordinator maps the whole run to
+     * Skipped and stamps no last-sync, whatever already succeeded.
+     */
+    val sessionChanged: Boolean = false,
 ) {
     val isFullSuccess: Boolean get() = attempted > 0 && failed == 0
     val isPartialSuccess: Boolean get() = succeeded > 0 && failed > 0
@@ -43,10 +51,12 @@ data class SyncRunResult(
             authFailure: Boolean,
             rateLimitFailure: Boolean = false,
             rateLimitRetryAfterSeconds: Long? = null,
+            sessionChanged: Boolean = false,
         ): SyncRunResult {
             val states = metricKeys.mapNotNull { key -> progress.stateForKey(key) }
             var succeeded = 0
             var failed = 0
+            var skipped = 0
             var records = 0
             val errors = mutableListOf<String>()
             for (state in states) {
@@ -59,6 +69,7 @@ data class SyncRunResult(
                         failed++
                         errors += state.message
                     }
+                    is SyncState.Skipped -> skipped++
                     else -> Unit
                 }
             }
@@ -72,6 +83,10 @@ data class SyncRunResult(
                 errorMessages = errors,
                 hadRateLimitFailure = rateLimitFailure,
                 rateLimitRetryAfterSeconds = rateLimitRetryAfterSeconds,
+                skipped = skipped,
+                // A fenced metric proves the session changed even if
+                // the caller sampled the session before it tripped.
+                sessionChanged = sessionChanged || skipped > 0,
             )
         }
     }

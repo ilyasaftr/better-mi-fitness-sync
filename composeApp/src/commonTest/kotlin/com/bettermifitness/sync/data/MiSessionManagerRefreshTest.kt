@@ -66,6 +66,60 @@ class MiSessionManagerRefreshTest {
         cUserId = "c-$userId",
     )
 
+    private fun session() = MiSessionManager(
+        credentialsStore = FakeCredentialsPort(null),
+        refreshWithPassToken = { current, _ -> current },
+    )
+
+    @Test
+    fun bindSession_logoutAndSameAccountRelogin_fenceTheOldBinding() {
+        val session = session()
+        // Nothing to bind while signed out.
+        assertNull(session.bindSession(null))
+        assertNull(session.bindSession("111"))
+
+        session.activate(creds("111", "pass-1"))
+        val bound = session.bindSession(null)!!
+        assertEquals("111", bound.userId)
+        assertTrue(session.isSessionCurrent(bound))
+        // A run queued for another account cannot bind this session.
+        assertNull(session.bindSession("222"))
+
+        // Logout fences the binding...
+        session.clear()
+        assertFalse(session.isSessionCurrent(bound))
+
+        // ...and a same-account re-login is a new generation, so the
+        // pre-logout binding stays fenced while a fresh bind works.
+        session.activate(creds("111", "pass-2"))
+        assertFalse(session.isSessionCurrent(bound))
+        val rebound = session.bindSession("111")!!
+        assertTrue(session.isSessionCurrent(rebound))
+    }
+
+    @Test
+    fun bindSession_sameAccountRefresh_keepsBindingCurrent() {
+        val session = session()
+        session.activate(creds("111", "pass-1"))
+        val bound = session.bindSession("111")!!
+
+        // Passport refresh / restore re-activates the same account:
+        // a run bound before it must keep writing.
+        session.activate(creds("111", "pass-2"))
+        assertTrue(session.isSessionCurrent(bound))
+    }
+
+    @Test
+    fun bindSession_accountSwitch_fencesTheOldBinding() {
+        val session = session()
+        session.activate(creds("111", "pass-1"))
+        val bound = session.bindSession("111")!!
+
+        session.activate(creds("222", "pass-other"))
+        assertFalse(session.isSessionCurrent(bound))
+        assertEquals("222", session.bindSession(null)?.userId)
+    }
+
     @Test
     fun refresh_logoutDuringPassportCall_doesNotResurrectSession() = runTest {
         val port = FakeCredentialsPort(creds("111", "pass-1"))
