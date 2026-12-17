@@ -437,12 +437,16 @@ struct LoginView: View {
                 .buttonStyle(PrimaryButtonStyle(enabled: canSubmitCaptcha))
                 .disabled(!canSubmitCaptcha)
 
-                Button(L10n.loginCaptchaRefresh) {
-                    store.refreshCaptcha()
+                // With no picture loaded, the image area already shows
+                // the refresh button; do not duplicate it here.
+                if store.captchaImage != nil {
+                    Button(L10n.loginCaptchaRefresh) {
+                        store.refreshCaptcha()
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Brand.primary)
+                    .disabled(store.isLoading || store.captchaLoading)
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Brand.primary)
-                .disabled(store.isLoading || store.captchaLoading)
 
                 if let err = store.errorMessage, !err.isEmpty {
                     errorBanner(err)

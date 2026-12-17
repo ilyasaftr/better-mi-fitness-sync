@@ -403,11 +403,9 @@ class LoginViewModel(
             uiState.update { it.copy(errorMessage = L10n.text(L10n.loginCaptchaEmpty)) }
             return
         }
+        // ick may be blank when Xiaomi sent none with the picture; the
+        // official SDK still submits the typed code in that case.
         val ick = uiState.value.captchaIck
-        if (ick.isBlank()) {
-            uiState.update { it.copy(errorMessage = L10n.text(L10n.loginCaptchaLoadFailed)) }
-            return
-        }
         viewModelScope.launch {
             uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
