@@ -15,6 +15,7 @@ import com.bettermifitness.sync.data.api.Vo2MaxSample
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.localstore.CloudIngestor
+import com.bettermifitness.sync.data.localstore.DestinationState
 import com.bettermifitness.sync.data.localstore.CloudRecordMapper
 import com.bettermifitness.sync.data.localstore.HealthDestinationWriter
 import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
@@ -43,6 +44,8 @@ class IngestPipelineTest {
 
     private class FakeHealthWriter : HealthSampleWriter, HealthRecordDeleter {
         val stepsWrites = mutableListOf<List<StepsRecord>>()
+        val spo2Writes = mutableListOf<List<SpO2Sample>>()
+        val deletedRefs = mutableListOf<HealthRecordRef>()
         var onStepsWrite: () -> Unit = {}
 
         override suspend fun writeSteps(records: List<StepsRecord>) {
@@ -55,7 +58,9 @@ class IngestPipelineTest {
         override suspend fun writeSleep(sessions: List<SleepSession>) = Unit
         override suspend fun writeDistance(samples: List<DistanceSample>) = Unit
         override suspend fun writeActiveCalories(samples: List<ActiveCaloriesSample>) = Unit
-        override suspend fun writeSpO2(samples: List<SpO2Sample>) = Unit
+        override suspend fun writeSpO2(samples: List<SpO2Sample>) {
+            spo2Writes += samples
+        }
         override suspend fun writeWeight(measurements: List<WeightMeasurement>) = Unit
         override suspend fun writeWorkouts(sessions: List<WorkoutSession>): Boolean = true
         override suspend fun writeBloodPressure(samples: List<BloodPressureSample>) = Unit
@@ -64,7 +69,10 @@ class IngestPipelineTest {
         override suspend fun writeHrv(samples: List<HrvSample>) = Unit
         override suspend fun deleteRecords(
             refs: List<HealthRecordRef>,
-        ): List<HealthRecordRef> = emptyList()
+        ): List<HealthRecordRef> {
+            deletedRefs += refs
+            return emptyList()
+        }
     }
 
     private fun syncRun(sessionCurrent: () -> Boolean) = SyncRunState(
@@ -179,6 +187,65 @@ class IngestPipelineTest {
             )
             assertEquals(0L, store.pendingCount("account-a"))
             assertEquals(1, fake.stepsWrites.single().size)
+        }
+    }
+
+    @Test
+    fun completeReplacement_retiresSourceDeletedRecord() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val pipe = pipeline(store, fake)
+            fun spo2Records(vararg offsets: Long) = CloudRecordMapper.spo2(
+                offsets.map { SpO2Sample(t + it, 98) },
+                now,
+                null,
+                source = SyncMethod.MI_CLOUD,
+            )
+            pipe.ingestAndDestinationWrite(
+                run = syncRun { true },
+                metricKey = "spo2",
+                fetchedCount = 2,
+                records = spo2Records(0, 3_600),
+            )
+            assertEquals(2, fake.spo2Writes.single().size)
+
+            // A plain re-ingest that omits a record deletes
+            // nothing: absence without a completeness proof is not
+            // a deletion.
+            pipe.ingestAndDestinationWrite(
+                run = syncRun { true },
+                metricKey = "spo2",
+                fetchedCount = 1,
+                records = spo2Records(0),
+            )
+            assertEquals(
+                DestinationState.WRITTEN,
+                store.recordWithDestination("account-a", "mifit-spo2-${t + 3_600}")?.state,
+            )
+            assertTrue(fake.deletedRefs.isEmpty())
+
+            // The authoritative replacement for the window retires
+            // the omitted record and deletes its Health copy.
+            pipe.ingestReplacementFamilyAndDestinationWrite(
+                run = syncRun { true },
+                metricKey = "spo2",
+                fetchedCount = 1,
+                replacements = listOf("spo2" to spo2Records(0)),
+                rangeStartSeconds = t - 3_600,
+                rangeEndExclusiveSeconds = t + 7_200,
+            )
+            assertEquals(
+                DestinationState.RETIRED,
+                store.recordWithDestination("account-a", "mifit-spo2-${t + 3_600}")?.state,
+            )
+            assertTrue(
+                fake.deletedRefs.any { "mifit-spo2-${t + 3_600}" in it.candidateIds },
+                "${fake.deletedRefs}",
+            )
+            assertEquals(
+                DestinationState.WRITTEN,
+                store.recordWithDestination("account-a", "mifit-spo2-$t")?.state,
+            )
         }
     }
 

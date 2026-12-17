@@ -291,25 +291,15 @@ class HealthRepository(
             val hrRows = if ("heart_rate" in enabled || "workouts" in enabled) {
                 async {
                     fetchSemaphore.withPermit {
-                        try {
-                            fetchAllByTime(run, "heart_rate", from, to)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
+                        guardedTracked { fetchAllByTimeTracked(run, "heart_rate", from, to) }
                     }
                 }
             } else null
             val hrManualRows = if ("heart_rate" in enabled || "workouts" in enabled) {
                 async {
                     fetchSemaphore.withPermit {
-                        try {
-                            fetchAllByTime(run, "single_heart_rate", from, to)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            emptyList()
+                        guardedTracked {
+                            fetchAllByTimeTracked(run, "single_heart_rate", from, to)
                         }
                     }
                 }
@@ -333,7 +323,9 @@ class HealthRepository(
             } else null
             val heartRate = if ("heart_rate" in enabled) {
                 async {
-                    syncHeartRate(run, hrRows!!, hrManualRows!!, hrManualLatest!!, sportWorkouts)
+                    syncHeartRate(
+                        run, hrRows!!, hrManualRows!!, hrManualLatest!!, sportWorkouts, from, to,
+                    )
                 }
             } else null
             val sleep = if ("sleep" in enabled) {
@@ -493,35 +485,51 @@ class HealthRepository(
             // periods must stay inside their window, so fetch by time.
             // Either way records ingest into the local store and Health
             // is written from the store, never directly.
+            var complete = false
             val rows = if (windowBound) {
-                fetchSemaphore.withPermit { fetchAllByTime(run, "resting_heart_rate", from, to) }
-                    .map { it.toRaw() }
+                val tracked = fetchSemaphore.withPermit {
+                    fetchAllByTimeTracked(run, "resting_heart_rate", from, to)
+                }
+                complete = tracked.complete
+                tracked.rows.map { it.toRaw() }
             } else {
+                // Latest-30 is a recency sample, never proof that an
+                // older value was deleted, so it never replaces.
                 val response = fetchSemaphore.withPermit {
                     run.api.getLatest("resting_heart_rate", limit = 30)
                 }
                 response.result?.dataList.orEmpty().map { it.toRaw() }
             }
             val samples = MiFitnessParsers.parseRestingHeartRateSamples(rows)
-            pipeline.ingestAndDestinationWrite(run,
-                CloudRecordMapper.METRIC_RESTING_HEART_RATE,
-                samples.size,
-                CloudRecordMapper.restingHeartRate(samples, observedAt(), null, source = run.source),
+            ingestMaybeReplacement(
+                run = run,
+                metricKey = CloudRecordMapper.METRIC_RESTING_HEART_RATE,
+                fetchedCount = samples.size,
+                records = CloudRecordMapper.restingHeartRate(
+                    samples, observedAt(), null, source = run.source,
+                ),
+                complete = complete,
+                from = from,
+                to = to,
             )
             samples.size
         }
     }
     private suspend fun syncHeartRate(
         run: SyncRunState,
-        hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
-        hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
+        hrRows: kotlinx.coroutines.Deferred<TrackedRows>,
+        hrManualRows: kotlinx.coroutines.Deferred<TrackedRows>,
         hrManualLatest: kotlinx.coroutines.Deferred<List<SleepEntry>>,
         sportWorkouts: SharedFetch<List<WorkoutSession>>?,
+        from: String,
+        to: String,
     ) {
         runMetric(run, "heartRate") {
+            val continuous = hrRows.await()
+            val manual = hrManualRows.await()
             val samples = MiFitnessParsers.parseHeartRateSamples(
-                hrRows.await().map { it.toRaw() } +
-                    hrManualRows.await().map { it.toRaw() } +
+                continuous.rows.map { it.toRaw() } +
+                    manual.rows.map { it.toRaw() } +
                     hrManualLatest.await().map { it.toRaw() },
             )
             // Carve background samples a workout heart-rate series
@@ -571,10 +579,23 @@ class HealthRepository(
             val kept = normalized.filterNot { sample ->
                 windows.any { it.contains(sample.timestamp) }
             }
-            pipeline.ingestAndDestinationWrite(run,
-                CloudRecordMapper.METRIC_HEART_RATE,
-                samples.size,
-                CloudRecordMapper.heartRate(kept, observedAt(), null, source = run.source),
+            // Deletion propagation: only when both by-time streams
+            // paginated to completion is the kept set authoritative
+            // for the window, so a sample the source deleted (or a
+            // carved sample) retires. The manual latest rows are
+            // extras on top and never weaken that proof. A failed
+            // or truncated stream ingests plainly and deletes
+            // nothing.
+            ingestMaybeReplacement(
+                run = run,
+                metricKey = CloudRecordMapper.METRIC_HEART_RATE,
+                fetchedCount = samples.size,
+                records = CloudRecordMapper.heartRate(
+                    kept, observedAt(), null, source = run.source,
+                ),
+                complete = continuous.complete && manual.complete,
+                from = from,
+                to = to,
             )
             samples.size
         }
@@ -911,13 +932,11 @@ class HealthRepository(
     private suspend fun syncSpO2(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
         runMetric(run, "spo2") {
             // Continuous stream plus legacy manual spot checks (APK ManualSpo2).
-            val byTime = fetchSemaphore.withPermit { fetchAllByTime(run, "spo2", from, to) }
-                .map { it.toRaw() }
-            val manualByTime = try {
-                fetchSemaphore.withPermit { fetchAllByTime(run, "single_spo2", from, to) }
-                    .map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
+            val byTime = fetchSemaphore.withPermit {
+                fetchAllByTimeTracked(run, "spo2", from, to)
+            }
+            val manualByTime = fetchSemaphore.withPermit {
+                guardedTracked { fetchAllByTimeTracked(run, "single_spo2", from, to) }
             }
             val manualLatest = if (windowBound) {
                 emptyList()
@@ -931,11 +950,20 @@ class HealthRepository(
                     emptyList()
                 }
             }
-            val samples = MiFitnessParsers.parseSpO2Samples(byTime + manualByTime + manualLatest)
-            pipeline.ingestAndDestinationWrite(run,
-                CloudRecordMapper.METRIC_SPO2,
-                samples.size,
-                CloudRecordMapper.spo2(samples, observedAt(), null, source = run.source),
+            val samples = MiFitnessParsers.parseSpO2Samples(
+                byTime.rows.map { it.toRaw() } +
+                    manualByTime.rows.map { it.toRaw() } + manualLatest,
+            )
+            ingestMaybeReplacement(
+                run = run,
+                metricKey = CloudRecordMapper.METRIC_SPO2,
+                fetchedCount = samples.size,
+                records = CloudRecordMapper.spo2(
+                    samples, observedAt(), null, source = run.source,
+                ),
+                complete = byTime.complete && manualByTime.complete,
+                from = from,
+                to = to,
             )
             samples.size
         }
@@ -949,15 +977,22 @@ class HealthRepository(
      */
     private suspend fun syncWeightWindow(run: SyncRunState, from: String, to: String) {
         runMetric(run, "weight") {
-            val rows = fetchSemaphore.withPermit { fetchAllByTime(run, "weight", from, to) }
-                .map { it.toRaw() }
+            val tracked = fetchSemaphore.withPermit {
+                fetchAllByTimeTracked(run, "weight", from, to)
+            }
             val measurements = HealthDataNormalizer.normalizeWeight(
-                MiFitnessParsers.parseWeightMeasurements(rows),
+                MiFitnessParsers.parseWeightMeasurements(tracked.rows.map { it.toRaw() }),
             )
-            pipeline.ingestAndDestinationWrite(run,
-                CloudRecordMapper.METRIC_WEIGHT,
-                measurements.size,
-                CloudRecordMapper.weight(measurements, observedAt(), null, source = run.source),
+            ingestMaybeReplacement(
+                run = run,
+                metricKey = CloudRecordMapper.METRIC_WEIGHT,
+                fetchedCount = measurements.size,
+                records = CloudRecordMapper.weight(
+                    measurements, observedAt(), null, source = run.source,
+                ),
+                complete = tracked.complete,
+                from = from,
+                to = to,
             )
             measurements.size
         }
@@ -1066,15 +1101,22 @@ class HealthRepository(
     private suspend fun syncWorkouts(
         run: SyncRunState,
         sportWorkouts: SharedFetch<List<WorkoutSession>>,
-        hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
-        hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
+        hrRows: kotlinx.coroutines.Deferred<TrackedRows>,
+        hrManualRows: kotlinx.coroutines.Deferred<TrackedRows>,
         syncedState: Result<BoundSyncedWorkoutState>,
     ) {
         runMetric(run, "workouts") {
             val parsed = sportWorkouts.get()
             // Shared HR rows including manual spot checks — attach when FDS is sparse.
+            // No deletion propagation for workouts: the sport fetch
+            // paginates without a completeness signal the caller can
+            // trust, unchanged workouts are skipped by mark, and a
+            // workout's Health copies span sub-records (heart rate,
+            // steps, distance) the deleter cannot yet remove as one.
+            // Absence here is not proof of deletion.
             val hrSamples = MiFitnessParsers.parseHeartRateSamples(
-                hrRows.await().map { it.toRaw() } + hrManualRows.await().map { it.toRaw() },
+                hrRows.await().rows.map { it.toRaw() } +
+                    hrManualRows.await().rows.map { it.toRaw() },
             )
             workoutSyncer.processWorkouts(run, parsed, hrSamples, syncedState)
         }
@@ -1086,13 +1128,13 @@ class HealthRepository(
             // live behind get_medical_data_by_time / get_latest_medical_data, same
             // BloodPressureItem shape). Medical endpoints may 404 for regions/users
             // without medical data — fall back to fitness-only.
-            val fitness = fetchSemaphore.withPermit { fetchAllByTime(run, "blood_pressure", from, to) }
-                .map { it.toRaw() }
-            val medicalByTime = try {
-                fetchSemaphore.withPermit { fetchAllMedicalByTime(run, "mc_blood_pressure", from, to) }
-                    .map { it.toRaw() }
-            } catch (_: Exception) {
-                emptyList()
+            val fitness = fetchSemaphore.withPermit {
+                fetchAllByTimeTracked(run, "blood_pressure", from, to)
+            }
+            val medicalByTime = fetchSemaphore.withPermit {
+                guardedTracked {
+                    fetchAllMedicalByTimeTracked(run, "mc_blood_pressure", from, to)
+                }
             }
             val medicalLatest = if (windowBound) {
                 emptyList()
@@ -1107,11 +1149,23 @@ class HealthRepository(
                     emptyList()
                 }
             }
-            val samples = MiFitnessParsers.parseBloodPressureSamples(fitness + medicalByTime + medicalLatest)
-            pipeline.ingestAndDestinationWrite(run,
-                CloudRecordMapper.METRIC_BLOOD_PRESSURE,
-                samples.size,
-                CloudRecordMapper.bloodPressure(samples, observedAt(), null, source = run.source),
+            val samples = MiFitnessParsers.parseBloodPressureSamples(
+                fitness.rows.map { it.toRaw() } +
+                    medicalByTime.rows.map { it.toRaw() } + medicalLatest,
+            )
+            // A medical endpoint that rejects (regions without
+            // medical data) makes the fetch incomplete, so medical
+            // records never retire on its absence.
+            ingestMaybeReplacement(
+                run = run,
+                metricKey = CloudRecordMapper.METRIC_BLOOD_PRESSURE,
+                fetchedCount = samples.size,
+                records = CloudRecordMapper.bloodPressure(
+                    samples, observedAt(), null, source = run.source,
+                ),
+                complete = fitness.complete && medicalByTime.complete,
+                from = from,
+                to = to,
             )
             samples.size
         }
@@ -1121,29 +1175,45 @@ class HealthRepository(
         runMetric(run, "temperature") {
             // Prefer by-time series; also merge manual single_temperature latest if present.
             val byTime = fetchSemaphore.withPermit {
-                fetchAllByTime(run, "temperature_characteristic", from, to)
-            }.map { it.toRaw() }
-            // Manual spot checks by time in history windows (latest
-            // would only return recent rows and miss older ones).
-            val manual: List<RawFitnessEntry> = try {
-                fetchSemaphore.withPermit {
-                    if (windowBound) {
-                        fetchAllByTime(run, "single_temperature", from, to).map { it.toRaw() }
-                    } else {
+                fetchAllByTimeTracked(run, "temperature_characteristic", from, to)
+            }
+            // Manual spot checks by time in every window, with the
+            // latest rows as extras on regular sync: absence in a
+            // latest-30 sample proves nothing, so deletion needs
+            // the by-time stream complete like the other metrics.
+            val manualByTime = fetchSemaphore.withPermit {
+                guardedTracked {
+                    fetchAllByTimeTracked(run, "single_temperature", from, to)
+                }
+            }
+            val manualLatest: List<RawFitnessEntry> = if (windowBound) {
+                emptyList()
+            } else {
+                try {
+                    fetchSemaphore.withPermit {
                         run.api.getLatest("single_temperature", limit = 30)
                             .result?.dataList.orEmpty().map { it.toRaw() }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
             }
-            val samples = MiFitnessParsers.parseTemperatureSamples(byTime + manual)
-            pipeline.ingestAndDestinationWrite(run,
-                CloudRecordMapper.METRIC_TEMPERATURE,
-                samples.size,
-                CloudRecordMapper.temperature(samples, observedAt(), null, source = run.source),
+            val samples = MiFitnessParsers.parseTemperatureSamples(
+                byTime.rows.map { it.toRaw() } +
+                    manualByTime.rows.map { it.toRaw() } + manualLatest,
+            )
+            ingestMaybeReplacement(
+                run = run,
+                metricKey = CloudRecordMapper.METRIC_TEMPERATURE,
+                fetchedCount = samples.size,
+                records = CloudRecordMapper.temperature(
+                    samples, observedAt(), null, source = run.source,
+                ),
+                complete = byTime.complete && manualByTime.complete,
+                from = from,
+                to = to,
             )
             samples.size
         }
@@ -1152,8 +1222,8 @@ class HealthRepository(
     private suspend fun syncVo2Max(run: SyncRunState, from: String, to: String, windowBound: Boolean = false) {
         runMetric(run, "vo2Max") {
             val byTime = fetchSemaphore.withPermit {
-                fetchAllByTime(run, "vo2_max", from, to)
-            }.map { it.toRaw() }
+                fetchAllByTimeTracked(run, "vo2_max", from, to)
+            }
             val latest = if (windowBound) {
                 emptyList()
             } else {
@@ -1167,11 +1237,19 @@ class HealthRepository(
                     emptyList()
                 }
             }
-            val samples = MiFitnessParsers.parseVo2MaxSamples(byTime + latest)
-            pipeline.ingestAndDestinationWrite(run,
-                CloudRecordMapper.METRIC_VO2_MAX,
-                samples.size,
-                CloudRecordMapper.vo2Max(samples, observedAt(), null, source = run.source),
+            val samples = MiFitnessParsers.parseVo2MaxSamples(
+                byTime.rows.map { it.toRaw() } + latest,
+            )
+            ingestMaybeReplacement(
+                run = run,
+                metricKey = CloudRecordMapper.METRIC_VO2_MAX,
+                fetchedCount = samples.size,
+                records = CloudRecordMapper.vo2Max(
+                    samples, observedAt(), null, source = run.source,
+                ),
+                complete = byTime.complete,
+                from = from,
+                to = to,
             )
             samples.size
         }
@@ -1181,12 +1259,79 @@ class HealthRepository(
         syncProgress.value = SyncProgress()
     }
 
+    /**
+     * Rows from one by-time stream plus whether pagination proved
+     * the stream complete for the window. Deletion propagation
+     * trusts absence only when [complete] is true for every stream
+     * feeding a metric; a failed or truncated stream still ingests
+     * what it got and deletes nothing.
+     */
+    private class TrackedRows(
+        val rows: List<HeartRateEntry>,
+        val complete: Boolean,
+    )
+
+    /** A guarded sub-stream: failure means empty and incomplete. */
+    private suspend fun guardedTracked(
+        block: suspend () -> TrackedRows,
+    ): TrackedRows = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        TrackedRows(emptyList(), complete = false)
+    }
+
+    /**
+     * Ingests [records] as the authoritative set for the window
+     * when the fetch was provably complete, retiring stored records
+     * the source no longer returns; otherwise ingests plainly.
+     * The replacement range is the open interval (from, to): the
+     * server boundary inclusivity is not documented, so a record
+     * exactly on either edge never retires on this run and is
+     * judged again once a later window puts it in the interior.
+     * Sleep, HRV, and workouts never come through here: their
+     * fetches merge latest samples, guarded sub-streams, and
+     * parser dedupe, so absence is not proof of deletion.
+     */
+    private suspend fun ingestMaybeReplacement(
+        run: SyncRunState,
+        metricKey: String,
+        fetchedCount: Int,
+        records: List<LocalHealthRecord>,
+        complete: Boolean,
+        from: String,
+        to: String,
+    ) {
+        if (!complete) {
+            pipeline.ingestAndDestinationWrite(run, metricKey, fetchedCount, records)
+            return
+        }
+        pipeline.ingestReplacementFamilyAndDestinationWrite(
+            run = run,
+            metricKey = metricKey,
+            fetchedCount = fetchedCount,
+            replacements = CloudRecordMapper.familyMetrics(metricKey).map { storeMetric ->
+                storeMetric to records.filter { it.metric == storeMetric }
+            },
+            rangeStartSeconds = Instant.parse(from).epochSeconds + 1,
+            rangeEndExclusiveSeconds = Instant.parse(to).epochSeconds,
+        )
+    }
+
     private suspend fun fetchAllByTime(
         run: SyncRunState,
         key: String,
         from: String,
         to: String,
-    ): List<HeartRateEntry> {
+    ): List<HeartRateEntry> = fetchAllByTimeTracked(run, key, from, to).rows
+
+    private suspend fun fetchAllByTimeTracked(
+        run: SyncRunState,
+        key: String,
+        from: String,
+        to: String,
+    ): TrackedRows {
         // Fetch the complete oldest hour before replacing legacy hourly activity records.
         val activity = key == "steps" || key == "calories"
         val queryFrom = if (activity) activityFrom(from) else from
@@ -1195,18 +1340,20 @@ class HealthRepository(
         // No page cap, same as the official app: follow next_key until
         // the server says there is no more. A repeated cursor stops the
         // loop so a misbehaving server cannot spin forever; activity
-        // data treats that as incomplete instead of silently truncating.
+        // data treats that as incomplete instead of silently truncating,
+        // and every other stream reports itself incomplete so absence
+        // in it never deletes a stored record.
         while (true) {
             val res = run.api.getDataByTime(key, queryFrom, to, next).result
             if (res == null) {
                 check(!activity) { "Missing $key data page" }
-                return all
+                return TrackedRows(all, complete = false)
             }
             all += res.dataList
-            if (!res.hasMore) return all
+            if (!res.hasMore) return TrackedRows(all, complete = true)
             if (res.nextKey.isNullOrEmpty() || res.nextKey == next) {
                 check(!activity) { "Missing $key page cursor" }
-                return all
+                return TrackedRows(all, complete = false)
             }
             next = res.nextKey
         }
@@ -1217,21 +1364,24 @@ class HealthRepository(
         return Instant.fromEpochSeconds(start - start.mod(3600L)).toString()
     }
 
-    private suspend fun fetchAllMedicalByTime(
+    private suspend fun fetchAllMedicalByTimeTracked(
         run: SyncRunState,
         key: String,
         from: String,
         to: String,
-    ): List<HeartRateEntry> {
+    ): TrackedRows {
         val all = mutableListOf<HeartRateEntry>()
         var next: String? = null
         while (true) {
-            val res = run.api.getMedicalDataByTime(key, from, to, next).result ?: break
+            val res = run.api.getMedicalDataByTime(key, from, to, next).result
+                ?: return TrackedRows(all, complete = false)
             all += res.dataList
-            if (!res.hasMore || res.nextKey.isNullOrEmpty() || res.nextKey == next) break
+            if (!res.hasMore) return TrackedRows(all, complete = true)
+            if (res.nextKey.isNullOrEmpty() || res.nextKey == next) {
+                return TrackedRows(all, complete = false)
+            }
             next = res.nextKey
         }
-        return all
     }
 
     override suspend fun hasHistoryDataBefore(

@@ -440,3 +440,19 @@ WHERE health_record.accountId = :accountId
   AND record_destination.state = 'WRITTEN'
   AND health_record.timestampSeconds >= :fromSeconds
   AND health_record.timestampSeconds < :toExclusiveSeconds;
+
+-- Written sibling records of a metric family at given timestamps,
+-- for rewriting a combined Health record (blood pressure,
+-- temperature, weight composition) after a retirement delete
+-- removed it along with the retired companion value.
+getWrittenFingerprintsByMetricsAtTimestamps:
+SELECT health_record.fingerprint
+FROM health_record
+JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = :accountId
+  AND health_record.metric IN :metrics
+  AND record_destination.destination = :destination
+  AND record_destination.state = 'WRITTEN'
+  AND health_record.timestampSeconds IN :timestamps;

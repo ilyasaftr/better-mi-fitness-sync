@@ -990,6 +990,125 @@ class HealthDestinationWriterTest {
         }
     }
 
+    @Test
+    fun sourceDeletedHeartRateSample_retiresAndRewritesWindow() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.heartRate(
+                    listOf(
+                        HeartRateSample(t, 70),
+                        HeartRateSample(t + 60, 72),
+                        HeartRateSample(t + 120, 74),
+                        // Outside the replacement range below.
+                        HeartRateSample(t + 7_200, 68),
+                    ),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            writer.writePending("account-a", setOf("heart_rate"))
+
+            // A provably complete fetch no longer returns the
+            // middle sample: it retires unflagged (a source
+            // deletion, not workout suppression), its Health copy
+            // is deleted, and the window rewrites with survivors.
+            // The sample outside the range is untouched.
+            store.replaceRange(
+                accountId = "account-a",
+                metric = "heart_rate",
+                rangeStartSeconds = t - 3_600,
+                rangeEndExclusiveSeconds = t + 3_600,
+                records = CloudRecordMapper.heartRate(
+                    listOf(HeartRateSample(t, 70), HeartRateSample(t + 120, 74)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            val result = writer.writePending("account-a", setOf("heart_rate"))
+            assertEquals(0, result.failed)
+            val deleted = store.recordWithDestination("account-a", "mifit-hr-${t + 60}")
+            assertEquals(DestinationState.RETIRED, deleted?.state)
+            assertEquals(
+                0L,
+                deleted!!.record.flags and
+                    CloudRecordMapper.FLAG_SUPPRESSED_BY_WORKOUT_HR,
+            )
+            assertTrue(
+                fake.deletedRefs.any { "mifit-hr-${t + 60}" in it.candidateIds },
+                "${fake.deletedRefs}",
+            )
+            assertEquals(
+                listOf(t, t + 120),
+                fake.heartRateWrites.last().map { it.timestamp },
+            )
+            assertEquals(
+                DestinationState.WRITTEN,
+                store.recordWithDestination("account-a", "mifit-hr-${t + 7_200}")?.state,
+            )
+        }
+    }
+
+    @Test
+    fun deletedBloodPressurePulse_siblingsRewriteWithoutIt() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            fake.unsupportedMetrics = setOf("blood_pressure_pulse")
+            val writer = writer(store, fake)
+            val family = CloudRecordMapper.familyMetrics("blood_pressure")
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.bloodPressure(
+                    listOf(BloodPressureSample(t, 120, 80, pulseBpm = 62)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            writer.writePending("account-a", family)
+            assertEquals(62, fake.bloodPressureWrites.single().single().pulseBpm)
+
+            // The source drops the pulse but keeps the reading. The
+            // pulse record retires; deleting by the shared blood
+            // pressure ID removes the combined Health record, so
+            // systolic and diastolic rewrite it without the pulse.
+            val kept = CloudRecordMapper.bloodPressure(
+                listOf(BloodPressureSample(t, 120, 80)),
+                now,
+                null,
+                source = SyncMethod.MI_CLOUD,
+            )
+            for (storeMetric in family) {
+                store.replaceRange(
+                    accountId = "account-a",
+                    metric = storeMetric,
+                    rangeStartSeconds = t - 3_600,
+                    rangeEndExclusiveSeconds = t + 3_600,
+                    records = kept.filter { it.metric == storeMetric },
+                )
+            }
+            val result = writer.writePending("account-a", family)
+            assertEquals(0, result.failed)
+            assertEquals(
+                DestinationState.RETIRED,
+                store.recordWithDestination("account-a", "mifit-bp-$t:pulse")?.state,
+            )
+            val rewritten = fake.bloodPressureWrites.last().single()
+            assertEquals(120, rewritten.systolicMmhg)
+            assertEquals(80, rewritten.diastolicMmhg)
+            assertEquals(null, rewritten.pulseBpm)
+            assertEquals(
+                DestinationState.WRITTEN,
+                store.recordWithDestination("account-a", "mifit-bp-$t:sys")?.state,
+            )
+            assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
     private fun workoutWithHeartRate(
         series: List<WorkoutTimedSample>,
     ) = CloudRecordMapper.workout(

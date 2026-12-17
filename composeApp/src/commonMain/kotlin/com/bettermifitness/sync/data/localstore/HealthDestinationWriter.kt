@@ -454,33 +454,77 @@ class HealthDestinationWriter(
             "destination-retire metrics=${familyMetrics.sorted()} " +
                 "retired=${confirmed.size} pending=${retirePending.size - confirmed.size}",
         )
-        // Only windows whose retirements all confirmed requeue
-        // their siblings: rewriting while a retired sample is still
-        // in the window record would race the retry of its delete,
-        // which would then remove the rewritten window. The old
-        // window record still holds the siblings until then.
-        val requeued = if (CloudRecordMapper.METRIC_HEART_RATE in familyMetrics) {
-            val stillPendingWindows = store.retirePending(
+        return RetirementOutcome(
+            sessionChanged = false,
+            requeuedFingerprints = requeueRetirementSiblings(
                 accountId,
-                setOf(CloudRecordMapper.METRIC_HEART_RATE),
-            ).map { HealthRecordIds.heartRateWindowStart(it.record.timestampSeconds) }
+                familyMetrics,
+                confirmed,
+            ),
+        )
+    }
+
+    /**
+     * Requeues surviving siblings of confirmed retirements whose
+     * Health record is shared: the Android heart-rate window a
+     * retired sample belonged to, and the combined blood-pressure,
+     * temperature, or weight record a retired companion value was
+     * deleted with. Only groups whose retirements all confirmed
+     * requeue: rewriting while a retired record still shares the
+     * Health record would race the retry of its delete, which
+     * would then remove the rewritten record. The old record still
+     * holds the siblings until then.
+     */
+    private suspend fun requeueRetirementSiblings(
+        accountId: String,
+        familyMetrics: Set<String>,
+        confirmed: List<PendingDestinationRecord>,
+    ): Set<String> {
+        if (confirmed.isEmpty()) return emptySet()
+        val stillPending = store.retirePending(accountId, familyMetrics)
+        val requeued = mutableSetOf<String>()
+        if (CloudRecordMapper.METRIC_HEART_RATE in familyMetrics) {
+            val stillPendingWindows = stillPending
+                .filter { it.record.metric == CloudRecordMapper.METRIC_HEART_RATE }
+                .map { HealthRecordIds.heartRateWindowStart(it.record.timestampSeconds) }
                 .toSet()
             val windows = confirmed
                 .filter { it.record.metric == CloudRecordMapper.METRIC_HEART_RATE }
                 .map { HealthRecordIds.heartRateWindowStart(it.record.timestampSeconds) }
                 .filterNot { it in stillPendingWindows }
-            if (windows.isEmpty()) {
-                emptyList()
-            } else {
-                store.requeueWrittenHeartRateWindows(accountId, windows)
+            if (windows.isNotEmpty()) {
+                requeued += store.requeueWrittenHeartRateWindows(accountId, windows)
             }
-        } else {
-            emptyList()
         }
-        return RetirementOutcome(
-            sessionChanged = false,
-            requeuedFingerprints = requeued.toSet(),
+        val stillPendingTimestamps = stillPending
+            .groupBy { CloudRecordMapper.familyOf(it.record.metric) }
+            .mapValues { (_, items) ->
+                items.map { it.record.timestampSeconds }.toSet()
+            }
+        val combinedFamilies = setOf(
+            CloudRecordMapper.METRIC_WEIGHT,
+            CloudRecordMapper.METRIC_BLOOD_PRESSURE,
+            CloudRecordMapper.METRIC_TEMPERATURE,
         )
+        val confirmedByFamily = confirmed
+            .filter {
+                CloudRecordMapper.familyOf(it.record.metric) in combinedFamilies
+            }
+            .groupBy { CloudRecordMapper.familyOf(it.record.metric) }
+        for ((family, items) in confirmedByFamily) {
+            val timestamps = items.map { it.record.timestampSeconds }
+                .filterNot {
+                    it in stillPendingTimestamps[family].orEmpty()
+                }
+            if (timestamps.isNotEmpty()) {
+                requeued += store.requeueWrittenSiblings(
+                    accountId = accountId,
+                    metrics = CloudRecordMapper.familyMetrics(family),
+                    timestamps = timestamps,
+                )
+            }
+        }
+        return requeued
     }
 
     /**

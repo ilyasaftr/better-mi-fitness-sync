@@ -169,3 +169,38 @@ suspend fun LocalHealthRecordStore.requeueWrittenHeartRateWindows(
     }
     requeued
 }
+
+/**
+ * Requeues WRITTEN sibling records of a metric family at the given
+ * timestamps. Combined Health records (one blood-pressure record
+ * for systolic, diastolic and pulse) are deleted by the shared ID
+ * when one companion retires, so the surviving companions must
+ * rewrite the record without it. Returns the requeued fingerprints.
+ */
+suspend fun LocalHealthRecordStore.requeueWrittenSiblings(
+    accountId: String,
+    metrics: Set<String>,
+    timestamps: Collection<Long>,
+    destination: RecordDestination = RecordDestination.HEALTH,
+): List<String> = mutex.withLock {
+    if (metrics.isEmpty() || timestamps.isEmpty()) {
+        emptyList()
+    } else {
+        val fingerprints = queries.getWrittenFingerprintsByMetricsAtTimestamps(
+            accountId = accountId,
+            metrics = metrics,
+            destination = destination.name,
+            timestamps = timestamps.distinct(),
+        ).executeAsList()
+        queries.transaction {
+            for (fingerprint in fingerprints) {
+                queries.resetDestinationToPending(
+                    accountId,
+                    fingerprint,
+                    destination.name,
+                )
+            }
+        }
+        fingerprints
+    }
+}
