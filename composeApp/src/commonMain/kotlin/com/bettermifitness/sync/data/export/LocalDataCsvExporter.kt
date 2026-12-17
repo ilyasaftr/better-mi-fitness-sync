@@ -230,7 +230,7 @@ object LocalDataCsvExporter {
             "weight.csv",
             listOf("timestamp_utc", "timezone_offset") + columns + listOf("source"),
         )
-        for ((timestamp, siblings) in records.groupBy { it.timestampSeconds }.toSortedMap()) {
+        for ((timestamp, siblings) in records.groupBy { it.timestampSeconds }.entries.sortedBy { it.key }) {
             val byMetric = siblings.associateBy { it.metric }
             val cells = mutableListOf(
                 isoUtc(timestamp),
@@ -254,7 +254,7 @@ object LocalDataCsvExporter {
                 "diastolic_mmhg", "pulse_bpm", "source",
             ),
         )
-        for ((timestamp, siblings) in records.groupBy { it.timestampSeconds }.toSortedMap()) {
+        for ((timestamp, siblings) in records.groupBy { it.timestampSeconds }.entries.sortedBy { it.key }) {
             val byMetric = siblings.associateBy { it.metric }
             csv.row(
                 isoUtc(timestamp),
@@ -277,7 +277,7 @@ object LocalDataCsvExporter {
                 "skin_temperature_celsius", "source",
             ),
         )
-        for ((timestamp, siblings) in records.groupBy { it.timestampSeconds }.toSortedMap()) {
+        for ((timestamp, siblings) in records.groupBy { it.timestampSeconds }.entries.sortedBy { it.key }) {
             val byMetric = siblings.associateBy { it.metric }
             csv.row(
                 isoUtc(timestamp),
