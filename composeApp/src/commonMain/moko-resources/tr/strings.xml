@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Yalnızca bu uygulamanın yerel kopyasını siler. %s ve Mi Fitness verileri kalır. Senkron aralığı dışındaki kayıtlar yalnızca o dönem yeniden senkronize edildiğinde döner.</string>
     <string name="settings_local_data_erased">Yerel veriler silindi</string>
     <string name="settings_erase_local_data_failed">Yerel veriler silinemedi. Tekrar deneyin.</string>
+    <string name="settings_export_local_data">Yerel verileri dışa aktar (CSV)</string>
+    <string name="settings_export_local_data_detail">Bu cihazda saklanan tüm senkronize kayıtları içeren CSV dosyalarından oluşan bir zip kaydedin. Hiçbir şey yüklenmez.</string>
+    <string name="settings_exporting_local_data">Dışa aktarma hazırlanıyor…</string>
+    <string name="settings_export_local_data_empty">Henüz dışa aktarılacak yerel kayıt yok.</string>
+    <string name="settings_export_local_data_failed">Yerel veriler dışa aktarılamadı. Tekrar deneyin.</string>
     <string name="common_cancel">İptal</string>
     <string name="settings_section_appearance">Görünüm</string>
     <string name="settings_dynamic_color">Dinamik renk</string>

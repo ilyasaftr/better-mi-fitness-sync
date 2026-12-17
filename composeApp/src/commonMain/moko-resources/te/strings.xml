@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">ఈ యాప్ స్థానిక కాపీని మాత్రమే తొలగిస్తుంది. %s మరియు Mi Fitness డేటా ఉంటుంది. మీ సింక్ పరిధి వెలుపల రికార్డులు ఆ కాలం మళ్లీ సింక్ అయినప్పుడు మాత్రమే తిరిగి వస్తాయి.</string>
     <string name="settings_local_data_erased">స్థానిక డేటా తుడిచేయబడింది</string>
     <string name="settings_erase_local_data_failed">స్థానిక డేటా తుడిచేయలేకపోయింది. మళ్లీ ప్రయత్నించండి.</string>
+    <string name="settings_export_local_data">స్థానిక డేటాను ఎగుమతి చేయండి (CSV)</string>
+    <string name="settings_export_local_data_detail">ఈ పరికరంలో నిల్వ చేయబడిన అన్ని సమకాలీకరించబడిన రికార్డులతో CSV ఫైల్‌ల zip ను సేవ్ చేయండి. ఏదీ అప్‌లోడ్ చేయబడదు.</string>
+    <string name="settings_exporting_local_data">ఎగుమతి సిద్ధమవుతోంది…</string>
+    <string name="settings_export_local_data_empty">ఎగుమతి చేయడానికి ఇంకా స్థానిక రికార్డులు లేవు.</string>
+    <string name="settings_export_local_data_failed">స్థానిక డేటాను ఎగుమతి చేయలేకపోయింది. మళ్లీ ప్రయత్నించండి.</string>
     <string name="common_cancel">రద్దు చేయండి</string>
     <string name="settings_section_appearance">రూపం</string>
     <string name="settings_dynamic_color">డైనమిక్ రంగు</string>

@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Elimina solo la copia locale di questa app. I dati di %s e Mi Fitness restano. I record fuori dal tuo intervallo tornano solo quando quel periodo viene risincronizzato.</string>
     <string name="settings_local_data_erased">Dati locali cancellati</string>
     <string name="settings_erase_local_data_failed">Impossibile cancellare i dati locali. Riprova.</string>
+    <string name="settings_export_local_data">Esporta dati locali (CSV)</string>
+    <string name="settings_export_local_data_detail">Salva uno zip di file CSV con tutti i record sincronizzati archiviati su questo dispositivo. Non viene caricato nulla.</string>
+    <string name="settings_exporting_local_data">Preparazione dell’esportazione…</string>
+    <string name="settings_export_local_data_empty">Nessun record locale da esportare per ora.</string>
+    <string name="settings_export_local_data_failed">Impossibile esportare i dati locali. Riprova.</string>
     <string name="common_cancel">Annulla</string>
     <string name="settings_section_appearance">Aspetto</string>
     <string name="settings_dynamic_color">Colore dinamico</string>

@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Видаляє лише локальну копію цього застосунку. Дані %s та Mi Fitness залишаються. Записи поза діапазоном синхронізації повернуться лише тоді, коли цей період синхронізується знову.</string>
     <string name="settings_local_data_erased">Локальні дані стерто</string>
     <string name="settings_erase_local_data_failed">Не вдалося стерти локальні дані. Спробуйте ще раз.</string>
+    <string name="settings_export_local_data">Експортувати локальні дані (CSV)</string>
+    <string name="settings_export_local_data_detail">Збережіть zip-архів із CSV-файлами з усіма синхронізованими записами на цьому пристрої. Нічого не завантажується.</string>
+    <string name="settings_exporting_local_data">Підготовка експорту…</string>
+    <string name="settings_export_local_data_empty">Поки немає локальних записів для експорту.</string>
+    <string name="settings_export_local_data_failed">Не вдалося експортувати локальні дані. Спробуйте ще раз.</string>
     <string name="common_cancel">Скасувати</string>
     <string name="settings_section_appearance">Вигляд</string>
     <string name="settings_dynamic_color">Динамічний колір</string>

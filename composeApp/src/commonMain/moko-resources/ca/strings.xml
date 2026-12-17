@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Només esborra la còpia local d\'aquesta app. Les dades de %s i Mi Fitness romanen. Els registres fora del teu interval de sincronització només tornen quan aquest període es sincronitza de nou.</string>
     <string name="settings_local_data_erased">Dades locals esborrades</string>
     <string name="settings_erase_local_data_failed">No s\'han pogut esborrar les dades locals. Torna-ho a provar.</string>
+    <string name="settings_export_local_data">Exporta les dades locals (CSV)</string>
+    <string name="settings_export_local_data_detail">Desa un zip de fitxers CSV amb tots els registres sincronitzats guardats en aquest dispositiu. No es puja res.</string>
+    <string name="settings_exporting_local_data">S’està preparant l’exportació…</string>
+    <string name="settings_export_local_data_empty">Encara no hi ha registres locals per exportar.</string>
+    <string name="settings_export_local_data_failed">No s’han pogut exportar les dades locals. Torna-ho a provar.</string>
     <string name="common_cancel">Cancel·la</string>
     <string name="settings_section_appearance">Aparença</string>
     <string name="settings_dynamic_color">Color dinàmic</string>

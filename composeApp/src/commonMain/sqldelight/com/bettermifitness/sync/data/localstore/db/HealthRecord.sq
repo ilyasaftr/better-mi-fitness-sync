@@ -415,3 +415,17 @@ SET externalId = :externalId
 WHERE accountId = :accountId
   AND recordFingerprint = :recordFingerprint
   AND destination = :destination;
+
+-- Every live record of one account for the local CSV export, oldest
+-- first. Retired tombstones are excluded, matching the record count;
+-- account-bound, so another account on the same device never leaks in.
+getExportRecords:
+SELECT health_record.*
+FROM health_record
+LEFT JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = ?
+  AND (record_destination.state IS NULL
+       OR record_destination.state NOT IN ('RETIRE_PENDING', 'RETIRED'))
+ORDER BY health_record.timestampSeconds, health_record.metric;

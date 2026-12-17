@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">فقط نسخه محلی این برنامه را حذف می‌کند. داده‌های %s و Mi Fitness می‌مانند. رکوردهای خارج از بازه همگام‌سازی فقط وقتی برمی‌گردند که آن دوره دوباره همگام شود.</string>
     <string name="settings_local_data_erased">داده‌های محلی پاک شد</string>
     <string name="settings_erase_local_data_failed">داده‌های محلی پاک نشد. دوباره تلاش کنید.</string>
+    <string name="settings_export_local_data">برون‌بری داده‌های محلی (CSV)</string>
+    <string name="settings_export_local_data_detail">یک فایل zip از فایل‌های CSV با همه رکوردهای همگام‌سازی‌شده ذخیره‌شده در این دستگاه ذخیره کنید. چیزی بارگذاری نمی‌شود.</string>
+    <string name="settings_exporting_local_data">در حال آماده‌سازی برون‌بری…</string>
+    <string name="settings_export_local_data_empty">هنوز رکورد محلی برای برون‌بری وجود ندارد.</string>
+    <string name="settings_export_local_data_failed">برون‌بری داده‌های محلی ممکن نشد. دوباره تلاش کنید.</string>
     <string name="common_cancel">لغو</string>
     <string name="settings_section_appearance">ظاهر</string>
     <string name="settings_dynamic_color">رنگ پویا</string>

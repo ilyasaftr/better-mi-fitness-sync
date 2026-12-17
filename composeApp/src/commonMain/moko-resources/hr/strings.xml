@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Briše samo lokalnu kopiju ove aplikacije. Podaci u %s i Mi Fitness ostaju. Zapisi izvan vašeg raspona sinkronizacije vraćaju se samo kada se to razdoblje ponovno sinkronizira.</string>
     <string name="settings_local_data_erased">Lokalni podaci izbrisani</string>
     <string name="settings_erase_local_data_failed">Nije moguće izbrisati lokalne podatke. Pokušajte ponovno.</string>
+    <string name="settings_export_local_data">Izvezi lokalne podatke (CSV)</string>
+    <string name="settings_export_local_data_detail">Spremite zip datoteku s CSV datotekama sa svim sinkroniziranim zapisima na ovom uređaju. Ništa se ne učitava.</string>
+    <string name="settings_exporting_local_data">Priprema izvoza…</string>
+    <string name="settings_export_local_data_empty">Još nema lokalnih zapisa za izvoz.</string>
+    <string name="settings_export_local_data_failed">Lokalni podaci nisu se mogli izvesti. Pokušajte ponovno.</string>
     <string name="common_cancel">Odustani</string>
     <string name="settings_section_appearance">Izgled</string>
     <string name="settings_dynamic_color">Dinamička boja</string>

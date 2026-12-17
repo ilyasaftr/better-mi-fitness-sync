@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">صرف اس ایپ کی مقامی کاپی حذف کرتا ہے۔ %s اور Mi Fitness کا ڈیٹا رہتا ہے۔ سنک رینج سے باہر کے ریکارڈ صرف اس پیریڈ کے دوبارہ سنک ہونے پر واپس آئیں گے۔</string>
     <string name="settings_local_data_erased">مقامی ڈیٹا مٹا دیا گیا</string>
     <string name="settings_erase_local_data_failed">مقامی ڈیٹا نہیں مٹایا جا سکا۔ دوبارہ کوشش کریں۔</string>
+    <string name="settings_export_local_data">مقامی ڈیٹا برآمد کریں (CSV)</string>
+    <string name="settings_export_local_data_detail">اس ڈیوائس پر محفوظ تمام ہم آہنگ ریکارڈز کے ساتھ CSV فائلوں کی zip محفوظ کریں۔ کچھ بھی اپ لوڈ نہیں ہوتا۔</string>
+    <string name="settings_exporting_local_data">برآمد تیار کی جا رہی ہے…</string>
+    <string name="settings_export_local_data_empty">ابھی برآمد کرنے کے لیے کوئی مقامی ریکارڈ نہیں ہے۔</string>
+    <string name="settings_export_local_data_failed">مقامی ڈیٹا برآمد نہیں ہو سکا۔ دوبارہ کوشش کریں۔</string>
     <string name="common_cancel">منسوخ کریں</string>
     <string name="settings_section_appearance">ظاہری شکل</string>
     <string name="settings_dynamic_color">متحرک رنگ</string>

@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Buburahin lang ang local na kopya ng app na ito. Mananatili ang data sa %s at Mi Fitness. Babalik lang ang records sa labas ng sync range kapag na-sync ulit ang period na iyon.</string>
     <string name="settings_local_data_erased">Nabura na ang lokal na data</string>
     <string name="settings_erase_local_data_failed">Hindi nabura ang lokal na data. Subukan ulit.</string>
+    <string name="settings_export_local_data">I-export ang lokal na data (CSV)</string>
+    <string name="settings_export_local_data_detail">Mag-save ng zip ng mga CSV file na may lahat ng naka-sync na record na nakaimbak sa device na ito. Walang ina-upload.</string>
+    <string name="settings_exporting_local_data">Inihahanda ang export…</string>
+    <string name="settings_export_local_data_empty">Wala pang lokal na record na i-export.</string>
+    <string name="settings_export_local_data_failed">Hindi ma-export ang lokal na data. Subukan ulit.</string>
     <string name="common_cancel">Kanselahin</string>
     <string name="settings_section_appearance">Hitsura</string>
     <string name="settings_dynamic_color">Dynamic na kulay</string>
