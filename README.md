@@ -43,7 +43,7 @@ Needs [Health Connect](https://play.google.com/store/apps/details?id=com.google.
 - **Metrics:** steps, distance, calories, heart rate (including resting heart rate and HRV), sleep with stages, SpO₂, weight, and workouts with GPS routes when available
 - **Destinations:** Health Connect on Android, Apple Health on iOS
 - **Auto-sync:** optional scheduled sync in the background; the sync range is configurable for manual sync
-- **Languages:** 49 languages, follows your phone's language
+- **Languages:** 65 languages, follows your phone's language
 
 ## 🔒 Privacy
 

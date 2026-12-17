@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_now_shortcut_short">Sawazisha sasa</string>
+    <string name="sync_now_shortcut_long">Sawazisha data ya Mi Fitness sasa</string>
+    <string name="sync_now_tile">Sawazisha sasa</string>
+    <string name="sync_now_tile_syncing">Inasawazisha…</string>
+</resources>
