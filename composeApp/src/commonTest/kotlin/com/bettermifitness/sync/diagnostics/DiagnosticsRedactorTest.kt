@@ -117,6 +117,19 @@ class DiagnosticsRedactorTest {
     }
 
     @Test
+    fun signingAndCodeLabelsLoseTheirValues() {
+        val input = "nonce=FAKENONCE1 _sign=FAKESIGN2 signature: FAKESIG3 " +
+            "code=123456 verification_code=654321 verificationCode=111222"
+        val out = DiagnosticsRedactor.redact(input)
+        for (secret in listOf(
+            "FAKENONCE1", "FAKESIGN2", "FAKESIG3", "123456", "654321", "111222",
+        )) {
+            assertFalse(out.contains(secret), "leaked $secret in: $out")
+        }
+        assertTrue(out.contains("nonce=[redacted]"))
+    }
+
+    @Test
     fun similarKeysAreNotRedacted() {
         val input = "author=ilyasaftr tokenCount=3 sessionState=active errorCode=70016"
         assertEquals(input, DiagnosticsRedactor.redact(input))

@@ -1,7 +1,8 @@
 package com.bettermifitness.sync.health
 
 import android.content.Context
-import android.util.Log
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.BasalMetabolicRateRecord
 import androidx.health.connect.client.records.BodyFatRecord
@@ -272,7 +273,7 @@ internal class AndroidWeightHealthStore(
             // sample, but it must not be silent either: without this
             // log, "no body composition" and "no read permission" look
             // identical when diagnosing a weight-only sync.
-            Log.w(TAG, "could not read weight companions for ${T::class.simpleName}", e)
+            AppLog.warn(LogCategory.HEALTH, "could not read weight companions for ${T::class.simpleName}", e)
         }
         return records
     }
@@ -295,7 +296,6 @@ internal class AndroidWeightHealthStore(
     }
 
     private companion object {
-        const val TAG = "WeightHealthStore"
         const val HEALTH_WRITE_CHUNK_SIZE = 300
     }
 }

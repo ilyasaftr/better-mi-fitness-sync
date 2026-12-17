@@ -1,7 +1,7 @@
 package com.bettermifitness.sync
 
 import com.bettermifitness.sync.data.MiSessionManager
-import com.bettermifitness.sync.data.SessionLock
+import com.bettermifitness.sync.platform.SessionLock
 import com.bettermifitness.sync.sync.HistorySyncEngine
 import com.bettermifitness.sync.sync.SyncCoordinator
 import com.bettermifitness.sync.sync.SyncOutcome

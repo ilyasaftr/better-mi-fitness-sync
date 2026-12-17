@@ -1,8 +1,5 @@
 package com.bettermifitness.sync.diagnostics
 
-import com.bettermifitness.sync.data.localstore.MetricStateCount
-import com.bettermifitness.sync.data.localstore.SyncRun
-import com.bettermifitness.sync.sync.SyncMethod
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -10,8 +7,9 @@ import kotlin.test.assertTrue
 class DiagnosticsBundleTest {
 
     private fun input(
-        recentRuns: List<SyncRun> = emptyList(),
+        recentRuns: List<DiagnosticsSyncRun> = emptyList(),
         debugLogLines: List<String> = emptyList(),
+        droppedLogLines: Long = 0,
         lastSyncMessage: String? = null,
     ) = DiagnosticsInput(
         generatedAtIso = "2026-12-17T10:00:00Z",
@@ -45,12 +43,13 @@ class DiagnosticsBundleTest {
         localRecordTotal = 1_234,
         localDatabaseBytes = 4_200_000,
         metricStateCounts = listOf(
-            MetricStateCount("heart_rate", "HEALTH", "PENDING", 3),
-            MetricStateCount("heart_rate", "HEALTH", "WRITTEN", 120),
-            MetricStateCount("steps", null, null, 5),
+            DiagnosticsMetricCount("heart_rate", "HEALTH", "PENDING", 3),
+            DiagnosticsMetricCount("heart_rate", "HEALTH", "WRITTEN", 120),
+            DiagnosticsMetricCount("steps", null, null, 5),
         ),
         recentRuns = recentRuns,
         debugLogLines = debugLogLines,
+        droppedLogLines = droppedLogLines,
         knownIdentifiers = listOf("1122334455"),
     )
 
@@ -65,15 +64,18 @@ class DiagnosticsBundleTest {
         assertTrue(out.contains("- heart_rate [HEALTH] PENDING=3 WRITTEN=120"))
         assertTrue(out.contains("- steps [NONE] NONE=5"))
         assertTrue(out.contains("== Recent sync runs (newest first) ==\n(none)"))
-        assertTrue(out.contains("== Debug log (this app session, redacted) ==\n(empty)"))
+        assertTrue(
+            out.contains(
+                "== App log (redacted, kept on this device across restarts, " +
+                    "cleared on logout) ==\n(empty)",
+            ),
+        )
     }
 
     @Test
     fun runAccountIdAndSecretsInErrorsNeverReachTheBundle() {
-        val run = SyncRun(
-            id = "run-1",
-            accountId = "1122334455",
-            method = SyncMethod.MI_CLOUD,
+        val run = DiagnosticsSyncRun(
+            method = "MI_CLOUD",
             startedAtSeconds = 1_700_000_000,
             finishedAtSeconds = 1_700_000_042,
             insertedCount = 10,
@@ -106,14 +108,27 @@ class DiagnosticsBundleTest {
 
     @Test
     fun unfinishedRunIsMarked() {
-        val run = SyncRun(
-            id = "run-2",
-            accountId = "1122334455",
-            method = SyncMethod.MI_CLOUD,
+        val run = DiagnosticsSyncRun(
+            method = "MI_CLOUD",
             startedAtSeconds = 1_700_000_000,
+            finishedAtSeconds = null,
+            insertedCount = 0,
+            duplicateCount = 0,
+            correctedCount = 0,
+            writtenCount = 0,
+            failedCount = 0,
+            error = null,
         )
         val out = DiagnosticsBundle.render(input(recentRuns = listOf(run)))
         assertTrue(out.contains("durationSeconds=unfinished"))
         assertFalse(out.contains("1122334455"))
+    }
+
+    @Test
+    fun droppedLogLinesAreReported() {
+        val out = DiagnosticsBundle.render(
+            input(debugLogLines = listOf("line"), droppedLogLines = 42),
+        )
+        assertTrue(out.contains("Dropped older log lines: 42"))
     }
 }

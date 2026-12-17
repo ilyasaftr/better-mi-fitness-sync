@@ -8,7 +8,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.Foundation.NSDate
-import platform.Foundation.NSLog
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.HealthKit.HKHealthStore
 import platform.HealthKit.HKQuantity
@@ -55,7 +56,7 @@ class IosWorkoutImporter(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                NSLog("BetterMi: workout builder failed (${session.startTime}): ${e.message}; legacy")
+                AppLog.warn(LogCategory.HEALTH, "workout builder failed; using legacy import", e)
                 // Let a total write failure propagate so the caller does
                 // not mark this workout as synced.
                 importLegacy(session)
@@ -104,13 +105,14 @@ class IosWorkoutImporter(
                 // Authorized form samples that HealthKit rejects
                 // stay missing; report incomplete so the workout
                 // is not marked and the next sync retries them.
-                NSLog("BetterMi: skip form type $typeId: ${e.message}")
+                AppLog.warn(LogCategory.HEALTH, "skip workout form type $typeId", e)
                 formComplete = false
             }
         }
         if (form.isNotEmpty()) {
-            NSLog(
-                "BetterMi: workout ${session.startTime} builder core=${core.size} " +
+            AppLog.debug(
+                LogCategory.HEALTH,
+                "workout builder core=${core.size} " +
                     "form=$formAdded/${form.size} stride=${session.strideMetersSeries.size}",
             )
         }
@@ -124,7 +126,7 @@ class IosWorkoutImporter(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                NSLog("BetterMi: route failed: ${e.message}")
+                AppLog.warn(LogCategory.HEALTH, "workout route failed", e)
                 complete = false
             }
         }
@@ -177,7 +179,7 @@ class IosWorkoutImporter(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    NSLog("BetterMi: skip form type $typeId: ${e.message}")
+                    AppLog.warn(LogCategory.HEALTH, "skip workout form type $typeId", e)
                     complete = false
                 }
             }

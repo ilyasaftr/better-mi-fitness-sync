@@ -71,7 +71,7 @@ final class HistoryLiveActivityManager {
             } catch {
                 // Live Activities off or not permitted: the in-app card
                 // and notification settings remain the report.
-                print("[LiveActivity] request failed: \(error)")
+                AppLogger.history.error("live activity request failed: \(error)")
             }
         }
     }

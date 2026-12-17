@@ -1,4 +1,4 @@
-package com.bettermifitness.sync.data
+package com.bettermifitness.sync.platform
 
 actual class SessionLock {
     actual fun <T> withLock(block: () -> T): T = synchronized(this, block)

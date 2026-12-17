@@ -9,7 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.util.Log
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.CoroutineWorker
@@ -213,14 +214,11 @@ class HistorySyncStopReceiver : BroadcastReceiver() {
         try {
             KoinPlatform.getKoin().get<HistorySyncEngine>().stop()
         } catch (e: Exception) {
-            Log.w(TAG, "history stop failed", e)
+            AppLog.warn(LogCategory.HISTORY, "history stop failed", e)
         }
         HistorySyncWork.cancel(context)
     }
 
-    private companion object {
-        const val TAG = "HistorySyncStop"
-    }
 }
 
 class HistorySyncWorker(
@@ -282,7 +280,7 @@ class HistorySyncWorker(
             if (engine.isRunning) engine.stop(interrupted = true)
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "history foreground worker failed", e)
+            AppLog.error(LogCategory.HISTORY, "history foreground worker failed", e)
             Result.retry()
         }
     }
@@ -309,7 +307,4 @@ class HistorySyncWorker(
         }
     }
 
-    private companion object {
-        const val TAG = "HistorySyncWorker"
-    }
 }

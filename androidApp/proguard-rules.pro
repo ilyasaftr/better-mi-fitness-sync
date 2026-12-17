@@ -9,3 +9,12 @@
 # optimization for them, per F-Droid guidance.
 -keep class kotlinx.coroutines.CoroutineExceptionHandler
 -keep class kotlinx.coroutines.internal.MainDispatcherFactory
+
+# Logging hardening: strip debug/info logcat calls in release builds.
+# AppLog still captures redacted info lines in its buffer/persisted
+# ring for diagnostics; warn/error logcat calls stay.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

@@ -121,6 +121,26 @@ class MiSessionManagerRefreshTest {
     }
 
     @Test
+    fun logClearsOnLogoutAndAccountSwitchButNotSameAccountRefresh() {
+        var clears = 0
+        val session = MiSessionManager(
+            credentialsStore = FakeCredentialsPort(null),
+            refreshWithPassToken = { current, _ -> current },
+            clearLog = { clears++ },
+        )
+        // First sign-in and same-account re-activation keep the log.
+        session.activate(creds("111", "pass-1"))
+        session.activate(creds("111", "pass-2"))
+        assertEquals(0, clears)
+        // Account switch clears the previous account's lines.
+        session.activate(creds("222", "pass-other"))
+        assertEquals(1, clears)
+        // Logout clears too.
+        session.clear()
+        assertEquals(2, clears)
+    }
+
+    @Test
     fun refresh_logoutDuringPassportCall_doesNotResurrectSession() = runTest {
         val port = FakeCredentialsPort(creds("111", "pass-1"))
         lateinit var session: MiSessionManager

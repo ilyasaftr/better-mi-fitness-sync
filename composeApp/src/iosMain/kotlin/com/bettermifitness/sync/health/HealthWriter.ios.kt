@@ -51,7 +51,8 @@ import platform.HealthKit.HKMetadataKeySyncIdentifier
 import platform.HealthKit.HKMetadataKeySyncVersion
 import platform.HealthKit.HKObjectType
 import platform.HealthKit.HKSampleType
-import platform.Foundation.NSLog
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import platform.HealthKit.HKUnit
 import platform.HealthKit.predicateForSamplesWithStartDate
 import platform.HealthKit.HKCategorySample
@@ -665,7 +666,7 @@ actual class HealthWriter : HealthStore {
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    NSLog("BetterMi: delete before rewrite failed: ${e.message}")
+                    AppLog.warn(LogCategory.HEALTH, "delete before rewrite failed", e)
                     failedIds += chunk
                 }
             }

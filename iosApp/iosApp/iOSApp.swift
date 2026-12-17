@@ -33,7 +33,7 @@ struct iOSApp: App {
                 // Foreground auto-sync: full user-configured range when toggle is on.
                 // Joins any in-flight Shortcuts sync instead of cancelling it.
                 BackgroundSync.shared.runForegroundAutoSync { status in
-                    print("[BGSync] foreground auto-sync status=\(status)")
+                    AppLogger.background.info("foreground auto-sync status=\(status, privacy: .public)")
                 }
             default:
                 break

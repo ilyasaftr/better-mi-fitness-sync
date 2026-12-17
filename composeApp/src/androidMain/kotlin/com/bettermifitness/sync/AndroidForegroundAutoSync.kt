@@ -1,5 +1,8 @@
 package com.bettermifitness.sync
 
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
+
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -51,10 +54,10 @@ object AndroidForegroundAutoSync {
             )
             // Permission UI is not available from ProcessLifecycle; user must grant on Sync screen once.
             if (outcome is SyncOutcome.Failed) {
-                android.util.Log.w("AndroidForegroundAutoSync", "sync failed: ${outcome.message}")
+                AppLog.warn(LogCategory.BACKGROUND, "sync failed: ${outcome.message}")
             }
         } catch (e: Exception) {
-            android.util.Log.w("AndroidForegroundAutoSync", "sync error", e)
+            AppLog.warn(LogCategory.BACKGROUND, "sync error", e)
         }
     }
 }

@@ -14,7 +14,8 @@ import com.bettermifitness.sync.data.localstore.HealthDestinationWriter
 import com.bettermifitness.sync.data.localstore.CloudRecordMapper
 import com.bettermifitness.sync.data.localstore.LocalHealthRecord
 import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
-import com.bettermifitness.sync.data.localstore.LocalStoreLog
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import com.bettermifitness.sync.data.localstore.retireRecords
 import com.bettermifitness.sync.data.localstore.SyncRun
 import com.bettermifitness.sync.data.parse.toRaw
@@ -231,7 +232,7 @@ class HealthRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                LocalStoreLog.warn("sync-run start failed: ${e.message}")
+                AppLog.warn(LogCategory.SYNC, "sync-run start failed: ${e.message}")
             }
         }
         try {
@@ -422,9 +423,9 @@ class HealthRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                LocalStoreLog.warn("sync-run finish failed: ${e.message}")
+                AppLog.warn(LogCategory.SYNC, "sync-run finish failed: ${e.message}")
             }
-            LocalStoreLog.info(
+            AppLog.info(LogCategory.SYNC,
                 "sync-run id=${context.id} inserted=${context.inserted} " +
                     "duplicate=${context.duplicates} corrected=${context.corrected} " +
                     "written=${context.written} failed=${context.failed}",
@@ -461,7 +462,7 @@ class HealthRepository(
                         context.written += retry.written
                         context.failed += retry.failed
                     }
-                    LocalStoreLog.info(
+                    AppLog.info(LogCategory.DESTINATION,
                         "destination-retry metric=$key written=${retry.written} " +
                             "failed=${retry.failed} unsupported=${retry.unsupported}",
                     )
@@ -472,7 +473,7 @@ class HealthRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                LocalStoreLog.warn("destination-retry metric=$key error=${e.message}")
+                AppLog.warn(LogCategory.DESTINATION, "destination-retry metric=$key error=${e.message}")
             }
         }
     }
@@ -550,7 +551,7 @@ class HealthRepository(
             } catch (e: MiApiException.AuthExpired) {
                 throw e
             } catch (e: Exception) {
-                LocalStoreLog.warn(
+                AppLog.warn(LogCategory.SYNC,
                     "heart-rate carve skipped, sport fetch failed: ${e.message}",
                 )
                 emptyList()
@@ -636,7 +637,7 @@ class HealthRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            LocalStoreLog.warn("heart-rate reconcile failed: ${e.message}")
+            AppLog.warn(LogCategory.SYNC, "heart-rate reconcile failed: ${e.message}")
         }
     }
     private suspend fun syncSleep(

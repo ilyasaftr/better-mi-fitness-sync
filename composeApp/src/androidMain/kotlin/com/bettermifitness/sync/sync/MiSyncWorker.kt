@@ -1,7 +1,8 @@
 package com.bettermifitness.sync.sync
 
 import android.content.Context
-import android.util.Log
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.diagnostics.LogCategory
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.bettermifitness.sync.data.MiSessionManager
@@ -52,7 +53,7 @@ class MiSyncWorker(
                     .get<TokenStore>()
                     .manualSyncEpoch()
                 if (!isManualSyncEpochCurrent(capturedEpoch, currentEpoch)) {
-                    Log.i(TAG, "manual sync skipped: stale epoch")
+                    AppLog.info(LogCategory.BACKGROUND, "manual sync skipped: stale epoch")
                     return Result.success()
                 }
             }
@@ -67,7 +68,7 @@ class MiSyncWorker(
                 expectedUserId = if (userInitiated) expectedUserId else null,
                 waitForLock = userInitiated,
             )
-            Log.i(TAG, "background sync finished: $outcome")
+            AppLog.info(LogCategory.BACKGROUND, "background sync finished: $outcome")
             when (outcome) {
                 SyncOutcome.Success,
                 is SyncOutcome.PartialSuccess,
@@ -88,7 +89,7 @@ class MiSyncWorker(
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "background sync error", e)
+            AppLog.error(LogCategory.BACKGROUND, "background sync error", e)
             Result.retry()
         }
     }
@@ -106,10 +107,10 @@ class MiSyncWorker(
             if (session.ensureActive()) {
                 session.refreshSessionIfStale()
             }
-            Log.i(TAG, "background session refresh finished")
+            AppLog.info(LogCategory.BACKGROUND, "background session refresh finished")
             Result.success()
         } catch (e: Exception) {
-            Log.w(TAG, "background session refresh error", e)
+            AppLog.warn(LogCategory.BACKGROUND, "background session refresh error", e)
             Result.success()
         }
     }
@@ -123,7 +124,6 @@ class MiSyncWorker(
     }
 
     companion object {
-        private const val TAG = "MiSyncWorker"
         const val UNIQUE_WORK_NAME = "mi_fitness_auto_sync"
         const val UNIQUE_REFRESH_NAME = "mi_fitness_session_refresh"
         const val KEY_REFRESH_ONLY = "refresh_only"

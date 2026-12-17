@@ -3,6 +3,8 @@ package com.bettermifitness.sync.data
 import com.bettermifitness.sync.data.api.MiDirectApi
 import com.bettermifitness.sync.data.preferences.CredentialsPort
 import com.bettermifitness.sync.data.preferences.SyncSessionPort
+import com.bettermifitness.sync.diagnostics.AppLog
+import com.bettermifitness.sync.platform.SessionLock
 import com.mifitness.miclient.api.MiDataClient
 import com.mifitness.miclient.auth.MiAuthException
 import com.bettermifitness.sync.notifications.NotificationPolicy
@@ -26,6 +28,9 @@ class MiSessionManager(
     private val fetchAvatarIcon: suspend (MiCredentials, suspend (String) -> Unit) -> String? =
         { _, _ -> null },
     private val notifications: NotificationPolicy? = null,
+    // Log lines can carry the previous account's sync state, so the
+    // buffer and persisted ring clear on logout and account switch.
+    private val clearLog: () -> Unit = { AppLog.clear() },
 ) : SyncSessionPort {
     private var dataClient: MiDataClient? = null
     private var directApi: MiDirectApi? = null
@@ -93,6 +98,9 @@ class MiSessionManager(
         // Same-account re-activation (restore/ensureActive) must not
         // invalidate an in-flight refresh; only clear() or a different
         // account signing in bumps the generation.
+        if (activeUserId != null && activeUserId != credentials.userId) {
+            clearLog()
+        }
         if (activeUserId != credentials.userId) sessionGeneration++
         activeUserId = credentials.userId
         dataClient?.close()
@@ -108,6 +116,7 @@ class MiSessionManager(
             dataClient?.close()
             dataClient = null
             directApi = null
+            clearLog()
         }
     }
 
