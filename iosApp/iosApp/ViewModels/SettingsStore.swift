@@ -73,6 +73,24 @@ final class SettingsStore: ObservableObject {
     func openHealth() { vm.openHealthService() }
     func runBgTest() { vm.runBackgroundRefreshTest() }
     func eraseLocalData() { vm.eraseLocalData() }
+
+    /// Builds the CSV export archive in the shared ViewModel, writes
+    /// it to a temporary file, and publishes its URL for the share
+    /// sheet. Failure and empty-store messages come through state.
+    @Published var exportFileURL: URL?
+
+    func exportLocalData() {
+        vm.prepareExport { [weak self] bundle in
+            Task { @MainActor in
+                guard let self else { return }
+                if let path = IosAppBridge.shared.writeExportFile(bundle: bundle) {
+                    self.exportFileURL = URL(fileURLWithPath: path)
+                } else {
+                    self.vm.reportExportFailed()
+                }
+            }
+        }
+    }
     func logout() { vm.logout() }
     func consumeLoggedOut() { vm.consumeLoggedOut() }
 }

@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">ഈ ആപ്പിന്റെ പ്രാദേശിക പകർപ്പ് മാത്രം ഇല്ലാതാക്കുന്നു. %s ഉം Mi Fitness ഡാറ്റയും നിലനിൽക്കും. നിങ്ങളുടെ സിങ്ക് പരിധിക്ക് പുറത്തുള്ള രേഖകൾ ആ കാലയളവ് വീണ്ടും സിങ്ക് ചെയ്യുമ്പോൾ മാത്രമേ മടങ്ങിവരൂ.</string>
     <string name="settings_local_data_erased">പ്രാദേശിക ഡാറ്റ മായ്ച്ചു</string>
     <string name="settings_erase_local_data_failed">പ്രാദേശിക ഡാറ്റ മായ്ക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക.</string>
+    <string name="settings_export_local_data">പ്രാദേശിക ഡാറ്റ കയറ്റുമതി ചെയ്യുക (CSV)</string>
+    <string name="settings_export_local_data_detail">ഈ ഉപകരണത്തിൽ സംഭരിച്ച എല്ലാ സിങ്ക് ചെയ്ത റെക്കോർഡുകളുമുള്ള CSV ഫയലുകളുടെ zip സേവ് ചെയ്യുക. ഒന്നും അപ്‌ലോഡ് ചെയ്യുന്നില്ല.</string>
+    <string name="settings_exporting_local_data">കയറ്റുമതി തയ്യാറാക്കുന്നു…</string>
+    <string name="settings_export_local_data_empty">കയറ്റുമതി ചെയ്യാൻ ഇതുവരെ പ്രാദേശിക റെക്കോർഡുകളില്ല.</string>
+    <string name="settings_export_local_data_failed">പ്രാദേശിക ഡാറ്റ കയറ്റുമതി ചെയ്യാനായില്ല. വീണ്ടും ശ്രമിക്കുക.</string>
     <string name="common_cancel">റദ്ദാക്കുക</string>
     <string name="settings_section_appearance">രൂപം</string>
     <string name="settings_dynamic_color">ഡൈനാമിക് നിറം</string>

@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Ištrinama tik šios programėlės vietinė kopija. %s ir Mi Fitness duomenys lieka. Įrašai už jūsų sinchronizavimo laikotarpio ribų grįžta tik tada, kai tas laikotarpis sinchronizuojamas dar kartą.</string>
     <string name="settings_local_data_erased">Vietiniai duomenys ištrinti</string>
     <string name="settings_erase_local_data_failed">Nepavyko ištrinti vietinių duomenų. Bandykite dar kartą.</string>
+    <string name="settings_export_local_data">Eksportuoti vietinius duomenis (CSV)</string>
+    <string name="settings_export_local_data_detail">Išsaugokite zip archyvą su CSV failais, kuriuose yra visi šiame įrenginyje išsaugoti sinchronizuoti įrašai. Nieko neįkeliama.</string>
+    <string name="settings_exporting_local_data">Ruošiamas eksportas…</string>
+    <string name="settings_export_local_data_empty">Kol kas nėra vietinių įrašų eksportuoti.</string>
+    <string name="settings_export_local_data_failed">Nepavyko eksportuoti vietinių duomenų. Bandykite dar kartą.</string>
     <string name="common_cancel">Atšaukti</string>
     <string name="settings_section_appearance">Išvaizda</string>
     <string name="settings_dynamic_color">Dinaminė spalva</string>

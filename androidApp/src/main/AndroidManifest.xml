@@ -125,6 +125,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- Shares the local CSV export archive from app cache. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Required so Health Connect can show this app in App permissions -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"

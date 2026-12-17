@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">මෙම ඇප් එකේ දේශීය පිටපත පමණක් මකයි. %s සහ Mi Fitness දත්ත රැඳේ. ඔබේ සමමුහුර්ත පරාසයෙන් පිටත වාර්තා ආපසු එන්නේ එම කාලය නැවත සමමුහුර්ත වූ විට පමණි.</string>
     <string name="settings_local_data_erased">දේශීය දත්ත මකන ලදී</string>
     <string name="settings_erase_local_data_failed">දේශීය දත්ත මැකිය නොහැකි විය. නැවත උත්සාහ කරන්න.</string>
+    <string name="settings_export_local_data">දේශීය දත්ත අපනයනය කරන්න (CSV)</string>
+    <string name="settings_export_local_data_detail">මෙම උපාංගයේ ගබඩා කර ඇති සියලුම සමමුහුර්ත වාර්තා සහිත CSV ගොනු වල zip එකක් සුරකින්න. කිසිවක් උඩුගත නොවේ.</string>
+    <string name="settings_exporting_local_data">අපනයනය සූදානම් කරමින්…</string>
+    <string name="settings_export_local_data_empty">අපනයනය කිරීමට තවම දේශීය වාර්තා නැත.</string>
+    <string name="settings_export_local_data_failed">දේශීය දත්ත අපනයනය කළ නොහැකි විය. නැවත උත්සාහ කරන්න.</string>
     <string name="common_cancel">අවලංගු කරන්න</string>
     <string name="settings_section_appearance">පෙනුම</string>
     <string name="settings_dynamic_color">ගතික වර්ණය</string>

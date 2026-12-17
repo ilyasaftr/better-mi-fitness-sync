@@ -152,6 +152,13 @@ enum L10n {
     static func settingsEraseLocalDataConfirm(_ service: String) -> String {
         f(strings.settings_erase_local_data_confirm, [service])
     }
+    static var settingsExportLocalData: String { s(strings.settings_export_local_data) }
+    static var settingsExportLocalDataDetail: String {
+        s(strings.settings_export_local_data_detail)
+    }
+    static var settingsExportingLocalData: String {
+        s(strings.settings_exporting_local_data)
+    }
     static var commonCancel: String { s(strings.common_cancel) }
     static var settingsVersion: String { s(strings.settings_version) }
     static var settingsCredit: String { s(strings.settings_credit) }

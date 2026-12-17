@@ -103,3 +103,12 @@ suspend fun LocalHealthRecordStore.clearAccount(accountId: String) = mutex.withL
         queries.deleteAccountSyncRuns(accountId)
     }
 }
+
+/**
+ * Every live record of [accountId] for the local CSV export, oldest
+ * first. Account-bound and read-only; retired tombstones stay out.
+ */
+suspend fun LocalHealthRecordStore.exportRecords(accountId: String): List<LocalHealthRecord> =
+    mutex.withLock {
+        queries.getExportRecords(accountId).executeAsList().map { it.toLocalHealthRecord() }
+    }

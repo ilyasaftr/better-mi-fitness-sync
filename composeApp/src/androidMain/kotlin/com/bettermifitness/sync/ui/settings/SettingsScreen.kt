@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +56,7 @@ import com.bettermifitness.sync.i18n.string
 import com.bettermifitness.sync.i18n.stringFmt
 import com.bettermifitness.sync.platform.appVersionLabel
 import com.bettermifitness.sync.platform.openPerAppLanguageSettings
+import com.bettermifitness.sync.platform.shareLocalExport
 import com.bettermifitness.sync.platform.supportsDynamicColor
 import com.bettermifitness.sync.platform.supportsPerAppLanguage
 import com.bettermifitness.sync.theme.BrandShapes
@@ -200,10 +202,19 @@ fun SettingsScreen(
                 ShortcutsHelpCard()
             }
 
+            val exportContext = LocalContext.current
+            val exportTitle = L10n.string(L10n.settingsExportLocalData)
             LocalDataCard(
                 state = state,
                 healthName = healthName,
                 onErase = viewModel::eraseLocalData,
+                onExport = {
+                    viewModel.prepareExport { bundle ->
+                        if (!shareLocalExport(exportContext, bundle, exportTitle)) {
+                            viewModel.reportExportFailed()
+                        }
+                    }
+                },
             )
             AccountCard(onLogout = viewModel::logout, logoutError = state.logoutError)
             AboutCard()
@@ -513,6 +524,7 @@ private fun LocalDataCard(
     state: SettingsUiState,
     healthName: String,
     onErase: () -> Unit,
+    onExport: () -> Unit,
 ) {
     var showEraseConfirm by rememberSaveable { mutableStateOf(false) }
     if (showEraseConfirm) {
@@ -549,6 +561,40 @@ private fun LocalDataCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         )
+        HorizontalDivider(
+            Modifier.padding(start = 14.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        )
+        Text(
+            text = L10n.string(L10n.settingsExportLocalDataDetail),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+        TextButton(
+            onClick = onExport,
+            enabled = !state.exportingLocalData && !state.erasingLocalData &&
+                (state.localRecordCount ?: 0L) > 0L,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+        ) {
+            if (state.exportingLocalData) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(8.dp))
+            }
+            Text(
+                L10n.string(
+                    if (state.exportingLocalData) {
+                        L10n.settingsExportingLocalData
+                    } else {
+                        L10n.settingsExportLocalData
+                    },
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
         HorizontalDivider(
             Modifier.padding(start = 14.dp),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),

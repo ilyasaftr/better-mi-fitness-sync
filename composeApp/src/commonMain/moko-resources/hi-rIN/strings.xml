@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">केवल इस ऐप की स्थानीय कॉपी हटाता है। %s और Mi Fitness का डेटा रहता है। सिंक रेंज से बाहर के रिकॉर्ड तभी लौटेंगे जब वह पीरियड फिर सिंक होगा।</string>
     <string name="settings_local_data_erased">स्थानीय डेटा मिटा दिया गया</string>
     <string name="settings_erase_local_data_failed">स्थानीय डेटा नहीं मिटाया जा सका। फिर से कोशिश करें।</string>
+    <string name="settings_export_local_data">स्थानीय डेटा निर्यात करें (CSV)</string>
+    <string name="settings_export_local_data_detail">इस डिवाइस पर संग्रहीत सभी सिंक किए गए रिकॉर्ड के साथ CSV फ़ाइलों की zip सहेजें। कुछ भी अपलोड नहीं होता।</string>
+    <string name="settings_exporting_local_data">निर्यात तैयार किया जा रहा है…</string>
+    <string name="settings_export_local_data_empty">अभी निर्यात करने के लिए कोई स्थानीय रिकॉर्ड नहीं है।</string>
+    <string name="settings_export_local_data_failed">स्थानीय डेटा निर्यात नहीं हो सका। फिर से कोशिश करें।</string>
     <string name="common_cancel">रद्द करें</string>
     <string name="settings_section_appearance">दिखावट</string>
     <string name="settings_dynamic_color">डायनामिक रंग</string>

@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">یوازې د دې اپلیکیشن ځايي کاپي پاکوي. د %s او Mi Fitness معلومات پاتې کېږي. ستاسو له همغږۍ لړۍ بهر ریکارډونه یوازې هغه وخت راګرځي چې هغه موده بیا همغږي شي.</string>
     <string name="settings_local_data_erased">ځايي معلومات پاک شول</string>
     <string name="settings_erase_local_data_failed">ځايي معلومات پاک نه شول. بیا هڅه وکړئ.</string>
+    <string name="settings_export_local_data">ځايي معلومات صادر کړئ (CSV)</string>
+    <string name="settings_export_local_data_detail">په دې وسیله کې د ټولو همغږي شويو ریکارډونو سره د CSV فایلونو zip خوندي کړئ. هیڅ شی نه پورته کیږي.</string>
+    <string name="settings_exporting_local_data">صادرول چمتو کیږي…</string>
+    <string name="settings_export_local_data_empty">تر اوسه د صادرولو لپاره ځايي ریکارډونه نشته.</string>
+    <string name="settings_export_local_data_failed">ځايي معلومات صادر نشول. بیا هڅه وکړئ.</string>
     <string name="common_cancel">لغوه کړئ</string>
     <string name="settings_section_appearance">بڼه</string>
     <string name="settings_dynamic_color">خوځنده رنګ</string>

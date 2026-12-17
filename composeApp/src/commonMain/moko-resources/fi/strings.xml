@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Poistaa vain tämän sovelluksen paikallisen kopion. Sovelluksen %s ja Mi Fitnessin tiedot säilyvät. Synkronointijaksosi ulkopuoliset merkinnät palaavat vasta, kun kyseinen jakso synkronoidaan uudelleen.</string>
     <string name="settings_local_data_erased">Paikalliset tiedot poistettu</string>
     <string name="settings_erase_local_data_failed">Paikallisia tietoja ei voitu poistaa. Yritä uudelleen.</string>
+    <string name="settings_export_local_data">Vie paikalliset tiedot (CSV)</string>
+    <string name="settings_export_local_data_detail">Tallenna zip-tiedosto, jossa on CSV-tiedostot kaikista tälle laitteelle tallennetuista synkronoiduista tietueista. Mitään ei lähetetä.</string>
+    <string name="settings_exporting_local_data">Valmistellaan vientiä…</string>
+    <string name="settings_export_local_data_empty">Ei vielä paikallisia tietueita vietäväksi.</string>
+    <string name="settings_export_local_data_failed">Paikallisia tietoja ei voitu viedä. Yritä uudelleen.</string>
     <string name="common_cancel">Peruuta</string>
     <string name="settings_section_appearance">Ulkoasu</string>
     <string name="settings_dynamic_color">Dynaaminen väri</string>

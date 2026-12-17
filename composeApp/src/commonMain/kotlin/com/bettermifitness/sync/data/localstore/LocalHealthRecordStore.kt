@@ -642,7 +642,7 @@ class LocalHealthRecordStore(
     }
 }
 
-private fun Health_record.toLocalHealthRecord(): LocalHealthRecord = LocalHealthRecord(
+internal fun Health_record.toLocalHealthRecord(): LocalHealthRecord = LocalHealthRecord(
     fingerprint = fingerprint,
     metric = metric,
     timestampSeconds = timestampSeconds,

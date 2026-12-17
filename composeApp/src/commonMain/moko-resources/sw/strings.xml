@@ -210,6 +210,11 @@
     <string name="settings_erase_local_data_confirm">Hufuta nakala ya ndani ya programu hii pekee. Data ya %s na Mi Fitness hubaki. Rekodi zilizo nje ya kipindi chako cha kusawazisha hurudi tu kipindi hicho kinaposawazishwa tena.</string>
     <string name="settings_local_data_erased">Data ya ndani imefutwa</string>
     <string name="settings_erase_local_data_failed">Haikuweza kufuta data ya ndani. Jaribu tena.</string>
+    <string name="settings_export_local_data">Hamisha data ya ndani (CSV)</string>
+    <string name="settings_export_local_data_detail">Hifadhi zip ya faili za CSV zenye rekodi zote zilizosawazishwa zilizohifadhiwa kwenye kifaa hiki. Hakuna kinachopakiwa.</string>
+    <string name="settings_exporting_local_data">Inaandaa uhamishaji…</string>
+    <string name="settings_export_local_data_empty">Bado hakuna rekodi za ndani za kuhamisha.</string>
+    <string name="settings_export_local_data_failed">Imeshindwa kuhamisha data ya ndani. Jaribu tena.</string>
     <string name="common_cancel">Ghairi</string>
     <string name="settings_section_appearance">Mwonekano</string>
     <string name="settings_dynamic_color">Rangi zinazobadilika</string>

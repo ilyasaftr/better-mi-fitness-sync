@@ -129,6 +129,36 @@ struct SettingsView: View {
                 } else {
                     ProgressView()
                 }
+                Text(L10n.settingsExportLocalDataDetail)
+                    .font(.caption)
+                    .foregroundStyle(Brand.secondaryLabel)
+                Button {
+                    store.exportLocalData()
+                } label: {
+                    if store.state.exportingLocalData {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(L10n.settingsExportingLocalData)
+                        }
+                    } else {
+                        Text(L10n.settingsExportLocalData)
+                    }
+                }
+                .disabled(
+                    store.state.exportingLocalData ||
+                        store.state.erasingLocalData ||
+                        (store.state.localRecordCount?.int64Value ?? 0) == 0
+                )
+                .sheet(
+                    isPresented: Binding(
+                        get: { store.exportFileURL != nil },
+                        set: { if !$0 { store.exportFileURL = nil } }
+                    )
+                ) {
+                    if let url = store.exportFileURL {
+                        ShareSheet(items: [url])
+                    }
+                }
                 Button(L10n.settingsEraseLocalData, role: .destructive) {
                     showEraseConfirm = true
                 }
@@ -234,4 +264,19 @@ struct SettingsView: View {
     private var creditURL: URL {
         URL(string: "https://github.com/ilyasaftr")!
     }
+}
+
+
+/// System share sheet for the exported CSV archive file.
+private struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(
+        _ uiViewController: UIActivityViewController,
+        context: Context
+    ) {}
 }
