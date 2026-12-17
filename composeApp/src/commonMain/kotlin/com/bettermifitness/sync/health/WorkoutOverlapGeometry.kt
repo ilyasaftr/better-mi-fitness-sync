@@ -1,5 +1,6 @@
 package com.bettermifitness.sync.health
 
+import com.bettermifitness.sync.data.api.HeartRateSample
 import com.bettermifitness.sync.data.api.WorkoutSession
 
 /** Background interval metrics that also have per-workout summary records. */
@@ -30,6 +31,9 @@ data class WorkoutExclusionWindow(
 ) {
     fun intersects(start: Long, endExclusive: Long): Boolean =
         start < endSec && endExclusive > startSec
+
+    fun contains(timestampSec: Long): Boolean =
+        timestampSec >= startSec && timestampSec < endSec
 }
 
 /**
@@ -64,8 +68,79 @@ object WorkoutOverlapGeometry {
             .filter { writesSummary(it, metric, platform) }
             .map { WorkoutExclusionWindow(it.startTime, it.endTime) }
             .sortedBy { it.startSec }
+        return merge(raw)
+    }
+
+    /**
+     * Windows where a workout writes its own heart-rate series, so
+     * background heart-rate samples inside them would double-weight
+     * the same period in Health aggregation: the workout series is
+     * usually the cloud heart-rate stream attached to the workout, or
+     * a denser device series over the same minutes. The window is
+     * the series span [first, last] inclusive, not the whole workout:
+     * background samples in a gap the series does not cover are the
+     * only measurement there and stay. Health Connect writes no
+     * workout heart-rate record for a series under two samples;
+     * HealthKit writes every sample, so the threshold differs.
+     */
+    fun heartRateWindows(
+        workouts: List<WorkoutSession>,
+        platform: HealthPlatformKind = healthPlatformKind(),
+    ): List<WorkoutExclusionWindow> = merge(
+        HealthDataNormalizer.normalizeWorkouts(workouts).mapNotNull { workout ->
+            seriesWindow(
+                workout.heartRateSeries.map { it.timeSec },
+                platform,
+            )
+        },
+    )
+
+    /**
+     * The same windows predicted at heart-rate ingest from the
+     * fetched sport records, whose heart-rate series is not known
+     * yet: a workout with at least the platform threshold of cloud
+     * samples in its span gets those samples attached as its series
+     * (see WorkoutSyncer), so background samples in that span are
+     * carved before they are ever written. A denser device series
+     * arriving through enrichment is reconciled against the stored
+     * workout after the run instead.
+     */
+    fun cloudHeartRateWindows(
+        workouts: List<WorkoutSession>,
+        heartRateSamples: List<HeartRateSample>,
+        platform: HealthPlatformKind = healthPlatformKind(),
+    ): List<WorkoutExclusionWindow> {
+        val samples = HealthDataNormalizer.normalizeHeartRate(heartRateSamples)
+        return merge(
+            HealthDataNormalizer.normalizeWorkouts(workouts).mapNotNull { workout ->
+                seriesWindow(
+                    samples
+                        .filter {
+                            it.timestamp in workout.startTime..workout.endTime &&
+                                it.bpm in 30..250
+                        }
+                        .map { it.timestamp },
+                    platform,
+                )
+            },
+        )
+    }
+
+    private fun seriesWindow(
+        timestamps: List<Long>,
+        platform: HealthPlatformKind,
+    ): WorkoutExclusionWindow? {
+        val distinct = timestamps.distinct().sorted()
+        val minimum = if (platform == HealthPlatformKind.HEALTH_CONNECT) 2 else 1
+        if (distinct.size < minimum) return null
+        return WorkoutExclusionWindow(distinct.first(), distinct.last() + 1)
+    }
+
+    private fun merge(
+        raw: List<WorkoutExclusionWindow>,
+    ): List<WorkoutExclusionWindow> {
         val merged = mutableListOf<WorkoutExclusionWindow>()
-        for (window in raw) {
+        for (window in raw.sortedBy { it.startSec }) {
             val last = merged.lastOrNull()
             if (last != null && window.startSec <= last.endSec) {
                 merged[merged.lastIndex] = last.copy(endSec = maxOf(last.endSec, window.endSec))

@@ -15,12 +15,14 @@ import com.bettermifitness.sync.data.localstore.CloudRecordMapper
 import com.bettermifitness.sync.data.localstore.LocalHealthRecord
 import com.bettermifitness.sync.data.localstore.LocalHealthRecordStore
 import com.bettermifitness.sync.data.localstore.LocalStoreLog
+import com.bettermifitness.sync.data.localstore.retireRecords
 import com.bettermifitness.sync.data.localstore.SyncRun
 import com.bettermifitness.sync.data.parse.toRaw
 import com.bettermifitness.sync.data.preferences.NoOpSyncedWorkoutStore
 import com.bettermifitness.sync.data.preferences.SyncedWorkoutStore
 import com.bettermifitness.sync.health.BackgroundActivityMetric
 import com.bettermifitness.sync.health.HealthDataNormalizer
+import com.bettermifitness.sync.health.HealthRecordIds
 import com.bettermifitness.sync.health.WorkoutExclusionWindow
 import com.bettermifitness.sync.health.WorkoutOverlapGeometry
 import com.bettermifitness.sync.health.HealthWeightReader
@@ -330,7 +332,9 @@ class HealthRepository(
                 }
             } else null
             val heartRate = if ("heart_rate" in enabled) {
-                async { syncHeartRate(run, hrRows!!, hrManualRows!!, hrManualLatest!!) }
+                async {
+                    syncHeartRate(run, hrRows!!, hrManualRows!!, hrManualLatest!!, sportWorkouts)
+                }
             } else null
             val sleep = if ("sleep" in enabled) {
                 async { syncSleep(run, sleepRows!!) }
@@ -392,6 +396,7 @@ class HealthRepository(
 
         if (context != null) {
             retryPendingWrites(run, enabled, context)
+            reconcileWorkoutHeartRate(run, enabled, context, from, to)
         }
 
         val failures = run.failures.snapshot()
@@ -511,6 +516,7 @@ class HealthRepository(
         hrRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualRows: kotlinx.coroutines.Deferred<List<HeartRateEntry>>,
         hrManualLatest: kotlinx.coroutines.Deferred<List<SleepEntry>>,
+        sportWorkouts: SharedFetch<List<WorkoutSession>>?,
     ) {
         runMetric(run, "heartRate") {
             val samples = MiFitnessParsers.parseHeartRateSamples(
@@ -518,12 +524,98 @@ class HealthRepository(
                     hrManualRows.await().map { it.toRaw() } +
                     hrManualLatest.await().map { it.toRaw() },
             )
+            // Carve background samples a workout heart-rate series
+            // covers, the same geometry rule as steps/distance/
+            // calories: same-type records never overlap, or Health
+            // aggregation weights the workout minutes twice. The
+            // sport fetch is shared with the workouts metric; when
+            // it fails, heart rate still syncs uncarved and the
+            // end-of-run reconciliation against stored workouts
+            // retires the overlap once a workout lands. An expired
+            // session still propagates so the auth retry refetches.
+            val windows = try {
+                sportWorkouts?.let {
+                    WorkoutOverlapGeometry.cloudHeartRateWindows(it.get(), samples)
+                }.orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: MiApiException.AuthExpired) {
+                throw e
+            } catch (e: Exception) {
+                LocalStoreLog.warn(
+                    "heart-rate carve skipped, sport fetch failed: ${e.message}",
+                )
+                emptyList()
+            }
+            val normalized = HealthDataNormalizer.normalizeHeartRate(samples)
+            val carved = normalized.filter { sample ->
+                windows.any { it.contains(sample.timestamp) }
+            }
+            if (carved.isNotEmpty()) {
+                // Retire copies written before the workout was known;
+                // the destination pass below deletes them and
+                // rewrites their windows without them. Samples not
+                // stored yet simply never ingest.
+                run.requireSessionCurrent()
+                val accountId = run.boundUserId ?: session.activeUserIdOrNull
+                if (accountId != null) {
+                    localStore.retireRecords(
+                        accountId = accountId,
+                        fingerprints = carved.map {
+                            HealthRecordIds.heartRateSample(it.timestamp)
+                        },
+                        flagToSet = CloudRecordMapper.FLAG_SUPPRESSED_BY_WORKOUT_HR,
+                    )
+                }
+            }
+            val kept = normalized.filterNot { sample ->
+                windows.any { it.contains(sample.timestamp) }
+            }
             pipeline.ingestAndDestinationWrite(run,
                 CloudRecordMapper.METRIC_HEART_RATE,
                 samples.size,
-                CloudRecordMapper.heartRate(samples, observedAt(), null, source = run.source),
+                CloudRecordMapper.heartRate(kept, observedAt(), null, source = run.source),
             )
             samples.size
+        }
+    }
+
+    /**
+     * End-of-run heart-rate reconciliation against stored workouts,
+     * covering the orders ingest carving cannot: background samples
+     * written before their workout arrived, a denser device series
+     * found in enrichment, heart rate disabled while workouts sync,
+     * and overlap written before this fix inside the synced window.
+     * The range expands a day each side so a workout crossing the
+     * window boundary reconciles whole. A failure here does not
+     * fail the run; the next sync reconciles again.
+     */
+    private suspend fun reconcileWorkoutHeartRate(
+        run: SyncRunState,
+        enabled: Set<String>,
+        context: RunLogContext,
+        from: String,
+        to: String,
+    ) {
+        if ("heart_rate" !in enabled && "workouts" !in enabled) return
+        if (!run.isSessionCurrent) return
+        try {
+            val result = destinationWriter.reconcileWorkoutHeartRate(
+                accountId = context.accountId,
+                rangeStartSeconds = Instant.parse(from).epochSeconds - 86_400L,
+                rangeEndExclusiveSeconds = Instant.parse(to).epochSeconds + 86_400L,
+                sessionFence = { run.isSessionCurrent },
+            )
+            if (result.written > 0 || result.failed > 0) {
+                context.mutex.withLock {
+                    context.written += result.written
+                    context.failed += result.failed
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LocalStoreLog.warn("heart-rate reconcile failed: ${e.message}")
         }
     }
     private suspend fun syncSleep(

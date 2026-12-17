@@ -1,6 +1,8 @@
 package com.bettermifitness.sync.health
 
 import com.bettermifitness.sync.data.api.DistanceSample
+import com.bettermifitness.sync.data.api.HeartRateSample
+import com.bettermifitness.sync.data.api.WorkoutTimedSample
 import com.bettermifitness.sync.data.api.StepsRecord
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.localstore.CloudRecordMapper
@@ -359,5 +361,112 @@ class WorkoutOverlapGeometryTest {
             val total = aggregate(records, base, base + 1_800)
             assertTrue(abs(total - 2_300.0) < 0.01, "was $total")
         }
+    }
+
+    @Test
+    fun heartRateWindow_isSeriesSpanNotWholeWorkout() {
+        val session = workout(base, base + 1_800).copy(
+            heartRateSeries = listOf(
+                WorkoutTimedSample(base + 300, 140.0),
+                WorkoutTimedSample(base + 900, 150.0),
+                WorkoutTimedSample(base + 1_500, 145.0),
+            ),
+        )
+        val windows = WorkoutOverlapGeometry.heartRateWindows(
+            listOf(session),
+            HealthPlatformKind.HEALTH_CONNECT,
+        )
+        assertEquals(1, windows.size)
+        // Series span inclusive at both ends; background samples in
+        // the uncovered head and tail of the workout stay.
+        assertTrue(windows.single().contains(base + 300))
+        assertTrue(windows.single().contains(base + 1_500))
+        assertFalse(windows.single().contains(base + 299))
+        assertFalse(windows.single().contains(base + 1_501))
+        assertFalse(windows.single().contains(base + 60))
+    }
+
+    @Test
+    fun heartRateWindow_singleSampleWritesOnlyOnHealthKit() {
+        val session = workout(base, base + 1_800).copy(
+            heartRateSeries = listOf(WorkoutTimedSample(base + 300, 140.0)),
+        )
+        // Health Connect writes no workout heart-rate record under
+        // two samples, so nothing is carved there; HealthKit writes
+        // the single sample, so the background copy must go.
+        assertTrue(
+            WorkoutOverlapGeometry.heartRateWindows(
+                listOf(session),
+                HealthPlatformKind.HEALTH_CONNECT,
+            ).isEmpty(),
+        )
+        assertEquals(
+            1,
+            WorkoutOverlapGeometry.heartRateWindows(
+                listOf(session),
+                HealthPlatformKind.HEALTH_KIT,
+            ).size,
+        )
+        val noSeries = workout(base, base + 1_800)
+        assertTrue(
+            WorkoutOverlapGeometry.heartRateWindows(
+                listOf(noSeries),
+                HealthPlatformKind.HEALTH_KIT,
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun cloudHeartRateWindow_predictsAttachedSeries() {
+        val session = workout(base + 300, base + 1_500)
+        val samples = listOf(
+            HeartRateSample(base + 240, 70),
+            HeartRateSample(base + 300, 140),
+            HeartRateSample(base + 900, 150),
+            HeartRateSample(base + 1_500, 145),
+            HeartRateSample(base + 1_560, 72),
+        )
+        val windows = WorkoutOverlapGeometry.cloudHeartRateWindows(
+            listOf(session),
+            samples,
+            HealthPlatformKind.HEALTH_CONNECT,
+        )
+        assertEquals(1, windows.size)
+        assertTrue(windows.single().contains(base + 300))
+        assertTrue(windows.single().contains(base + 1_500))
+        assertFalse(windows.single().contains(base + 240))
+        assertFalse(windows.single().contains(base + 1_560))
+
+        // One cloud sample in the workout never becomes a Health
+        // Connect workout heart-rate record, so no carve.
+        val sparse = WorkoutOverlapGeometry.cloudHeartRateWindows(
+            listOf(session),
+            listOf(HeartRateSample(base + 300, 140)),
+            HealthPlatformKind.HEALTH_CONNECT,
+        )
+        assertTrue(sparse.isEmpty())
+    }
+
+    @Test
+    fun heartRateWindows_overlappingWorkoutsMerge() {
+        val first = workout(base, base + 900).copy(
+            heartRateSeries = listOf(
+                WorkoutTimedSample(base + 60, 140.0),
+                WorkoutTimedSample(base + 720, 150.0),
+            ),
+        )
+        val second = workout(base + 600, base + 1_500).copy(
+            heartRateSeries = listOf(
+                WorkoutTimedSample(base + 660, 145.0),
+                WorkoutTimedSample(base + 1_200, 148.0),
+            ),
+        )
+        val windows = WorkoutOverlapGeometry.heartRateWindows(
+            listOf(second, first),
+            HealthPlatformKind.HEALTH_CONNECT,
+        )
+        assertEquals(1, windows.size)
+        assertEquals(base + 60, windows.single().startSec)
+        assertEquals(base + 1_201, windows.single().endSec)
     }
 }

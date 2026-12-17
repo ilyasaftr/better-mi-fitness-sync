@@ -415,3 +415,28 @@ SET externalId = :externalId
 WHERE accountId = :accountId
   AND recordFingerprint = :recordFingerprint
   AND destination = :destination;
+
+-- Ingest-flag moves for retirement bookkeeping (workout heart-rate
+-- suppression and its reversal). Flags are part of record content,
+-- so this only runs on rows whose destination state already keeps a
+-- plain re-ingest from resurrecting or rewriting them.
+updateRecordFlags:
+UPDATE health_record
+SET flags = :flags
+WHERE accountId = :accountId AND fingerprint = :fingerprint;
+
+-- Written records of one metric in a range, for requeueing the
+-- surviving samples of an Android heart-rate window after a
+-- retirement delete removed the whole window record.
+getWrittenFingerprintsByMetricRange:
+SELECT health_record.fingerprint
+FROM health_record
+JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = :accountId
+  AND health_record.metric = :metric
+  AND record_destination.destination = :destination
+  AND record_destination.state = 'WRITTEN'
+  AND health_record.timestampSeconds >= :fromSeconds
+  AND health_record.timestampSeconds < :toExclusiveSeconds;

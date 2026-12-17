@@ -14,6 +14,7 @@ import com.bettermifitness.sync.data.api.TemperatureSample
 import com.bettermifitness.sync.data.api.Vo2MaxSample
 import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
+import com.bettermifitness.sync.data.api.WorkoutTimedSample
 import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
 import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthRecordRef
@@ -986,6 +987,210 @@ class HealthDestinationWriterTest {
             val written = writer.writePending("account-a", setOf("steps"))
             assertEquals(1, written.written)
             assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
+    private fun workoutWithHeartRate(
+        series: List<WorkoutTimedSample>,
+    ) = CloudRecordMapper.workout(
+        session = WorkoutSession(
+            startTime = t,
+            endTime = t + 1_800,
+            activityType = "running",
+            heartRateSeries = series,
+        ),
+        summaryFingerprint = 42L,
+        complete = true,
+        observedAtSeconds = now,
+        ingestRunId = null,
+        source = SyncMethod.MI_CLOUD,
+    )!!
+
+    private fun backgroundHeartRate() = CloudRecordMapper.heartRate(
+        listOf(
+            HeartRateSample(t, 70),
+            HeartRateSample(t + 60, 140),
+            HeartRateSample(t + 120, 150),
+            HeartRateSample(t + 180, 145),
+            HeartRateSample(t + 240, 72),
+        ),
+        now,
+        null,
+        source = SyncMethod.MI_CLOUD,
+    )
+
+    private fun workoutSeries() = listOf(
+        WorkoutTimedSample(t + 60, 140.0),
+        WorkoutTimedSample(t + 120, 150.0),
+        WorkoutTimedSample(t + 180, 145.0),
+    )
+
+    @Test
+    fun workoutHeartRate_backgroundFirstRetiresAndRewritesWindow() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            // Background samples land first, all in one Android
+            // 5-minute window record.
+            store.upsert("account-a", backgroundHeartRate())
+            writer.writePending("account-a", setOf("heart_rate"))
+            assertEquals(5, fake.heartRateWrites.single().size)
+
+            // The workout arrives later with the same minutes as its
+            // series. Reconciliation retires the background copies
+            // and rewrites the window with only the survivors, so
+            // the workout minutes are weighted once.
+            store.upsert("account-a", listOf(workoutWithHeartRate(workoutSeries())))
+            writer.writePending("account-a", setOf("workouts"))
+            val result = writer.reconcileWorkoutHeartRate(
+                "account-a",
+                t - 3_600,
+                t + 3_600,
+            )
+            assertEquals(0, result.failed)
+            for (offset in listOf(60L, 120L, 180L)) {
+                val retired = store.recordWithDestination(
+                    "account-a",
+                    "mifit-hr-${t + offset}",
+                )
+                assertEquals(DestinationState.RETIRED, retired?.state)
+                assertTrue(
+                    retired!!.record.flags and
+                        CloudRecordMapper.FLAG_SUPPRESSED_BY_WORKOUT_HR != 0L,
+                )
+            }
+            assertEquals(
+                listOf(t, t + 240),
+                fake.heartRateWrites.last().map { it.timestamp },
+            )
+            for (offset in listOf(0L, 240L)) {
+                assertEquals(
+                    DestinationState.WRITTEN,
+                    store.recordWithDestination(
+                        "account-a",
+                        "mifit-hr-${t + offset}",
+                    )?.state,
+                )
+            }
+            assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
+    @Test
+    fun workoutHeartRate_workoutFirstBackgroundNeverWritten() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert("account-a", listOf(workoutWithHeartRate(workoutSeries())))
+            writer.writePending("account-a", setOf("workouts"))
+
+            // Background samples ingest after the workout: the
+            // covered ones retire before any Health write, the rest
+            // of the window writes normally.
+            store.upsert("account-a", backgroundHeartRate())
+            val result = writer.reconcileWorkoutHeartRate(
+                "account-a",
+                t - 3_600,
+                t + 3_600,
+            )
+            assertEquals(0, result.failed)
+            // Covered samples are never in a Health write. The
+            // survivors may write twice: once as pending, once
+            // after the retirement delete removes their Android
+            // window record along with the retired copies.
+            assertTrue(fake.heartRateWrites.isNotEmpty())
+            for (write in fake.heartRateWrites) {
+                assertEquals(listOf(t, t + 240), write.map { it.timestamp })
+            }
+            for (offset in listOf(60L, 120L, 180L)) {
+                assertEquals(
+                    DestinationState.RETIRED,
+                    store.recordWithDestination(
+                        "account-a",
+                        "mifit-hr-${t + offset}",
+                    )?.state,
+                )
+            }
+            assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
+    @Test
+    fun workoutHeartRate_seriesRemovedRestoresBackground() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert("account-a", backgroundHeartRate())
+            writer.writePending("account-a", setOf("heart_rate"))
+            store.upsert("account-a", listOf(workoutWithHeartRate(workoutSeries())))
+            writer.writePending("account-a", setOf("workouts"))
+            writer.reconcileWorkoutHeartRate("account-a", t - 3_600, t + 3_600)
+            assertEquals(
+                listOf(t, t + 240),
+                fake.heartRateWrites.last().map { it.timestamp },
+            )
+
+            // The workout is corrected to carry no series: the
+            // flagged background samples are the only copy again
+            // and come back, flag cleared.
+            store.upsert("account-a", listOf(workoutWithHeartRate(emptyList())))
+            writer.writePending("account-a", setOf("workouts"))
+            val result = writer.reconcileWorkoutHeartRate(
+                "account-a",
+                t - 3_600,
+                t + 3_600,
+            )
+            assertEquals(0, result.failed)
+            assertEquals(
+                listOf(t, t + 60, t + 120, t + 180, t + 240),
+                fake.heartRateWrites.last().map { it.timestamp },
+            )
+            for (offset in listOf(60L, 120L, 180L)) {
+                val restored = store.recordWithDestination(
+                    "account-a",
+                    "mifit-hr-${t + offset}",
+                )
+                assertEquals(DestinationState.WRITTEN, restored?.state)
+                assertEquals(
+                    0L,
+                    restored!!.record.flags and
+                        CloudRecordMapper.FLAG_SUPPRESSED_BY_WORKOUT_HR,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun workoutHeartRate_unconfirmedDeleteKeepsWindowUntilRetry() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert("account-a", backgroundHeartRate())
+            writer.writePending("account-a", setOf("heart_rate"))
+            store.upsert("account-a", listOf(workoutWithHeartRate(workoutSeries())))
+            writer.writePending("account-a", setOf("workouts"))
+
+            // The retirement delete cannot be confirmed: samples
+            // stay RETIRE_PENDING and the window is not rewritten
+            // under a delete that will retry.
+            fake.failDeleteCandidateIds += "mifit-hr-${t + 60}"
+            writer.reconcileWorkoutHeartRate("account-a", t - 3_600, t + 3_600)
+            assertEquals(1, fake.heartRateWrites.size)
+            assertEquals(
+                DestinationState.RETIRE_PENDING,
+                store.recordWithDestination("account-a", "mifit-hr-${t + 60}")?.state,
+            )
+
+            fake.failDeleteCandidateIds.clear()
+            writer.reconcileWorkoutHeartRate("account-a", t - 3_600, t + 3_600)
+            assertEquals(
+                listOf(t, t + 240),
+                fake.heartRateWrites.last().map { it.timestamp },
+            )
+            assertEquals(
+                DestinationState.RETIRED,
+                store.recordWithDestination("account-a", "mifit-hr-${t + 60}")?.state,
+            )
         }
     }
 

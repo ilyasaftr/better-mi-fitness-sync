@@ -46,6 +46,15 @@ object CloudRecordMapper {
     /** Background piece split around a workout window (issue #106). */
     const val FLAG_WORKOUT_ADJUSTED = 1L
 
+    /**
+     * Background heart-rate sample retired only because a workout
+     * heart-rate series covers its timestamp. The flag separates it
+     * from a source-deleted tombstone: if the workout series later
+     * shrinks or goes away, the sample is restored instead of staying
+     * retired next to nothing.
+     */
+    const val FLAG_SUPPRESSED_BY_WORKOUT_HR = 2L
+
     const val METRIC_HEART_RATE = MetricKeys.HEART_RATE
     const val METRIC_RESTING_HEART_RATE = MetricKeys.RESTING_HEART_RATE
     const val METRIC_SLEEP = MetricKeys.SLEEP
