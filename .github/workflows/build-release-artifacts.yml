@@ -35,7 +35,7 @@ permissions:
   contents: read
 
 env:
-  JAVA_VERSION: "17"
+  JAVA_VERSION: "21"
   XCODE_VERSION: "26.2"
   GRADLE_OPTS: >-
     -Dorg.gradle.daemon=false
