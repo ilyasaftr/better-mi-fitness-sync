@@ -1,0 +1,1 @@
+Fixes the picture-code captcha not showing during password login on iOS when Xiaomi does not send the ick cookie. Includes Hungarian translation fixes. Release builds now use JDK 21.
