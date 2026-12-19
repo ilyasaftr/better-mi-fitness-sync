@@ -277,9 +277,12 @@ class AndroidWorkoutRecordFactory {
     }
 
     private fun exerciseRouteOrNull(session: WorkoutSession): ExerciseRoute? {
-        if (session.route.size < 2) return null
+        // Xiaomi tracks can extend beyond the session. Health Connect accepts
+        // [start, end) only. Keep the complete track in the local workout payload.
+        val points = session.route.filter { it.timeSec in session.startTime until session.endTime }
+        if (points.size < 2) return null
         return try {
-            val locations = session.route.map { p ->
+            val locations = points.map { p ->
                 ExerciseRoute.Location(
                     time = Instant.ofEpochSecond(p.timeSec),
                     latitude = p.latitude,

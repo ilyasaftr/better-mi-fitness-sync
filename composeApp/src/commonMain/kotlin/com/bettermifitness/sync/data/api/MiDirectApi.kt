@@ -299,21 +299,26 @@ class MiDirectApi(private val client: MiDataClient) {
                 val gpsBytes = fds.downloadSportFile(
                     FdsClient.SportFileRequest(sid, ts, tz, proto, FdsKeys.FILE_TYPE_GPS),
                 )
-                val points = SportGpsBinary.parsePoints(gpsBytes).map { it.toRoutePoint() }
+                val fixes = SportGpsBinary.parsePoints(gpsBytes)
+                val points = fixes.map { it.toRoutePoint() }
                 // A downloaded file the parser rejects yields no
                 // points without throwing; keep it incomplete so a
                 // repaired file is retried, like the record file.
                 if (points.isEmpty()) retryableFailure = true
-                if (points.size >= 2) out = out.copy(route = points)
+                if (points.size >= 2) {
+                    out = out.copy(
+                        route = points,
+                        speedSeries = mergeSeries(out.speedSeries, measuredGpsSpeed(gpsBytes, fixes)),
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (e !is MiApiException.NotFound) retryableFailure = true
             }
 
-            // Skip record download when cloud HR is already dense for the workout length — saves a file
-            // fetch. A long workout can hold 60+ sparse cloud readings and still need the per-second record.
-            val cloudDense = isCloudHrDense(out.heartRateSeries.size, base.startTime, base.endTime)
+            // Only skip the detailed record when the cloud already covers each second.
+            val cloudDense = hasPerSecondHr(out.heartRateSeries, base.startTime, base.endTime)
             if (!cloudDense) {
                 // In-workout record series
                 try {
@@ -336,7 +341,9 @@ class MiDirectApi(private val client: MiDataClient) {
                     ).all { it.isEmpty() }
                     if (parsedNothing) retryableFailure = true
                     out = out.copy(
-                        heartRateSeries = mergeSeries(out.heartRateSeries, series.heartRate.toTimed()),
+                        heartRateSeries = preferHeartRate(
+                            out.heartRateSeries, series.heartRate.toTimed(), base.startTime, base.endTime,
+                        ),
                         paceSeries = mergeSeries(out.paceSeries, series.paceSecPerKm.toTimed()),
                         cadenceSeries = mergeSeries(out.cadenceSeries, series.cadenceSpm.toTimed()),
                         speedSeries = mergeSeries(out.speedSeries, series.speedMps.toTimed()),
@@ -420,6 +427,46 @@ class MiDirectApi(private val client: MiDataClient) {
     }
 
     companion object {
+        // Only the v2/v3 layouts have a verified packed GPS speed field.
+        internal fun measuredGpsSpeed(data: ByteArray, fixes: List<GpsPoint>): List<WorkoutTimedSample> {
+            val version = SportGpsBinary.parseHeader(data)?.version ?: return emptyList()
+            if (version !in 2..3) return emptyList()
+            return fixes.mapNotNull { fix ->
+                fix.speedMps?.takeIf { it in 0.1f..30f }?.let { WorkoutTimedSample(fix.timeSec, it.toDouble()) }
+            }
+        }
+
+        private fun validHrSeconds(samples: List<WorkoutTimedSample>, start: Long, end: Long): Set<Long> =
+            samples.asSequence()
+                .filter { it.timeSec in start..end && it.value in 30.0..250.0 }
+                .map { it.timeSec }
+                .toSet()
+
+        internal fun preferHeartRate(
+            cloud: List<WorkoutTimedSample>,
+            record: List<WorkoutTimedSample>,
+            start: Long,
+            end: Long,
+        ): List<WorkoutTimedSample> {
+            if (record.isEmpty()) return cloud
+            // Prefer the measured file on ties. Never blend or interpolate the two series.
+            val measured = validHrSeconds(record, start, end)
+            return if (measured.isNotEmpty() && measured.size >= validHrSeconds(cloud, start, end).size) {
+                record
+            } else {
+                cloud
+            }
+        }
+
+        internal fun hasPerSecondHr(samples: List<WorkoutTimedSample>, startTime: Long, endTime: Long): Boolean {
+            if (!isCloudHrDense(samples.size, startTime, endTime)) return false
+            // Either endpoint may be exclusive. A missing interior second still needs the file.
+            val seconds = validHrSeconds(samples, startTime, endTime)
+            val duration = endTime - startTime
+            return seconds.size.toLong() > duration ||
+                (seconds.size.toLong() == duration && (startTime !in seconds || endTime !in seconds))
+        }
+
         internal fun isCloudHrDense(count: Int, startTime: Long, endTime: Long): Boolean =
             WorkoutWritePlanner.isCloudHrDense(count, startTime, endTime)
     }
