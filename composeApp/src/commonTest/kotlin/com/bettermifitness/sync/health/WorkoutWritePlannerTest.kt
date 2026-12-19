@@ -98,14 +98,12 @@ class WorkoutWritePlannerTest {
 
     @Test
     fun cloudHeartRateDensityNeedsMinimumCount() {
-        // 300-second workout, 20 cloud samples: one per 15 seconds but
-        // under the 60-sample floor, so the record download is still
-        // needed and a failure stays retryable.
+        // Even a short workout with one sample per second needs the minimum count.
         assertFalse(
             WorkoutWritePlanner.isCloudHrDense(
                 count = 20,
                 startTime = 1_700_000_000,
-                endTime = 1_700_000_300,
+                endTime = 1_700_000_020,
             ),
         )
         assertFalse(
@@ -115,9 +113,10 @@ class WorkoutWritePlannerTest {
                 endTime = 1_700_000_600,
             ),
         )
+        assertFalse(WorkoutWritePlanner.isCloudHrDense(240, 0, 3600))
         assertTrue(
             WorkoutWritePlanner.isCloudHrDense(
-                count = 240,
+                count = 3600,
                 startTime = 1_700_000_000,
                 endTime = 1_700_003_600,
             ),
