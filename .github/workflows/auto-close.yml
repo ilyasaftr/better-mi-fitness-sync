@@ -1,0 +1,47 @@
+name: Auto-close waiting issues
+
+# Only issues explicitly labelled `auto-close` are processed. Add the label
+# after replying to the reporter and waiting for their response. Issues
+# without the label are never touched. Any activity on a labelled issue
+# removes the label and cancels the auto-close; after 7 days with no
+# activity the issue is closed. Pull requests are never processed.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      debug-only:
+        description: "Dry run without changing any issue"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: auto-close-waiting-issues
+  cancel-in-progress: false
+
+jobs:
+  auto-close:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v11
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          only-issue-labels: auto-close
+          stale-issue-label: auto-close
+          days-before-issue-stale: -1
+          days-before-issue-close: 7
+          remove-issue-stale-when-updated: true
+          close-issue-reason: completed
+          close-issue-message: >
+            Closing this issue because there has been no response for 7 days
+            after the reply above. If the problem still happens on the latest
+            version, please reply with the details and I will reopen it.
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          operations-per-run: 100
+          debug-only: ${{ inputs.debug-only == true }}
