@@ -1,0 +1,47 @@
+name: Bug report
+description: Something is not working
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please update to the latest version and search existing issues first.
+
+        After the problem happens, export a diagnostics file from **Settings → Share diagnostics** and attach it below. It already contains your app version, device, platform, region, permissions, enabled metrics, sync history, and a redacted log, so there is no need to type those details here.
+
+        Diagnostics are redacted: tokens, passwords, cookies, account IDs, and health values are not included. Please still review the file before uploading, and never paste your password or any token into an issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem. Add a screenshot if it helps.
+      placeholder: "Example: Sleep from last night does not appear in Health Connect after syncing."
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can I reproduce it?
+      description: The steps that lead to the problem. If it only happens sometimes, say how often.
+      placeholder: |
+        1. Open the app
+        2. Tap Sync
+        3. Open Health Connect and check Sleep
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+      placeholder: "Example: Last night's sleep appears in Health Connect."
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: Drag and drop the diagnostics file here. If you cannot attach one, explain why.
+      placeholder: "Drag and drop better-mi-fitness-sync-diagnostics.txt here, or explain why you cannot attach it."
+    validations:
+      required: true

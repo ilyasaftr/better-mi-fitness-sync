@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest something new
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What do you want?
+      placeholder: "Example: Sync body temperature to Health Connect."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: What problem does this solve for you? Mention your device or the metric involved if it matters.
+      placeholder: "Example: My watch records body temperature, but I cannot see it in Health Connect."
+    validations:
+      required: true
