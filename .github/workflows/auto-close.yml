@@ -49,15 +49,18 @@ jobs:
             for (const issue of issues) {
               if (issue.pull_request) continue;
 
+              if (issue.comments === 0) {
+                core.info(`#${issue.number}: no comments, skipping`);
+                continue;
+              }
               const { data: comments } = await github.rest.issues.listComments({
                 owner,
                 repo,
                 issue_number: issue.number,
-                per_page: 1,
-                sort: 'created',
-                direction: 'desc'
+                per_page: 100,
+                page: Math.ceil(issue.comments / 100)
               });
-              const last = comments[0];
+              const last = comments[comments.length - 1];
               if (!last) {
                 core.info(`#${issue.number}: no comments, skipping`);
                 continue;
