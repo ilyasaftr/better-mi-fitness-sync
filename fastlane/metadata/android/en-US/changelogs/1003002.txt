@@ -1,0 +1,1 @@
+Fixes workout sync failing with route can not be out of parent time range by trimming GPS route points to the workout window in Health Connect. Classic Xiaomi GPS workouts now keep their per-second fixes and measured speed, and workout heart rate is preserved when cloud seconds are missing.
