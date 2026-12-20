@@ -28,8 +28,8 @@ elif [[ "$input" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
   VERSION_CODE=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
   IS_RELEASE=true
 else
-  VERSION_NAME="${VERSION_NAME:-1.3.1}"
-  VERSION_CODE="${VERSION_CODE:-1003001}"
+  VERSION_NAME="${VERSION_NAME:-1.3.2}"
+  VERSION_CODE="${VERSION_CODE:-1003002}"
   IS_RELEASE=false
 fi
 
