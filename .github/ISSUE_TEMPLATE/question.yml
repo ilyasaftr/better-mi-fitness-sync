@@ -1,0 +1,15 @@
+name: Question
+description: Ask a question about the app
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If something is not working, please use the **Bug report** form instead and attach a diagnostics file from **Settings → Share diagnostics**. That gives me what I need to investigate.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
