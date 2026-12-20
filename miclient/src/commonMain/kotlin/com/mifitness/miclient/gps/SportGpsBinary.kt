@@ -73,16 +73,21 @@ object SportGpsBinary {
         stride: Int,
     ): List<GpsPoint> {
         if (header.dataValid[0].toInt() == 0 || !valid[0] || !valid[1] || !valid[2]) return emptyList()
-        // Accept an optional count only when it accounts for the entire body.
+        // Accept an optional count only when it accounts for the complete records
+        // in the body, allowing one final record to be truncated. Like the
+        // official parser, ignore a trailing partial record instead of
+        // discarding every complete fix before it.
         val length = data.size - header.bodyOffset
-        val start = when {
-            length % stride == 0 -> header.bodyOffset
-            length % stride == 4 && u32le(data, header.bodyOffset) == (length - 4).toLong() / stride ->
-                header.bodyOffset + 4
-            else -> return emptyList()
+        val countedLength = length - 4
+        val hasCount = countedLength >= 0 && run {
+            val complete = countedLength / stride
+            val count = u32le(data, header.bodyOffset)
+            count == complete.toLong() ||
+                (countedLength % stride != 0 && count == complete + 1L)
         }
+        val start = if (hasCount) header.bodyOffset + 4 else header.bodyOffset
         val points = mutableListOf<GpsPoint>()
-        for (offset in start until data.size step stride) {
+        for (offset in start..data.size - stride step stride) {
             val time = u32le(data, offset)
             val lon = floatLe(data, offset + 4)
             val lat = floatLe(data, offset + 8)

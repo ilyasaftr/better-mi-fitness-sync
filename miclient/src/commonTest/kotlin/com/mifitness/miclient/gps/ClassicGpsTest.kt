@@ -54,7 +54,15 @@ class ClassicGpsTest {
         val data = header(1) + le(2) + fix(1) + fix(2)
         assertEquals(2, SportGpsBinary.parsePoints(data).size)
         assertTrue(SportGpsBinary.parsePoints(header(1) + le(3) + fix(0)).isEmpty())
-        assertTrue(SportGpsBinary.parsePoints(header(2) + v2(0) + byteArrayOf(1)).isEmpty())
+        // A trailing partial record does not discard the complete fixes before it,
+        // with or without the optional count prefix.
+        assertEquals(1, SportGpsBinary.parsePoints(header(2) + v2(0) + byteArrayOf(1)).size)
+        assertEquals(1, SportGpsBinary.parsePoints(header(1) + fix(1) + fix(2).copyOf(7)).size)
+        assertEquals(2, SportGpsBinary.parsePoints(data + byteArrayOf(1, 2, 3)).size)
+        assertEquals(
+            1,
+            SportGpsBinary.parsePoints(header(1) + le(2) + fix(1) + fix(2).copyOf(5)).size,
+        )
         assertTrue(SportGpsBinary.parsePoints(header(2, 0xc0) + v2(0)).isEmpty())
         assertTrue(SportGpsBinary.parsePoints(header(2)).isEmpty())
     }
