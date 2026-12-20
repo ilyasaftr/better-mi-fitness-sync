@@ -1,10 +1,10 @@
 name: Auto-close waiting issues
 
-# Only issues explicitly labelled `waiting-for-reporter` are processed. Add the label
-# after replying to the reporter and waiting for their response. Issues
-# without the label are never touched. Any activity on a labelled issue
-# removes the waiting label and cancels the auto-close; after 7 days with
-# no activity the issue is closed and labelled `auto-close`. Pull requests are never processed.
+# Checks every open issue daily. An issue is closed only when the last
+# comment is from ilyasaftr and is at least 7 days old, meaning he replied
+# and the reporter never responded. Issues with no comments, or where the
+# reporter commented last, are never touched. Closed issues get the
+# `auto-close` label so it is clear CI closed them.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -16,9 +16,7 @@ on:
         default: false
 
 permissions:
-  actions: write
   issues: write
-  pull-requests: write
 
 concurrency:
   group: auto-close-waiting-issues
@@ -28,21 +26,62 @@ jobs:
   auto-close:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/stale@v11
+      - uses: actions/github-script@v9
+        env:
+          DEBUG_ONLY: ${{ inputs.debug-only == true }}
         with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-          only-issue-labels: waiting-for-reporter
-          stale-issue-label: waiting-for-reporter
-          close-issue-label: auto-close
-          days-before-issue-stale: -1
-          days-before-issue-close: 7
-          remove-issue-stale-when-updated: true
-          close-issue-reason: completed
-          close-issue-message: >
-            Closing this issue because there has been no response for 7 days
-            after the reply above. If the problem still happens on the latest
-            version, please reply with the details and I will reopen it.
-          days-before-pr-stale: -1
-          days-before-pr-close: -1
-          operations-per-run: 100
-          debug-only: ${{ inputs.debug-only == true }}
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const debugOnly = process.env.DEBUG_ONLY === 'true';
+            const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+            const message = [
+              'Closing this issue because there has been no response for 7 days',
+              'after the reply above. If the problem still happens on the latest',
+              'version, please reply with the details and I will reopen it.'
+            ].join(' ');
+
+            const issues = await github.paginate(
+              github.rest.issues.listForRepo,
+              { owner, repo, state: 'open', per_page: 100 }
+            );
+
+            for (const issue of issues) {
+              if (issue.pull_request) continue;
+
+              const { data: comments } = await github.rest.issues.listComments({
+                owner,
+                repo,
+                issue_number: issue.number,
+                per_page: 1,
+                sort: 'created',
+                direction: 'desc'
+              });
+              const last = comments[0];
+              if (!last) {
+                core.info(`#${issue.number}: no comments, skipping`);
+                continue;
+              }
+              if (last.user.login !== 'ilyasaftr') {
+                core.info(`#${issue.number}: last comment by ${last.user.login}, skipping`);
+                continue;
+              }
+              if (new Date(last.created_at).getTime() > cutoff) {
+                core.info(`#${issue.number}: last reply ${last.created_at}, not 7 days yet`);
+                continue;
+              }
+
+              core.info(`#${issue.number}: closing, last reply ${last.created_at}`);
+              if (debugOnly) continue;
+
+              await github.rest.issues.addLabels({
+                owner, repo, issue_number: issue.number, labels: ['auto-close']
+              });
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: issue.number, body: message
+              });
+              await github.rest.issues.update({
+                owner, repo, issue_number: issue.number,
+                state: 'closed', state_reason: 'completed'
+              });
+            }
