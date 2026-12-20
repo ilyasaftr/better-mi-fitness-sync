@@ -17,17 +17,9 @@ data class GpsPoint(
 )
 
 /**
- * Minimal native GPS binary reader for Phase 0 / product foundation.
- *
- * Layout after FDS decrypt (sport fileType=2):
- * - 7-byte server data id: int32 time LE, tz, version, sportType
- * - 1 reserved byte (0)
- * - N-byte dataValid bitmap (N from validity table; often 1–2)
- * - body: loop records of enabled fields
- *
- * For version ≥ 4 the APK uses TGC packing — this parser focuses on classic
- * one-dimen records (version < 4). Higher versions fall back to a best-effort
- * scan once dataValid is known.
+ * Classic GPS files start with a seven-byte sport id, one reserved byte and a validity byte.
+ * The version determines the physical stride. Validity bits describe usable values only.
+ * See THIRD_PARTY_NOTICES.md for the layout reference.
  */
 object SportGpsBinary {
     private const val SERVER_SPORT_ID_LEN = 7
@@ -63,14 +55,68 @@ object SportGpsBinary {
         )
     }
 
-    /**
-     * Parse points when the binary uses classic one-dimen packing (version < 4).
-     * Returns empty list if layout is unsupported (caller may try schema path later).
-     */
     fun parsePoints(data: ByteArray): List<GpsPoint> {
         val header = parseHeader(data) ?: return emptyList()
-        val body = data.copyOfRange(header.bodyOffset, data.size)
         val valid = decodeValidBits(header.dataValid, fieldCount = 8)
+        return when (header.version) {
+            1 -> parseClassic(data, header, valid, stride = 12)
+            2 -> parseClassic(data, header, valid, stride = 18)
+            3 -> parseClassic(data, header, valid, stride = 26)
+            else -> parseBestEffort(data.copyOfRange(header.bodyOffset, data.size), valid)
+        }
+    }
+
+    private fun parseClassic(
+        data: ByteArray,
+        header: Header,
+        valid: BooleanArray,
+        stride: Int,
+    ): List<GpsPoint> {
+        if (header.dataValid[0].toInt() == 0 || !valid[0] || !valid[1] || !valid[2]) return emptyList()
+        // Accept an optional count only when it accounts for the complete records
+        // in the body, allowing one final record to be truncated. Like the
+        // official parser, ignore a trailing partial record instead of
+        // discarding every complete fix before it.
+        val length = data.size - header.bodyOffset
+        val countedLength = length - 4
+        val hasCount = countedLength >= 0 && run {
+            val complete = countedLength / stride
+            val count = u32le(data, header.bodyOffset)
+            count == complete.toLong() ||
+                (countedLength % stride != 0 && count == complete + 1L)
+        }
+        val start = if (hasCount) header.bodyOffset + 4 else header.bodyOffset
+        val points = mutableListOf<GpsPoint>()
+        for (offset in start..data.size - stride step stride) {
+            val time = u32le(data, offset)
+            val lon = floatLe(data, offset + 4)
+            val lat = floatLe(data, offset + 8)
+            if (time !in header.timeSec..header.timeSec + 86_400L) continue
+            if (points.isNotEmpty() && time <= points.last().timeSec) continue
+            if (lon !in -180f..180f || lat !in -90f..90f || (lon == 0f && lat == 0f)) continue
+            val packed = if (header.version >= 2) u16le(data, offset + 16) else null
+            fun optionalFloat(field: Int, position: Int): Float? =
+                if (valid[field] && position + 4 <= stride) {
+                    floatLe(data, offset + position).takeIf { it.isFinite() }
+                } else {
+                    null
+                }
+            points += GpsPoint(
+                timeSec = time,
+                longitude = lon.toDouble(),
+                latitude = lat.toDouble(),
+                accuracy = optionalFloat(3, 12)?.takeIf { it >= 0f },
+                speedMps = if (packed != null && valid[4]) (packed ushr 4) / 10f else null,
+                gpsSource = if (packed != null && valid[5]) packed and 0xF else null,
+                altitude = optionalFloat(6, 18),
+                hdop = optionalFloat(7, 22)?.takeIf { it >= 0f },
+            )
+        }
+        return points
+    }
+
+    // Preserve the existing best-effort decoder for newer formats.
+    private fun parseBestEffort(body: ByteArray, valid: BooleanArray): List<GpsPoint> {
         // Field sizes from SportGpsParser.OneDimenDataType:
         // time4, lon4f, lat4f, acc4f, speed2, source0, alt4f, hdop4f
         val sizes = intArrayOf(4, 4, 4, 4, 2, 0, 4, 4)

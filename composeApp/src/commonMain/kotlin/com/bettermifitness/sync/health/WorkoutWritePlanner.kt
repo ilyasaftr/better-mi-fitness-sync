@@ -164,19 +164,10 @@ object WorkoutWritePlanner {
             contentFingerprint = contentFingerprint(writtenSession),
         )
 
-    /**
-     * Cloud HR counts as dense enough to skip the per-second record
-     * download: at least [DENSE_CLOUD_HR_SERIES] readings and roughly
-     * one reading per [DENSE_CLOUD_HR_INTERVAL_SEC] seconds. This is
-     * the single condition both the download decision and the
-     * completeness check use, so a failed record download for a
-     * workout under the threshold stays retryable instead of being
-     * marked synced with sparse HR.
-     */
+    /** Cheap count check before inspecting the actual cloud timestamps. */
     fun isCloudHrDense(count: Int, startTime: Long, endTime: Long): Boolean {
-        val durationSec = (endTime - startTime).coerceAtLeast(0)
-        return count >= DENSE_CLOUD_HR_SERIES &&
-            count * DENSE_CLOUD_HR_INTERVAL_SEC >= durationSec
+        val durationSec = endTime - startTime
+        return durationSec > 0 && count >= DENSE_CLOUD_HR_SERIES && count >= durationSec
     }
 
     /**
@@ -199,9 +190,6 @@ object WorkoutWritePlanner {
 
     /** Cloud HR needs at least this many readings before it can count as dense. */
     const val DENSE_CLOUD_HR_SERIES = 60
-
-    /** Cloud HR counts as dense at one reading per this many seconds of workout. */
-    const val DENSE_CLOUD_HR_INTERVAL_SEC = 15L
 
     /**
      * Indoor workouts have no GPS file on the server; requesting one only
