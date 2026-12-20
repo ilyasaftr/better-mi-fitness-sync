@@ -1,0 +1,90 @@
+name: Auto-close waiting issues
+
+# Checks every open issue daily. An issue is closed only when the last
+# comment is from ilyasaftr and is at least 7 days old, meaning he replied
+# and the reporter never responded. Issues with no comments, or where the
+# reporter commented last, are never touched. Closed issues get the
+# `auto-close` label so it is clear CI closed them.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      debug-only:
+        description: "Dry run without changing any issue"
+        type: boolean
+        default: false
+
+permissions:
+  issues: write
+
+concurrency:
+  group: auto-close-waiting-issues
+  cancel-in-progress: false
+
+jobs:
+  auto-close:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        env:
+          DEBUG_ONLY: ${{ inputs.debug-only == true }}
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const debugOnly = process.env.DEBUG_ONLY === 'true';
+            const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+            const message = [
+              'Closing this issue because there has been no response for 7 days',
+              'after the reply above. If the problem still happens on the latest',
+              'version, please reply with the details and I will reopen it.'
+            ].join(' ');
+
+            const issues = await github.paginate(
+              github.rest.issues.listForRepo,
+              { owner, repo, state: 'open', per_page: 100 }
+            );
+
+            for (const issue of issues) {
+              if (issue.pull_request) continue;
+
+              if (issue.comments === 0) {
+                core.info(`#${issue.number}: no comments, skipping`);
+                continue;
+              }
+              const { data: comments } = await github.rest.issues.listComments({
+                owner,
+                repo,
+                issue_number: issue.number,
+                per_page: 100,
+                page: Math.ceil(issue.comments / 100)
+              });
+              const last = comments[comments.length - 1];
+              if (!last) {
+                core.info(`#${issue.number}: no comments, skipping`);
+                continue;
+              }
+              if (last.user.login !== 'ilyasaftr') {
+                core.info(`#${issue.number}: last comment by ${last.user.login}, skipping`);
+                continue;
+              }
+              if (new Date(last.created_at).getTime() > cutoff) {
+                core.info(`#${issue.number}: last reply ${last.created_at}, not 7 days yet`);
+                continue;
+              }
+
+              core.info(`#${issue.number}: closing, last reply ${last.created_at}`);
+              if (debugOnly) continue;
+
+              await github.rest.issues.addLabels({
+                owner, repo, issue_number: issue.number, labels: ['auto-close']
+              });
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: issue.number, body: message
+              });
+              await github.rest.issues.update({
+                owner, repo, issue_number: issue.number,
+                state: 'closed', state_reason: 'completed'
+              });
+            }
