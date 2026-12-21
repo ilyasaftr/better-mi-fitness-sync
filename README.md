@@ -2,7 +2,9 @@
   <img src="branding/banner.png" alt="Better Mi Fitness Sync" width="100%" />
 </p>
 
-Sync your **Mi Fitness** data to **Health Connect** (Android) or **Apple Health** (iOS): steps, heart rate, sleep, workouts, and more.
+<h1 align="center">Better Mi Fitness Sync</h1>
+
+**Better Mi Fitness Sync** syncs your Mi Fitness data from Xiaomi Mi Band, Mi Watch, and Redmi Watch to **Health Connect** on Android or **Apple Health** on iOS: steps, heart rate, sleep, workouts, and more.
 
 ## 📥 Download
 
