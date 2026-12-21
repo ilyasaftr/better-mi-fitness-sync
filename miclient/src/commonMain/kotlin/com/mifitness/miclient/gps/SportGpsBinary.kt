@@ -19,7 +19,6 @@ data class GpsPoint(
 /**
  * Classic GPS files start with a seven-byte sport id, one reserved byte and a validity byte.
  * The version determines the physical stride. Validity bits describe usable values only.
- * See THIRD_PARTY_NOTICES.md for the layout reference.
  */
 object SportGpsBinary {
     private const val SERVER_SPORT_ID_LEN = 7
