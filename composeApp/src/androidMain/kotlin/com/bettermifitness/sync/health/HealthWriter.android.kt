@@ -355,8 +355,20 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         // replacement, so the current content always lands and a failed insert only affects that one workout.
         clean.forEach { session ->
             val records = factory.buildRecords(session)
-            records.groupBy { it::class }.forEach { (type, typed) ->
-                typed.mapNotNull { it.metadata.clientRecordId }.chunked(100).forEach { ids ->
+            // Delete the current records' IDs plus every series ID a
+            // previous version may have written (legacy single-record
+            // series and stale windows), so no orphaned series copy
+            // survives next to its replacement.
+            val deleteIds = records.groupBy { it::class }
+                .mapValues { (_, typed) ->
+                    typed.mapNotNull { it.metadata.clientRecordId }
+                }
+                .toMutableMap()
+            for ((type, ids) in factory.staleRecordIds(session)) {
+                deleteIds[type] = (deleteIds[type].orEmpty() + ids).distinct()
+            }
+            deleteIds.forEach { (type, typed) ->
+                typed.chunked(100).forEach { ids ->
                     runCatching { client.deleteRecords(type, emptyList(), ids) }
                         .onFailure { e ->
                             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -371,8 +383,14 @@ actual class HealthWriter(private val context: Context) : HealthStore {
                         }
                 }
             }
-            // Insert in chunks to avoid binder limits on large routes/HR
-            records.chunked(50).forEach { chunk ->
+            // Binder-safe inserts: the session record carries the
+            // (capped) route and goes alone; series window records
+            // hold at most 300 samples each, so 20 per call stays
+            // far under the ~1 MB binder buffer. Chunking by record
+            // count alone was not enough when one record held a
+            // whole per-second series.
+            client.insertRecords(listOf(records.first()))
+            records.drop(1).chunked(20).forEach { chunk ->
                 client.insertRecords(chunk)
             }
         }
