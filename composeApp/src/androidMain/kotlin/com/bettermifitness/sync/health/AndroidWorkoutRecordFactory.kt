@@ -17,11 +17,23 @@ import androidx.health.connect.client.units.Length
 import androidx.health.connect.client.units.Power
 import androidx.health.connect.client.units.Velocity
 import com.bettermifitness.sync.data.api.WorkoutSession
+import com.bettermifitness.sync.data.api.WorkoutTimedSample
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlin.reflect.KClass
 
 /**
  * Builds Health Connect records for one workout (SRP: record construction only).
+ *
+ * Series are split into epoch-aligned 5-minute window records and
+ * the route is capped, because Health Connect inserts cross the
+ * Android binder (~1 MB shared buffer): one record holding a whole
+ * per-second series, or a session holding a whole GPS route, makes
+ * long workouts fail with TransactionTooLargeException and retry
+ * forever. Window client IDs are deterministic
+ * (`<workout>:hr:<windowStart>`), so re-syncs replace the same
+ * windows and [staleRecordIds] can enumerate every window a
+ * previous version of this workout may have written.
  */
 class AndroidWorkoutRecordFactory {
 
@@ -128,32 +140,72 @@ class AndroidWorkoutRecordFactory {
         return out
     }
 
+    /**
+     * Client IDs a previous write of this workout may have left in
+     * Health Connect: the legacy single-record series IDs from
+     * before windowing, plus every window ID across the session
+     * span (a richer earlier version may have written windows the
+     * current series no longer covers). The writer deletes these
+     * before inserting, chunked by ID count.
+     */
+    fun staleRecordIds(
+        session: WorkoutSession,
+    ): Map<KClass<out androidx.health.connect.client.records.Record>, List<String>> {
+        val base = HealthRecordIds.workout(session.startTime)
+        val firstWindow = windowStart(session.startTime)
+        val windows = generateSequence(firstWindow) { it + SERIES_WINDOW_SEC }
+            .takeWhile { it <= session.endTime }
+            .toList()
+        fun ids(suffix: String) = listOf(base + suffix) +
+            windows.map { "$base$suffix:$it" }
+        return mapOf(
+            HeartRateRecord::class to ids(":hr"),
+            SpeedRecord::class to ids(":spd"),
+            StepsCadenceRecord::class to ids(":cad"),
+            CyclingPedalingCadenceRecord::class to ids(":pcad"),
+            PowerRecord::class to ids(":pow"),
+        )
+    }
+
+    private fun windowStart(timeSec: Long): Long =
+        (timeSec / SERIES_WINDOW_SEC) * SERIES_WINDOW_SEC
+
+    /** Samples grouped into epoch-aligned windows, oldest first. */
+    private fun windows(
+        series: List<WorkoutTimedSample>,
+    ): List<Pair<Long, List<WorkoutTimedSample>>> =
+        series.groupBy { windowStart(it.timeSec) }
+            .entries.sortedBy { it.key }
+            .map { it.key to it.value.sortedBy { sample -> sample.timeSec } }
+
     private fun addHeartRate(
         out: MutableList<androidx.health.connect.client.records.Record>,
         session: WorkoutSession,
         version: Long,
     ) {
         if (session.heartRateSeries.size < 2) return
-        val samples = session.heartRateSeries.map {
-            HeartRateRecord.Sample(
-                time = Instant.ofEpochSecond(it.timeSec),
-                beatsPerMinute = it.value.toLong().coerceIn(30, 250),
+        for ((window, samples) in windows(session.heartRateSeries)) {
+            val start = Instant.ofEpochSecond(samples.first().timeSec)
+            val end = Instant.ofEpochSecond(samples.last().timeSec).plusSeconds(1)
+            if (!end.isAfter(start)) continue
+            out += HeartRateRecord(
+                startTime = start,
+                endTime = end,
+                startZoneOffset = zoneOffsetOf(session, start),
+                endZoneOffset = zoneOffsetOf(session, end),
+                samples = samples.map {
+                    HeartRateRecord.Sample(
+                        time = Instant.ofEpochSecond(it.timeSec),
+                        beatsPerMinute = it.value.toLong().coerceIn(30, 250),
+                    )
+                },
+                metadata = Metadata.manualEntry(
+                    clientRecordId = HealthRecordIds.workout(session.startTime) +
+                        ":hr:$window",
+                    clientRecordVersion = version,
+                ),
             )
         }
-        val hrStart = Instant.ofEpochSecond(session.heartRateSeries.first().timeSec)
-        val hrEnd = Instant.ofEpochSecond(session.heartRateSeries.last().timeSec).plusSeconds(1)
-        if (!hrEnd.isAfter(hrStart)) return
-        out += HeartRateRecord(
-            startTime = hrStart,
-            endTime = hrEnd,
-            startZoneOffset = zoneOffsetOf(session, hrStart),
-            endZoneOffset = zoneOffsetOf(session, hrEnd),
-            samples = samples,
-            metadata = Metadata.manualEntry(
-                clientRecordId = HealthRecordIds.workout(session.startTime) + ":hr",
-                clientRecordVersion = version,
-            ),
-        )
     }
 
     private fun addSpeed(
@@ -164,26 +216,28 @@ class AndroidWorkoutRecordFactory {
         val series = WorkoutFormSeries.speed(session)
         if (series.size < 2) return
         try {
-            val samples = series.map {
-                SpeedRecord.Sample(
-                    time = Instant.ofEpochSecond(it.timeSec),
-                    speed = Velocity.metersPerSecond(it.value.coerceIn(0.0, 15.0)),
+            for ((window, samples) in windows(series)) {
+                val start = Instant.ofEpochSecond(samples.first().timeSec)
+                val end = Instant.ofEpochSecond(samples.last().timeSec).plusSeconds(1)
+                if (!end.isAfter(start)) continue
+                out += SpeedRecord(
+                    startTime = start,
+                    endTime = end,
+                    startZoneOffset = zoneOffsetOf(session, start),
+                    endZoneOffset = zoneOffsetOf(session, end),
+                    samples = samples.map {
+                        SpeedRecord.Sample(
+                            time = Instant.ofEpochSecond(it.timeSec),
+                            speed = Velocity.metersPerSecond(it.value.coerceIn(0.0, 15.0)),
+                        )
+                    },
+                    metadata = Metadata.manualEntry(
+                        clientRecordId = HealthRecordIds.workout(session.startTime) +
+                            ":spd:$window",
+                        clientRecordVersion = version,
+                    ),
                 )
             }
-            val s0 = Instant.ofEpochSecond(series.first().timeSec)
-            val s1 = Instant.ofEpochSecond(series.last().timeSec).plusSeconds(1)
-            if (!s1.isAfter(s0)) return
-            out += SpeedRecord(
-                startTime = s0,
-                endTime = s1,
-                startZoneOffset = zoneOffsetOf(session, s0),
-                endZoneOffset = zoneOffsetOf(session, s1),
-                samples = samples,
-                metadata = Metadata.manualEntry(
-                    clientRecordId = HealthRecordIds.workout(session.startTime) + ":spd",
-                    clientRecordVersion = version,
-                ),
-            )
         } catch (_: Exception) { /* optional */ }
     }
 
@@ -200,47 +254,49 @@ class AndroidWorkoutRecordFactory {
     ) {
         val series = WorkoutFormSeries.cadence(session)
         if (series.size < 2) return
-        val s0 = Instant.ofEpochSecond(series.first().timeSec)
-        val s1 = Instant.ofEpochSecond(series.last().timeSec).plusSeconds(1)
-        if (!s1.isAfter(s0)) return
         val family = WorkoutMetricFamilies.classify(session.activityType)
         try {
-            if (family == WorkoutMetricFamily.CYCLING) {
-                val samples = series.map {
-                    CyclingPedalingCadenceRecord.Sample(
-                        time = Instant.ofEpochSecond(it.timeSec),
-                        revolutionsPerMinute = it.value.coerceIn(0.0, 300.0),
+            for ((window, samples) in windows(series)) {
+                val start = Instant.ofEpochSecond(samples.first().timeSec)
+                val end = Instant.ofEpochSecond(samples.last().timeSec).plusSeconds(1)
+                if (!end.isAfter(start)) continue
+                if (family == WorkoutMetricFamily.CYCLING) {
+                    out += CyclingPedalingCadenceRecord(
+                        startTime = start,
+                        endTime = end,
+                        startZoneOffset = zoneOffsetOf(session, start),
+                        endZoneOffset = zoneOffsetOf(session, end),
+                        samples = samples.map {
+                            CyclingPedalingCadenceRecord.Sample(
+                                time = Instant.ofEpochSecond(it.timeSec),
+                                revolutionsPerMinute = it.value.coerceIn(0.0, 300.0),
+                            )
+                        },
+                        metadata = Metadata.manualEntry(
+                            clientRecordId = HealthRecordIds.workout(session.startTime) +
+                                ":pcad:$window",
+                            clientRecordVersion = version,
+                        ),
+                    )
+                } else {
+                    out += StepsCadenceRecord(
+                        startTime = start,
+                        endTime = end,
+                        startZoneOffset = zoneOffsetOf(session, start),
+                        endZoneOffset = zoneOffsetOf(session, end),
+                        samples = samples.map {
+                            StepsCadenceRecord.Sample(
+                                time = Instant.ofEpochSecond(it.timeSec),
+                                rate = it.value.coerceIn(0.0, 300.0),
+                            )
+                        },
+                        metadata = Metadata.manualEntry(
+                            clientRecordId = HealthRecordIds.workout(session.startTime) +
+                                ":cad:$window",
+                            clientRecordVersion = version,
+                        ),
                     )
                 }
-                out += CyclingPedalingCadenceRecord(
-                    startTime = s0,
-                    endTime = s1,
-                    startZoneOffset = zoneOffsetOf(session, s0),
-                    endZoneOffset = zoneOffsetOf(session, s1),
-                    samples = samples,
-                    metadata = Metadata.manualEntry(
-                        clientRecordId = HealthRecordIds.workout(session.startTime) + ":pcad",
-                        clientRecordVersion = version,
-                    ),
-                )
-            } else {
-                val samples = series.map {
-                    StepsCadenceRecord.Sample(
-                        time = Instant.ofEpochSecond(it.timeSec),
-                        rate = it.value.coerceIn(0.0, 300.0),
-                    )
-                }
-                out += StepsCadenceRecord(
-                    startTime = s0,
-                    endTime = s1,
-                    startZoneOffset = zoneOffsetOf(session, s0),
-                    endZoneOffset = zoneOffsetOf(session, s1),
-                    samples = samples,
-                    metadata = Metadata.manualEntry(
-                        clientRecordId = HealthRecordIds.workout(session.startTime) + ":cad",
-                        clientRecordVersion = version,
-                    ),
-                )
             }
         } catch (_: Exception) { /* optional on older HC */ }
     }
@@ -253,34 +309,48 @@ class AndroidWorkoutRecordFactory {
         val series = session.powerWattsSeries
         if (series.size < 2) return
         try {
-            val samples = series.map {
-                PowerRecord.Sample(
-                    time = Instant.ofEpochSecond(it.timeSec),
-                    power = Power.watts(it.value.coerceIn(0.0, 2000.0)),
+            for ((window, samples) in windows(series)) {
+                val start = Instant.ofEpochSecond(samples.first().timeSec)
+                val end = Instant.ofEpochSecond(samples.last().timeSec).plusSeconds(1)
+                if (!end.isAfter(start)) continue
+                out += PowerRecord(
+                    startTime = start,
+                    endTime = end,
+                    startZoneOffset = zoneOffsetOf(session, start),
+                    endZoneOffset = zoneOffsetOf(session, end),
+                    samples = samples.map {
+                        PowerRecord.Sample(
+                            time = Instant.ofEpochSecond(it.timeSec),
+                            power = Power.watts(it.value.coerceIn(0.0, 2000.0)),
+                        )
+                    },
+                    metadata = Metadata.manualEntry(
+                        clientRecordId = HealthRecordIds.workout(session.startTime) +
+                            ":pow:$window",
+                        clientRecordVersion = version,
+                    ),
                 )
             }
-            val s0 = Instant.ofEpochSecond(series.first().timeSec)
-            val s1 = Instant.ofEpochSecond(series.last().timeSec).plusSeconds(1)
-            if (!s1.isAfter(s0)) return
-            out += PowerRecord(
-                startTime = s0,
-                endTime = s1,
-                startZoneOffset = zoneOffsetOf(session, s0),
-                endZoneOffset = zoneOffsetOf(session, s1),
-                samples = samples,
-                metadata = Metadata.manualEntry(
-                    clientRecordId = HealthRecordIds.workout(session.startTime) + ":pow",
-                    clientRecordVersion = version,
-                ),
-            )
         } catch (_: Exception) { /* optional */ }
     }
 
     private fun exerciseRouteOrNull(session: WorkoutSession): ExerciseRoute? {
         // Xiaomi tracks can extend beyond the session. Health Connect accepts
         // [start, end) only. Keep the complete track in the local workout payload.
-        val points = session.route.filter { it.timeSec in session.startTime until session.endTime }
-        if (points.size < 2) return null
+        val inRange = session.route.filter { it.timeSec in session.startTime until session.endTime }
+        if (inRange.size < 2) return null
+        // The route rides inside the session record and cannot be
+        // split across records, so cap it: evenly downsample long
+        // tracks, keeping the first and last points. The complete
+        // track stays in the local workout payload.
+        val points = if (inRange.size <= MAX_ROUTE_POINTS) {
+            inRange
+        } else {
+            val step = (inRange.size - 1).toDouble() / (MAX_ROUTE_POINTS - 1)
+            (0 until MAX_ROUTE_POINTS)
+                .map { inRange[(it * step).toInt().coerceAtMost(inRange.size - 1)] }
+                .distinctBy { it.timeSec }
+        }
         return try {
             val locations = points.map { p ->
                 ExerciseRoute.Location(
@@ -304,4 +374,16 @@ class AndroidWorkoutRecordFactory {
             gpsTzIn15Min = session.gpsTzIn15Min,
             at = at,
         )
+
+    companion object {
+        /** Series window length; matches background heart-rate windows. */
+        const val SERIES_WINDOW_SEC = HealthRecordIds.HEART_RATE_WINDOW_SEC
+
+        /**
+         * Route point cap for the session record. At roughly 72
+         * parcel bytes per location this stays near 288 KB, well
+         * under the ~1 MB binder buffer.
+         */
+        const val MAX_ROUTE_POINTS = 4_000
+    }
 }
