@@ -280,8 +280,8 @@ class LocalHealthRecordStoreTest {
             // Multibyte characters straddle chunk boundaries here, so
             // character-counted chunks must still join exactly.
             val payload = buildString {
-                append("{\"route\":[")
-                repeat(90_000) { append("{\"timeSec\":1700000000,\"value\":1.5},") }
+                append("""{"route":[""")
+                repeat(90_000) { append("""{"timeSec":1700000000,"value":1.5},""") }
                 append("\u6d4b\u8bd5".repeat(40_000))
                 append("]}")
             }
