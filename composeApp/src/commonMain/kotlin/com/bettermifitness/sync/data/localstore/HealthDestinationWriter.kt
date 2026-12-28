@@ -93,7 +93,26 @@ class HealthDestinationWriter(
         )
         var result = DestinationWriteResult()
         val attempted = mutableSetOf<String>()
+        // Workout payloads can be megabytes each (issue #135), so
+        // workouts page in small batches instead of loading a whole
+        // backlog of payloads into memory at once. Progress still
+        // reports against the full pending count.
+        val isWorkouts = CloudRecordMapper.METRIC_WORKOUTS in familyMetrics
+        val batchSize = if (isWorkouts) WORKOUT_BATCH_SIZE else BATCH_SIZE
+        val workoutTotal = if (isWorkouts) {
+            store.pendingCountForMetrics(accountId, familyMetrics).toInt()
+        } else {
+            0
+        }
+        var workoutsAttempted = 0
         while (true) {
+            // Cursor paging over pending rows, oldest first. The
+            // cursor advances past every row read, attempted or
+            // not, so a failed record never blocks the backlog and
+            // no bind list grows with the pass (SQLite before 3.32
+            // caps bind variables at 999).
+            var afterTimestamp = Long.MIN_VALUE
+            var afterFingerprint = ""
             while (true) {
                 // Rechecked per batch: a long backlog stops at the next
                 // batch boundary after logout; the rest stays pending.
@@ -101,12 +120,22 @@ class HealthDestinationWriter(
                     result += DestinationWriteResult(sessionChanged = true)
                     break
                 }
-                val pending = store.pendingForDestination(
+                val page = store.pendingForDestination(
                     accountId = accountId,
-                    limit = BATCH_SIZE,
+                    limit = batchSize,
                     metrics = familyMetrics,
-                ).filterNot { it.record.fingerprint in attempted }
-                if (pending.isEmpty()) break
+                    afterTimestamp = afterTimestamp,
+                    afterFingerprint = afterFingerprint,
+                )
+                if (page.isEmpty()) break
+                afterTimestamp = page.last().record.timestampSeconds
+                afterFingerprint = page.last().record.fingerprint
+                val pending = page.filterNot {
+                    it.record.fingerprint in attempted
+                }
+                if (pending.isEmpty()) {
+                    if (page.size < batchSize) break else continue
+                }
                 attempted += pending.map { it.record.fingerprint }
                 val batchResult = writeBatch(
                     accountId,
@@ -114,7 +143,10 @@ class HealthDestinationWriter(
                     workoutTimeoutMs,
                     onWorkoutProgress,
                     sessionFence,
+                    workoutProgressOffset = workoutsAttempted,
+                    workoutProgressTotal = workoutTotal,
                 )
+                if (isWorkouts) workoutsAttempted += pending.size
                 result += batchResult
                 // A failed batch stays FAILED for the next sync; do not spin
                 // on it here. Other families still get their turn because the
@@ -122,6 +154,7 @@ class HealthDestinationWriter(
                 if (batchResult.failed > 0 && CloudRecordMapper.METRIC_WORKOUTS !in familyMetrics) {
                     break
                 }
+                if (page.size < batchSize) break
             }
             // Range-replacement retirements (issue #106) delete their
             // Health copies only after the replacement records are
@@ -164,6 +197,8 @@ class HealthDestinationWriter(
         workoutTimeoutMs: Long,
         onWorkoutProgress: (suspend (done: Int, total: Int) -> Unit)?,
         sessionFence: () -> Boolean,
+        workoutProgressOffset: Int = 0,
+        workoutProgressTotal: Int = 0,
     ): DestinationWriteResult {
         val families = pending.groupBy { CloudRecordMapper.familyOf(it.record.metric) }
         var result = DestinationWriteResult()
@@ -179,6 +214,8 @@ class HealthDestinationWriter(
                     workoutTimeoutMs,
                     onWorkoutProgress,
                     sessionFence,
+                    progressOffset = workoutProgressOffset,
+                    progressTotal = workoutProgressTotal,
                 )
             } else {
                 writeFamilyBatch(accountId, family, familyPending, sessionFence)
@@ -306,7 +343,11 @@ class HealthDestinationWriter(
         workoutTimeoutMs: Long,
         onWorkoutProgress: (suspend (done: Int, total: Int) -> Unit)?,
         sessionFence: () -> Boolean,
+        progressOffset: Int = 0,
+        progressTotal: Int = 0,
     ): DestinationWriteResult {
+        // Progress counts the whole pending backlog, not this batch.
+        val total = maxOf(progressTotal, progressOffset + pending.size)
         var result = DestinationWriteResult()
         for ((index, item) in pending.withIndex()) {
             // Rechecked per workout: each write is its own Health
@@ -314,7 +355,7 @@ class HealthDestinationWriter(
             if (!sessionFence()) {
                 return result + DestinationWriteResult(sessionChanged = true)
             }
-            onWorkoutProgress?.invoke(index, pending.size)
+            onWorkoutProgress?.invoke(progressOffset + index, total)
             val payload = CloudRecordMapper.toWorkoutPayload(item.record)
             if (payload == null) {
                 store.markFailed(
@@ -378,7 +419,7 @@ class HealthDestinationWriter(
                 )
             }
         }
-        onWorkoutProgress?.invoke(pending.size, pending.size)
+        onWorkoutProgress?.invoke(progressOffset + pending.size, total)
         return result
     }
 
@@ -730,6 +771,13 @@ class HealthDestinationWriter(
     companion object {
         /** Pending records per checkpointed batch. */
         const val BATCH_SIZE = 1_000
+
+        /**
+         * Pending workouts per batch. Workout payloads carry the
+         * route and per-second series and can reach megabytes, so a
+         * backlog pages through in small batches (issue #135).
+         */
+        const val WORKOUT_BATCH_SIZE = 5
         const val DEFAULT_WORKOUT_TIMEOUT_MS = 180_000L
         private const val HR_WINDOW_SEC = HealthRecordIds.HEART_RATE_WINDOW_SEC
     }

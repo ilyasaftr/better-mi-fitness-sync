@@ -113,30 +113,42 @@ SET identityHash = ?,
 WHERE accountId = ? AND fingerprint = ?;
 
 getRecordByIdentityHash:
-SELECT *
+SELECT accountId,
+       fingerprint,
+       identityHash,
+       deviceId,
+       fileId,
+       ingestRunId,
+       metric,
+       timestampSeconds,
+       endTimestampSeconds,
+       timezoneQuarterHours,
+       metricValue,
+       source,
+       length(payloadJson) AS payloadLength,
+       flags,
+       observedAtSeconds
 FROM health_record
 WHERE accountId = ? AND identityHash = ?;
 
 getRecordByFingerprint:
-SELECT *
+SELECT accountId,
+       fingerprint,
+       identityHash,
+       deviceId,
+       fileId,
+       ingestRunId,
+       metric,
+       timestampSeconds,
+       endTimestampSeconds,
+       timezoneQuarterHours,
+       metricValue,
+       source,
+       length(payloadJson) AS payloadLength,
+       flags,
+       observedAtSeconds
 FROM health_record
 WHERE accountId = ? AND fingerprint = ?;
-
-getRecordByNaturalKey:
-SELECT *
-FROM health_record
-WHERE accountId = :accountId
-  AND metric = :metric
-  AND timestampSeconds = :timestampSeconds
-  AND ((endTimestampSeconds IS NULL AND :endTimestampSeconds IS NULL)
-       OR endTimestampSeconds = :endTimestampSeconds)
-LIMIT 1;
-
-getAccountRecords:
-SELECT *
-FROM health_record
-WHERE accountId = ?
-ORDER BY timestampSeconds DESC;
 
 getRecordCount:
 SELECT COUNT(*) AS count
@@ -178,7 +190,22 @@ WHERE accountId = ? AND recordFingerprint = ? AND destination = ?;
 -- excluded: it is requeued explicitly if platform support appears,
 -- so unsupported history is not rescanned on every sync.
 getPendingForDestination:
-SELECT health_record.*, record_destination.state AS destinationState,
+SELECT health_record.accountId,
+       health_record.fingerprint,
+       health_record.identityHash,
+       health_record.deviceId,
+       health_record.fileId,
+       health_record.ingestRunId,
+       health_record.metric,
+       health_record.timestampSeconds,
+       health_record.endTimestampSeconds,
+       health_record.timezoneQuarterHours,
+       health_record.metricValue,
+       health_record.source,
+       length(health_record.payloadJson) AS payloadLength,
+       health_record.flags,
+       health_record.observedAtSeconds,
+       record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
        record_destination.externalId AS destinationExternalId,
        record_destination.lastError AS destinationLastError
@@ -191,6 +218,17 @@ WHERE health_record.accountId = ?
   AND record_destination.state IN ('PENDING', 'FAILED')
 ORDER BY health_record.timestampSeconds
 LIMIT ?;
+
+getPendingCountForMetrics:
+SELECT COUNT(*) AS count
+FROM health_record
+JOIN record_destination
+  ON record_destination.accountId = health_record.accountId
+ AND record_destination.recordFingerprint = health_record.fingerprint
+WHERE health_record.accountId = :accountId
+  AND record_destination.destination = :destination
+  AND record_destination.state IN ('PENDING', 'FAILED')
+  AND health_record.metric IN :metrics;
 
 getPendingCount:
 SELECT COUNT(*) AS count
@@ -298,7 +336,22 @@ WHERE accountId = ?;
 -- Pending records for one metric family (e.g. the weight composition
 -- records), oldest first. FAILED rows are included for retry.
 getPendingForDestinationMetrics:
-SELECT health_record.*, record_destination.state AS destinationState,
+SELECT health_record.accountId,
+       health_record.fingerprint,
+       health_record.identityHash,
+       health_record.deviceId,
+       health_record.fileId,
+       health_record.ingestRunId,
+       health_record.metric,
+       health_record.timestampSeconds,
+       health_record.endTimestampSeconds,
+       health_record.timezoneQuarterHours,
+       health_record.metricValue,
+       health_record.source,
+       length(health_record.payloadJson) AS payloadLength,
+       health_record.flags,
+       health_record.observedAtSeconds,
+       record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
        record_destination.externalId AS destinationExternalId,
        record_destination.lastError AS destinationLastError
@@ -310,12 +363,30 @@ WHERE health_record.accountId = :accountId
   AND record_destination.destination = :destination
   AND record_destination.state IN ('PENDING', 'FAILED')
   AND health_record.metric IN :metrics
-ORDER BY health_record.timestampSeconds
+  AND (health_record.timestampSeconds > :afterTimestamp
+       OR (health_record.timestampSeconds = :afterTimestamp
+           AND health_record.fingerprint > :afterFingerprint))
+ORDER BY health_record.timestampSeconds, health_record.fingerprint
 LIMIT :limit;
 
 -- One record with its destination state, whatever that state is.
 getRecordWithDestination:
-SELECT health_record.*, record_destination.state AS destinationState,
+SELECT health_record.accountId,
+       health_record.fingerprint,
+       health_record.identityHash,
+       health_record.deviceId,
+       health_record.fileId,
+       health_record.ingestRunId,
+       health_record.metric,
+       health_record.timestampSeconds,
+       health_record.endTimestampSeconds,
+       health_record.timezoneQuarterHours,
+       health_record.metricValue,
+       health_record.source,
+       length(health_record.payloadJson) AS payloadLength,
+       health_record.flags,
+       health_record.observedAtSeconds,
+       record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
        record_destination.externalId AS destinationExternalId,
        record_destination.lastError AS destinationLastError
@@ -331,7 +402,21 @@ WHERE health_record.accountId = :accountId
 -- companion value (body fat, diastolic, skin temperature) can be written
 -- together with the values that were already written.
 getRecordsByMetricsAtTimestamps:
-SELECT health_record.*
+SELECT health_record.accountId,
+       health_record.fingerprint,
+       health_record.identityHash,
+       health_record.deviceId,
+       health_record.fileId,
+       health_record.ingestRunId,
+       health_record.metric,
+       health_record.timestampSeconds,
+       health_record.endTimestampSeconds,
+       health_record.timezoneQuarterHours,
+       health_record.metricValue,
+       health_record.source,
+       length(health_record.payloadJson) AS payloadLength,
+       health_record.flags,
+       health_record.observedAtSeconds
 FROM health_record
 LEFT JOIN record_destination
   ON record_destination.accountId = health_record.accountId
@@ -347,7 +432,21 @@ ORDER BY health_record.timestampSeconds;
 -- this to rewrite a whole Android heart-rate window when one sample in
 -- it was corrected, instead of replacing the window with that sample.
 getRecordsByMetricRange:
-SELECT health_record.*
+SELECT health_record.accountId,
+       health_record.fingerprint,
+       health_record.identityHash,
+       health_record.deviceId,
+       health_record.fileId,
+       health_record.ingestRunId,
+       health_record.metric,
+       health_record.timestampSeconds,
+       health_record.endTimestampSeconds,
+       health_record.timezoneQuarterHours,
+       health_record.metricValue,
+       health_record.source,
+       length(health_record.payloadJson) AS payloadLength,
+       health_record.flags,
+       health_record.observedAtSeconds
 FROM health_record
 LEFT JOIN record_destination
   ON record_destination.accountId = health_record.accountId
@@ -364,7 +463,22 @@ ORDER BY health_record.timestampSeconds;
 -- interval overlaps [rangeStart, rangeEndExclusive), with destination
 -- state. Stored ends are end-inclusive; a missing end is the start.
 getRecordsByMetricOverlapping:
-SELECT health_record.*, record_destination.state AS destinationState,
+SELECT health_record.accountId,
+       health_record.fingerprint,
+       health_record.identityHash,
+       health_record.deviceId,
+       health_record.fileId,
+       health_record.ingestRunId,
+       health_record.metric,
+       health_record.timestampSeconds,
+       health_record.endTimestampSeconds,
+       health_record.timezoneQuarterHours,
+       health_record.metricValue,
+       health_record.source,
+       length(health_record.payloadJson) AS payloadLength,
+       health_record.flags,
+       health_record.observedAtSeconds,
+       record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
        record_destination.externalId AS destinationExternalId,
        record_destination.lastError AS destinationLastError
@@ -382,7 +496,22 @@ ORDER BY health_record.timestampSeconds;
 -- Records retired by a range replacement whose Health copy still has
 -- to be deleted after the replacement write succeeds.
 getRetirePendingForDestination:
-SELECT health_record.*, record_destination.state AS destinationState,
+SELECT health_record.accountId,
+       health_record.fingerprint,
+       health_record.identityHash,
+       health_record.deviceId,
+       health_record.fileId,
+       health_record.ingestRunId,
+       health_record.metric,
+       health_record.timestampSeconds,
+       health_record.endTimestampSeconds,
+       health_record.timezoneQuarterHours,
+       health_record.metricValue,
+       health_record.source,
+       length(health_record.payloadJson) AS payloadLength,
+       health_record.flags,
+       health_record.observedAtSeconds,
+       record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
        record_destination.externalId AS destinationExternalId,
        record_destination.lastError AS destinationLastError
@@ -461,7 +590,21 @@ WHERE health_record.accountId = :accountId
 -- first. Retired tombstones are excluded, matching the record count;
 -- account-bound, so another account on the same device never leaks in.
 getExportRecords:
-SELECT health_record.*
+SELECT health_record.accountId,
+       health_record.fingerprint,
+       health_record.identityHash,
+       health_record.deviceId,
+       health_record.fileId,
+       health_record.ingestRunId,
+       health_record.metric,
+       health_record.timestampSeconds,
+       health_record.endTimestampSeconds,
+       health_record.timezoneQuarterHours,
+       health_record.metricValue,
+       health_record.source,
+       length(health_record.payloadJson) AS payloadLength,
+       health_record.flags,
+       health_record.observedAtSeconds
 FROM health_record
 LEFT JOIN record_destination
   ON record_destination.accountId = health_record.accountId
@@ -499,3 +642,19 @@ LIMIT ?;
 getTotalRecordCount:
 SELECT COUNT(*) AS count
 FROM health_record;
+
+-- One chunk of a record payload (issue #135). Record queries above
+-- never select payloadJson whole: a long GPS workout serializes its
+-- route and per-second series into a multi-megabyte payload, and
+-- Android reads SQLite rows through a ~2 MB CursorWindow, so one
+-- oversized row threw SQLiteBlobTooBigException and blocked every
+-- pending record behind it. Callers select length(payloadJson) as
+-- payloadLength with the metadata, then reassemble the payload from
+-- substr() chunks. substr/length count characters on TEXT; the
+-- chunk size in LocalHealthRecordStore keeps even 4-byte UTF-8
+-- characters well under the window. Existing oversized rows read
+-- back in place, no migration and no data loss.
+getPayloadChunk:
+SELECT substr(payloadJson, CAST(:offset AS INTEGER), CAST(:length AS INTEGER)) AS chunk
+FROM health_record
+WHERE accountId = :accountId AND fingerprint = :fingerprint;

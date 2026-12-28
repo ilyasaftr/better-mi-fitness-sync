@@ -2,8 +2,17 @@ package com.bettermifitness.sync.data.localstore
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
+import com.bettermifitness.sync.data.localstore.db.GetExportRecords
+import com.bettermifitness.sync.data.localstore.db.GetPendingForDestination
+import com.bettermifitness.sync.data.localstore.db.GetPendingForDestinationMetrics
+import com.bettermifitness.sync.data.localstore.db.GetRecordByFingerprint
+import com.bettermifitness.sync.data.localstore.db.GetRecordByIdentityHash
+import com.bettermifitness.sync.data.localstore.db.GetRecordWithDestination
+import com.bettermifitness.sync.data.localstore.db.GetRecordsByMetricOverlapping
+import com.bettermifitness.sync.data.localstore.db.GetRecordsByMetricRange
+import com.bettermifitness.sync.data.localstore.db.GetRecordsByMetricsAtTimestamps
+import com.bettermifitness.sync.data.localstore.db.GetRetirePendingForDestination
 import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
-import com.bettermifitness.sync.data.localstore.db.Health_record
 import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,6 +38,126 @@ class LocalHealthRecordStore(
 ) {
     internal val queries = database.healthRecordQueries
     internal val mutex = Mutex()
+
+    /**
+     * Reassembles one record payload from substr() chunks (issue
+     * #135). Record queries select only length(payloadJson); the
+     * payload itself is never selected whole, because a long GPS
+     * workout payload exceeds Android's ~2 MB SQLite CursorWindow
+     * and one such row blocked every pending record behind it.
+     * Chunk size is in characters; even 4-byte UTF-8 characters
+     * keep a chunk well under the window. Callers already hold
+     * [mutex] (or a transaction inside it), like every other query
+     * here.
+     */
+    internal fun readPayload(
+        accountId: String,
+        fingerprint: String,
+        payloadLength: Long,
+    ): String {
+        if (payloadLength <= 0L) return ""
+        val payload = StringBuilder(payloadLength.toInt())
+        var offset = 1L
+        while (offset <= payloadLength) {
+            // SQLDelight types substr() parameters as String; the
+            // CASTs in the query convert them back to integers.
+            val chunk = queries.getPayloadChunk(
+                accountId = accountId,
+                fingerprint = fingerprint,
+                offset = offset.toString(),
+                length = PAYLOAD_CHUNK_CHARS.toString(),
+            ).executeAsOneOrNull().orEmpty()
+            if (chunk.isEmpty()) break
+            payload.append(chunk)
+            // SQLite length()/substr() count Unicode code points;
+            // Kotlin String.length counts UTF-16 units. Advance by
+            // code points or astral characters (emoji) before a
+            // chunk boundary corrupt the reassembly.
+            offset += chunk.length - chunk.count { it.isHighSurrogate() }
+        }
+        return payload.toString()
+    }
+
+    /** One metadata row plus its chunked payload, as a record. */
+    internal fun recordFromRow(
+        accountId: String,
+        fingerprint: String,
+        identityHash: String,
+        deviceId: String?,
+        fileId: String?,
+        ingestRunId: String?,
+        metric: String,
+        timestampSeconds: Long,
+        endTimestampSeconds: Long?,
+        timezoneQuarterHours: Long?,
+        metricValue: Double?,
+        source: String,
+        payloadLength: Long,
+        flags: Long,
+        observedAtSeconds: Long,
+    ): LocalHealthRecord = LocalHealthRecord(
+        fingerprint = fingerprint,
+        metric = metric,
+        timestampSeconds = timestampSeconds,
+        endTimestampSeconds = endTimestampSeconds,
+        timezoneQuarterHours = timezoneQuarterHours?.toInt(),
+        value = metricValue,
+        source = SyncMethod.fromStorage(source),
+        payloadJson = readPayload(accountId, fingerprint, payloadLength),
+        observedAtSeconds = observedAtSeconds,
+        deviceId = deviceId,
+        fileId = fileId,
+        ingestRunId = ingestRunId,
+        flags = flags,
+        identityHash = identityHash,
+    )
+
+    /** One metadata row with destination state, as a pending record. */
+    internal fun pendingFromRow(
+        accountId: String,
+        fingerprint: String,
+        identityHash: String,
+        deviceId: String?,
+        fileId: String?,
+        ingestRunId: String?,
+        metric: String,
+        timestampSeconds: Long,
+        endTimestampSeconds: Long?,
+        timezoneQuarterHours: Long?,
+        metricValue: Double?,
+        source: String,
+        payloadLength: Long,
+        flags: Long,
+        observedAtSeconds: Long,
+        destination: RecordDestination,
+        destinationState: String,
+        destinationNeedsRewrite: Long,
+        destinationExternalId: String?,
+        destinationLastError: String?,
+    ): PendingDestinationRecord = PendingDestinationRecord(
+        record = recordFromRow(
+            accountId = accountId,
+            fingerprint = fingerprint,
+            identityHash = identityHash,
+            deviceId = deviceId,
+            fileId = fileId,
+            ingestRunId = ingestRunId,
+            metric = metric,
+            timestampSeconds = timestampSeconds,
+            endTimestampSeconds = endTimestampSeconds,
+            timezoneQuarterHours = timezoneQuarterHours,
+            metricValue = metricValue,
+            source = source,
+            payloadLength = payloadLength,
+            flags = flags,
+            observedAtSeconds = observedAtSeconds,
+        ),
+        destination = destination,
+        state = DestinationState.fromStorage(destinationState),
+        needsRewrite = destinationNeedsRewrite != 0L,
+        externalId = destinationExternalId,
+        lastError = destinationLastError,
+    )
 
     suspend fun upsert(
         accountId: String,
@@ -71,9 +200,9 @@ class LocalHealthRecordStore(
         }
         val identityHash = RecordIdentity.identityHash(accountId, record)
         val existing = queries.getRecordByIdentityHash(accountId, identityHash)
-            .executeAsOneOrNull()
+            .executeAsOneOrNull()?.toRecord(accountId, this)
             ?: queries.getRecordByFingerprint(accountId, record.fingerprint)
-                .executeAsOneOrNull()
+                .executeAsOneOrNull()?.toRecord(accountId, this)
 
         if (existing == null) {
             queries.insertRecord(
@@ -115,7 +244,7 @@ class LocalHealthRecordStore(
             }
         }
 
-        if (existing.toLocalHealthRecord().hasSameContentAs(record)) {
+        if (existing.hasSameContentAs(record)) {
             // Make sure the destination row exists; INSERT OR IGNORE keeps
             // an already-written row written.
             queries.insertDestinationPending(accountId, existing.fingerprint, destination.name)
@@ -184,29 +313,7 @@ class LocalHealthRecordStore(
                 rangeEndExclusive = rangeEndExclusiveSeconds,
                 rangeStart = rangeStartSeconds,
             ).executeAsList().map { row ->
-                PendingDestinationRecord(
-                    record = LocalHealthRecord(
-                        fingerprint = row.fingerprint,
-                        metric = row.metric,
-                        timestampSeconds = row.timestampSeconds,
-                        endTimestampSeconds = row.endTimestampSeconds,
-                        timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
-                        value = row.metricValue,
-                        source = SyncMethod.fromStorage(row.source),
-                        payloadJson = row.payloadJson,
-                        observedAtSeconds = row.observedAtSeconds,
-                        deviceId = row.deviceId,
-                        fileId = row.fileId,
-                        ingestRunId = row.ingestRunId,
-                        flags = row.flags,
-                        identityHash = row.identityHash,
-                    ),
-                    destination = destination,
-                    state = DestinationState.fromStorage(row.destinationState),
-                    needsRewrite = row.destinationNeedsRewrite != 0L,
-                    externalId = row.destinationExternalId,
-                    lastError = row.destinationLastError,
-                )
+                row.toPending(accountId, destination, this@LocalHealthRecordStore)
             }
             val matched = mutableSetOf<String>()
             for (record in records) {
@@ -252,7 +359,7 @@ class LocalHealthRecordStore(
                 val existing = queries.getRecordByIdentityHash(accountId, identityHash)
                     .executeAsOneOrNull()
                     ?: queries.getRecordByFingerprint(accountId, tombstone.fingerprint)
-                        .executeAsOneOrNull()
+                        .executeAsOneOrNull()?.let { it.fingerprint }
                 if (existing != null) continue
                 queries.insertRecord(
                     accountId = accountId,
@@ -322,29 +429,7 @@ class LocalHealthRecordStore(
                 destination = destination.name,
                 metrics = metrics,
             ).executeAsList().map { row ->
-                PendingDestinationRecord(
-                    record = LocalHealthRecord(
-                        fingerprint = row.fingerprint,
-                        metric = row.metric,
-                        timestampSeconds = row.timestampSeconds,
-                        endTimestampSeconds = row.endTimestampSeconds,
-                        timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
-                        value = row.metricValue,
-                        source = SyncMethod.fromStorage(row.source),
-                        payloadJson = row.payloadJson,
-                        observedAtSeconds = row.observedAtSeconds,
-                        deviceId = row.deviceId,
-                        fileId = row.fileId,
-                        ingestRunId = row.ingestRunId,
-                        flags = row.flags,
-                        identityHash = row.identityHash,
-                    ),
-                    destination = destination,
-                    state = DestinationState.fromStorage(row.destinationState),
-                    needsRewrite = row.destinationNeedsRewrite != 0L,
-                    externalId = row.destinationExternalId,
-                    lastError = row.destinationLastError,
-                )
+                row.toPending(accountId, destination, this)
             }
         }
     }
@@ -372,65 +457,25 @@ class LocalHealthRecordStore(
         destination: RecordDestination = RecordDestination.HEALTH,
         limit: Int = DEFAULT_PENDING_LIMIT,
         metrics: Set<String>? = null,
+        afterTimestamp: Long = Long.MIN_VALUE,
+        afterFingerprint: String = "",
     ): List<PendingDestinationRecord> = mutex.withLock {
         val rows = if (metrics == null) {
             queries.getPendingForDestination(accountId, destination.name, limit.toLong())
                 .executeAsList()
                 .map { row ->
-                    PendingDestinationRecord(
-                        record = LocalHealthRecord(
-                            fingerprint = row.fingerprint,
-                            metric = row.metric,
-                            timestampSeconds = row.timestampSeconds,
-                            endTimestampSeconds = row.endTimestampSeconds,
-                            timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
-                            value = row.metricValue,
-                            source = SyncMethod.fromStorage(row.source),
-                            payloadJson = row.payloadJson,
-                            observedAtSeconds = row.observedAtSeconds,
-                            deviceId = row.deviceId,
-                            fileId = row.fileId,
-                            ingestRunId = row.ingestRunId,
-                            flags = row.flags,
-                            identityHash = row.identityHash,
-                        ),
-                        destination = destination,
-                        state = DestinationState.fromStorage(row.destinationState),
-                        needsRewrite = row.destinationNeedsRewrite != 0L,
-                        externalId = row.destinationExternalId,
-                        lastError = row.destinationLastError,
-                    )
+                    row.toPending(accountId, destination, this)
                 }
         } else {
             queries.getPendingForDestinationMetrics(
                 accountId = accountId,
                 destination = destination.name,
                 metrics = metrics,
+                afterTimestamp = afterTimestamp,
+                afterFingerprint = afterFingerprint,
                 limit = limit.toLong(),
             ).executeAsList().map { row ->
-                PendingDestinationRecord(
-                    record = LocalHealthRecord(
-                        fingerprint = row.fingerprint,
-                        metric = row.metric,
-                        timestampSeconds = row.timestampSeconds,
-                        endTimestampSeconds = row.endTimestampSeconds,
-                        timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
-                        value = row.metricValue,
-                        source = SyncMethod.fromStorage(row.source),
-                        payloadJson = row.payloadJson,
-                        observedAtSeconds = row.observedAtSeconds,
-                        deviceId = row.deviceId,
-                        fileId = row.fileId,
-                        ingestRunId = row.ingestRunId,
-                        flags = row.flags,
-                        identityHash = row.identityHash,
-                    ),
-                    destination = destination,
-                    state = DestinationState.fromStorage(row.destinationState),
-                    needsRewrite = row.destinationNeedsRewrite != 0L,
-                    externalId = row.destinationExternalId,
-                    lastError = row.destinationLastError,
-                )
+                row.toPending(accountId, destination, this)
             }
         }
         rows
@@ -447,29 +492,7 @@ class LocalHealthRecordStore(
             fingerprint = fingerprint,
             destination = destination.name,
         ).executeAsOneOrNull()?.let { row ->
-            PendingDestinationRecord(
-                record = LocalHealthRecord(
-                    fingerprint = row.fingerprint,
-                    metric = row.metric,
-                    timestampSeconds = row.timestampSeconds,
-                    endTimestampSeconds = row.endTimestampSeconds,
-                    timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
-                    value = row.metricValue,
-                    source = SyncMethod.fromStorage(row.source),
-                    payloadJson = row.payloadJson,
-                    observedAtSeconds = row.observedAtSeconds,
-                    deviceId = row.deviceId,
-                    fileId = row.fileId,
-                    ingestRunId = row.ingestRunId,
-                    flags = row.flags,
-                    identityHash = row.identityHash,
-                ),
-                destination = destination,
-                state = DestinationState.fromStorage(row.destinationState),
-                needsRewrite = row.destinationNeedsRewrite != 0L,
-                externalId = row.destinationExternalId,
-                lastError = row.destinationLastError,
-            )
+            row.toPending(accountId, destination, this)
         }
     }
 
@@ -482,11 +505,15 @@ class LocalHealthRecordStore(
         if (timestamps.isEmpty()) {
             emptyList()
         } else {
-            queries.getRecordsByMetricsAtTimestamps(
-                accountId = accountId,
-                metrics = metrics,
-                timestamps = timestamps,
-            ).executeAsList().map { it.toLocalHealthRecord() }
+            // Chunked: one bind variable per timestamp, and SQLite
+            // before 3.32 (Android 9-11) caps binds at 999.
+            timestamps.distinct().chunked(IN_LIST_CHUNK).flatMap { chunk ->
+                queries.getRecordsByMetricsAtTimestamps(
+                    accountId = accountId,
+                    metrics = metrics,
+                    timestamps = chunk,
+                ).executeAsList().map { it.toRecord(accountId, this) }
+            }
         }
     }
 
@@ -502,7 +529,7 @@ class LocalHealthRecordStore(
             metric = metric,
             fromSeconds = fromSeconds,
             toSeconds = toSeconds,
-        ).executeAsList().map { it.toLocalHealthRecord() }
+        ).executeAsList().map { it.toRecord(accountId, this) }
     }
 
     suspend fun markWritten(
@@ -528,7 +555,7 @@ class LocalHealthRecordStore(
         error: String?,
     ) = mutex.withLock {
         queries.markDestinationFailed(
-            lastError = error,
+            lastError = error?.take(MAX_ERROR_CHARS),
             accountId = accountId,
             recordFingerprint = fingerprint,
             destination = destination.name,
@@ -564,7 +591,7 @@ class LocalHealthRecordStore(
         queries.transaction {
             for (fingerprint in fingerprints) {
                 queries.markDestinationFailed(
-                    lastError = error,
+                    lastError = error?.take(MAX_ERROR_CHARS),
                     accountId = accountId,
                     recordFingerprint = fingerprint,
                     destination = destination.name,
@@ -623,7 +650,7 @@ class LocalHealthRecordStore(
         queries.transaction {
             for (fingerprint in fingerprints) {
                 queries.markRetireDeleteFailed(
-                    lastError = error,
+                    lastError = error.take(MAX_ERROR_CHARS),
                     accountId = accountId,
                     recordFingerprint = fingerprint,
                     destination = destination.name,
@@ -637,24 +664,130 @@ class LocalHealthRecordStore(
     companion object {
         const val DEFAULT_PENDING_LIMIT = 1_000
 
+        /** Payload chunk size in characters; see [readPayload]. */
+        const val PAYLOAD_CHUNK_CHARS = 131_072L
+
+        /**
+         * Stored error text cap. lastError/sync_run.error are
+         * returned whole by metadata queries, so an unbounded
+         * exception message must never recreate an oversized row.
+         */
+        const val MAX_ERROR_CHARS = 500
+
+        /** IN-list chunk size, under the old 999 bind-variable cap. */
+        const val IN_LIST_CHUNK = 500
+
         internal fun usedBytes(pageCount: Long, pageSize: Long, freelistCount: Long): Long =
             (pageCount - freelistCount).coerceAtLeast(0L) * pageSize.coerceAtLeast(0L)
     }
 }
 
-internal fun Health_record.toLocalHealthRecord(): LocalHealthRecord = LocalHealthRecord(
-    fingerprint = fingerprint,
-    metric = metric,
-    timestampSeconds = timestampSeconds,
-    endTimestampSeconds = endTimestampSeconds,
-    timezoneQuarterHours = timezoneQuarterHours?.toInt(),
-    value = metricValue,
-    source = SyncMethod.fromStorage(source),
-    payloadJson = payloadJson,
-    observedAtSeconds = observedAtSeconds,
-    deviceId = deviceId,
-    fileId = fileId,
-    ingestRunId = ingestRunId,
-    flags = flags,
-    identityHash = identityHash,
+/**
+ * Generated metadata rows to records. Every mapper reads the payload
+ * through [LocalHealthRecordStore.readPayload] chunks; no query
+ * selects payloadJson whole (issue #135).
+ */
+internal fun GetRecordByIdentityHash.toRecord(
+    accountId: String,
+    store: LocalHealthRecordStore,
+): LocalHealthRecord = store.recordFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+)
+
+internal fun GetRecordByFingerprint.toRecord(
+    accountId: String,
+    store: LocalHealthRecordStore,
+): LocalHealthRecord = store.recordFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+)
+
+internal fun GetRecordsByMetricsAtTimestamps.toRecord(
+    accountId: String,
+    store: LocalHealthRecordStore,
+): LocalHealthRecord = store.recordFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+)
+
+internal fun GetRecordsByMetricRange.toRecord(
+    accountId: String,
+    store: LocalHealthRecordStore,
+): LocalHealthRecord = store.recordFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+)
+
+internal fun GetExportRecords.toRecord(
+    accountId: String,
+    store: LocalHealthRecordStore,
+): LocalHealthRecord = store.recordFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+)
+
+internal fun GetPendingForDestination.toPending(
+    accountId: String,
+    destination: RecordDestination,
+    store: LocalHealthRecordStore,
+): PendingDestinationRecord = store.pendingFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+    destination, destinationState, destinationNeedsRewrite,
+    destinationExternalId, destinationLastError,
+)
+
+internal fun GetPendingForDestinationMetrics.toPending(
+    accountId: String,
+    destination: RecordDestination,
+    store: LocalHealthRecordStore,
+): PendingDestinationRecord = store.pendingFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+    destination, destinationState, destinationNeedsRewrite,
+    destinationExternalId, destinationLastError,
+)
+
+internal fun GetRecordWithDestination.toPending(
+    accountId: String,
+    destination: RecordDestination,
+    store: LocalHealthRecordStore,
+): PendingDestinationRecord = store.pendingFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+    destination, destinationState, destinationNeedsRewrite,
+    destinationExternalId, destinationLastError,
+)
+
+internal fun GetRecordsByMetricOverlapping.toPending(
+    accountId: String,
+    destination: RecordDestination,
+    store: LocalHealthRecordStore,
+): PendingDestinationRecord = store.pendingFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+    destination, destinationState, destinationNeedsRewrite,
+    destinationExternalId, destinationLastError,
+)
+
+internal fun GetRetirePendingForDestination.toPending(
+    accountId: String,
+    destination: RecordDestination,
+    store: LocalHealthRecordStore,
+): PendingDestinationRecord = store.pendingFromRow(
+    accountId, fingerprint, identityHash, deviceId, fileId, ingestRunId,
+    metric, timestampSeconds, endTimestampSeconds, timezoneQuarterHours,
+    metricValue, source, payloadLength, flags, observedAtSeconds,
+    destination, destinationState, destinationNeedsRewrite,
+    destinationExternalId, destinationLastError,
 )
