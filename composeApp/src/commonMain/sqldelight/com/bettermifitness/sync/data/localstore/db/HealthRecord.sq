@@ -363,8 +363,10 @@ WHERE health_record.accountId = :accountId
   AND record_destination.destination = :destination
   AND record_destination.state IN ('PENDING', 'FAILED')
   AND health_record.metric IN :metrics
-  AND health_record.fingerprint NOT IN :excludeFingerprints
-ORDER BY health_record.timestampSeconds
+  AND (health_record.timestampSeconds > :afterTimestamp
+       OR (health_record.timestampSeconds = :afterTimestamp
+           AND health_record.fingerprint > :afterFingerprint))
+ORDER BY health_record.timestampSeconds, health_record.fingerprint
 LIMIT :limit;
 
 -- One record with its destination state, whatever that state is.

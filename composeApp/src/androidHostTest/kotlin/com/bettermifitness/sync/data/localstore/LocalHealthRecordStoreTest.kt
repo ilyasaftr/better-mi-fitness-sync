@@ -283,6 +283,7 @@ class LocalHealthRecordStoreTest {
                 append("""{"route":[""")
                 repeat(90_000) { append("""{"timeSec":1700000000,"value":1.5},""") }
                 append("\u6d4b\u8bd5".repeat(40_000))
+                append("\uD83D\uDE00".repeat(40_000))
                 append("]}")
             }
             assertTrue(payload.length > 2_000_000)

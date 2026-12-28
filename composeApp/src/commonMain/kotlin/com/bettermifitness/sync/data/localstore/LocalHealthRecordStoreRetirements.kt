@@ -163,12 +163,18 @@ suspend fun LocalHealthRecordStore.requeueWrittenSiblings(
     if (metrics.isEmpty() || timestamps.isEmpty()) {
         emptyList()
     } else {
-        val fingerprints = queries.getWrittenFingerprintsByMetricsAtTimestamps(
-            accountId = accountId,
-            metrics = metrics,
-            destination = destination.name,
-            timestamps = timestamps.distinct(),
-        ).executeAsList()
+        // Chunked: one bind variable per timestamp, and SQLite
+        // before 3.32 (Android 9-11) caps binds at 999.
+        val fingerprints = timestamps.distinct()
+            .chunked(LocalHealthRecordStore.IN_LIST_CHUNK)
+            .flatMap { chunk ->
+                queries.getWrittenFingerprintsByMetricsAtTimestamps(
+                    accountId = accountId,
+                    metrics = metrics,
+                    destination = destination.name,
+                    timestamps = chunk,
+                ).executeAsList()
+            }
         queries.transaction {
             for (fingerprint in fingerprints) {
                 queries.resetDestinationToPending(

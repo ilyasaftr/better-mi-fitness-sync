@@ -69,7 +69,11 @@ class LocalHealthRecordStore(
             ).executeAsOneOrNull().orEmpty()
             if (chunk.isEmpty()) break
             payload.append(chunk)
-            offset += chunk.length
+            // SQLite length()/substr() count Unicode code points;
+            // Kotlin String.length counts UTF-16 units. Advance by
+            // code points or astral characters (emoji) before a
+            // chunk boundary corrupt the reassembly.
+            offset += chunk.length - chunk.count { it.isHighSurrogate() }
         }
         return payload.toString()
     }
@@ -453,7 +457,8 @@ class LocalHealthRecordStore(
         destination: RecordDestination = RecordDestination.HEALTH,
         limit: Int = DEFAULT_PENDING_LIMIT,
         metrics: Set<String>? = null,
-        excludeFingerprints: Set<String> = emptySet(),
+        afterTimestamp: Long = Long.MIN_VALUE,
+        afterFingerprint: String = "",
     ): List<PendingDestinationRecord> = mutex.withLock {
         val rows = if (metrics == null) {
             queries.getPendingForDestination(accountId, destination.name, limit.toLong())
@@ -466,8 +471,8 @@ class LocalHealthRecordStore(
                 accountId = accountId,
                 destination = destination.name,
                 metrics = metrics,
-                // SQLDelight cannot bind an empty NOT IN list.
-                excludeFingerprints = excludeFingerprints.ifEmpty { setOf("") },
+                afterTimestamp = afterTimestamp,
+                afterFingerprint = afterFingerprint,
                 limit = limit.toLong(),
             ).executeAsList().map { row ->
                 row.toPending(accountId, destination, this)
@@ -500,11 +505,15 @@ class LocalHealthRecordStore(
         if (timestamps.isEmpty()) {
             emptyList()
         } else {
-            queries.getRecordsByMetricsAtTimestamps(
-                accountId = accountId,
-                metrics = metrics,
-                timestamps = timestamps,
-            ).executeAsList().map { it.toRecord(accountId, this) }
+            // Chunked: one bind variable per timestamp, and SQLite
+            // before 3.32 (Android 9-11) caps binds at 999.
+            timestamps.distinct().chunked(IN_LIST_CHUNK).flatMap { chunk ->
+                queries.getRecordsByMetricsAtTimestamps(
+                    accountId = accountId,
+                    metrics = metrics,
+                    timestamps = chunk,
+                ).executeAsList().map { it.toRecord(accountId, this) }
+            }
         }
     }
 
@@ -546,7 +555,7 @@ class LocalHealthRecordStore(
         error: String?,
     ) = mutex.withLock {
         queries.markDestinationFailed(
-            lastError = error,
+            lastError = error?.take(MAX_ERROR_CHARS),
             accountId = accountId,
             recordFingerprint = fingerprint,
             destination = destination.name,
@@ -582,7 +591,7 @@ class LocalHealthRecordStore(
         queries.transaction {
             for (fingerprint in fingerprints) {
                 queries.markDestinationFailed(
-                    lastError = error,
+                    lastError = error?.take(MAX_ERROR_CHARS),
                     accountId = accountId,
                     recordFingerprint = fingerprint,
                     destination = destination.name,
@@ -641,7 +650,7 @@ class LocalHealthRecordStore(
         queries.transaction {
             for (fingerprint in fingerprints) {
                 queries.markRetireDeleteFailed(
-                    lastError = error,
+                    lastError = error.take(MAX_ERROR_CHARS),
                     accountId = accountId,
                     recordFingerprint = fingerprint,
                     destination = destination.name,
@@ -657,6 +666,16 @@ class LocalHealthRecordStore(
 
         /** Payload chunk size in characters; see [readPayload]. */
         const val PAYLOAD_CHUNK_CHARS = 131_072L
+
+        /**
+         * Stored error text cap. lastError/sync_run.error are
+         * returned whole by metadata queries, so an unbounded
+         * exception message must never recreate an oversized row.
+         */
+        const val MAX_ERROR_CHARS = 500
+
+        /** IN-list chunk size, under the old 999 bind-variable cap. */
+        const val IN_LIST_CHUNK = 500
 
         internal fun usedBytes(pageCount: Long, pageSize: Long, freelistCount: Long): Long =
             (pageCount - freelistCount).coerceAtLeast(0L) * pageSize.coerceAtLeast(0L)

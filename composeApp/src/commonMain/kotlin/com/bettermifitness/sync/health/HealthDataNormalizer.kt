@@ -141,6 +141,9 @@ object HealthDataNormalizer {
         val clamped = HealthTimePolicy.clampInterval(start, endRaw, nowEpochSeconds)
             ?: return null
         val (clampedStart, end) = clamped
+        // Mirror the workout cap: a corrupt multi-day span would
+        // store an unbounded stage list in the sleep payload.
+        if (end - clampedStart > 24 * 3600) return null
         // Trim invalid stages (1.0.2 semantics); only drop the session when
         // nothing valid remains. Stages are clipped to the session bounds
         // and to each other: Health Connect rejects a whole insert batch
@@ -407,7 +410,10 @@ object HealthDataNormalizer {
                 verticalOscillationCmSeries = normalizeTimed(
                     w.verticalOscillationCmSeries, start, end, 1.0, 30.0,
                 ),
-                kmSplits = w.kmSplits.filter { it.kilometer > 0 && it.timeSec in start..end + 120 },
+                kmSplits = w.kmSplits
+                    .filter { it.kilometer > 0 && it.timeSec in start..end + 120 }
+                    .distinctBy { it.kilometer }
+                    .sortedBy { it.kilometer },
                 recoverHeartRateSeries = normalizeTimed(
                     w.recoverHeartRateSeries,
                     end,

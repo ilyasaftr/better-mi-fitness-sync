@@ -88,7 +88,7 @@ suspend fun LocalHealthRecordStore.finishSyncRun(run: SyncRun) = mutex.withLock 
         correctedCount = run.correctedCount.toLong(),
         writtenCount = run.writtenCount.toLong(),
         failedCount = run.failedCount.toLong(),
-        error = run.error,
+        error = run.error?.take(LocalHealthRecordStore.MAX_ERROR_CHARS),
         id = run.id,
     )
 }

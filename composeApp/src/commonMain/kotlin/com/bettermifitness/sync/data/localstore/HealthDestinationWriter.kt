@@ -106,6 +106,13 @@ class HealthDestinationWriter(
         }
         var workoutsAttempted = 0
         while (true) {
+            // Cursor paging over pending rows, oldest first. The
+            // cursor advances past every row read, attempted or
+            // not, so a failed record never blocks the backlog and
+            // no bind list grows with the pass (SQLite before 3.32
+            // caps bind variables at 999).
+            var afterTimestamp = Long.MIN_VALUE
+            var afterFingerprint = ""
             while (true) {
                 // Rechecked per batch: a long backlog stops at the next
                 // batch boundary after logout; the rest stays pending.
@@ -113,13 +120,22 @@ class HealthDestinationWriter(
                     result += DestinationWriteResult(sessionChanged = true)
                     break
                 }
-                val pending = store.pendingForDestination(
+                val page = store.pendingForDestination(
                     accountId = accountId,
                     limit = batchSize,
                     metrics = familyMetrics,
-                    excludeFingerprints = attempted,
+                    afterTimestamp = afterTimestamp,
+                    afterFingerprint = afterFingerprint,
                 )
-                if (pending.isEmpty()) break
+                if (page.isEmpty()) break
+                afterTimestamp = page.last().record.timestampSeconds
+                afterFingerprint = page.last().record.fingerprint
+                val pending = page.filterNot {
+                    it.record.fingerprint in attempted
+                }
+                if (pending.isEmpty()) {
+                    if (page.size < batchSize) break else continue
+                }
                 attempted += pending.map { it.record.fingerprint }
                 val batchResult = writeBatch(
                     accountId,
@@ -138,6 +154,7 @@ class HealthDestinationWriter(
                 if (batchResult.failed > 0 && CloudRecordMapper.METRIC_WORKOUTS !in familyMetrics) {
                     break
                 }
+                if (page.size < batchSize) break
             }
             // Range-replacement retirements (issue #106) delete their
             // Health copies only after the replacement records are
