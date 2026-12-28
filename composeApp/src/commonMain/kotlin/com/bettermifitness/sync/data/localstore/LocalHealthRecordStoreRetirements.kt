@@ -1,7 +1,6 @@
 package com.bettermifitness.sync.data.localstore
 
 import com.bettermifitness.sync.health.HealthRecordIds
-import com.bettermifitness.sync.sync.SyncMethod
 import kotlinx.coroutines.sync.withLock
 
 /**
@@ -32,29 +31,7 @@ suspend fun LocalHealthRecordStore.recordsWithDestinationInRange(
         rangeEndExclusive = rangeEndExclusiveSeconds,
         rangeStart = rangeStartSeconds,
     ).executeAsList().map { row ->
-        PendingDestinationRecord(
-            record = LocalHealthRecord(
-                fingerprint = row.fingerprint,
-                metric = row.metric,
-                timestampSeconds = row.timestampSeconds,
-                endTimestampSeconds = row.endTimestampSeconds,
-                timezoneQuarterHours = row.timezoneQuarterHours?.toInt(),
-                value = row.metricValue,
-                source = SyncMethod.fromStorage(row.source),
-                payloadJson = row.payloadJson,
-                observedAtSeconds = row.observedAtSeconds,
-                deviceId = row.deviceId,
-                fileId = row.fileId,
-                ingestRunId = row.ingestRunId,
-                flags = row.flags,
-                identityHash = row.identityHash,
-            ),
-            destination = destination,
-            state = DestinationState.fromStorage(row.destinationState),
-            needsRewrite = row.destinationNeedsRewrite != 0L,
-            externalId = row.destinationExternalId,
-            lastError = row.destinationLastError,
-        )
+        row.toPending(accountId, destination, this)
     }
 }
 

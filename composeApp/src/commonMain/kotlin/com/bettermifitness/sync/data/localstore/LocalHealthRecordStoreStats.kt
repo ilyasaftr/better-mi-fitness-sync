@@ -49,6 +49,23 @@ suspend fun LocalHealthRecordStore.pendingCount(
     queries.getPendingCount(accountId, destination.name).executeAsOne()
 }
 
+/** Pending records of one metric family; the workout progress total. */
+suspend fun LocalHealthRecordStore.pendingCountForMetrics(
+    accountId: String,
+    metrics: Set<String>,
+    destination: RecordDestination = RecordDestination.HEALTH,
+): Long = mutex.withLock {
+    if (metrics.isEmpty()) {
+        0L
+    } else {
+        queries.getPendingCountForMetrics(
+            accountId = accountId,
+            destination = destination.name,
+            metrics = metrics,
+        ).executeAsOne()
+    }
+}
+
 /** Newest stored data point; the boundary a method switch starts after. */
 suspend fun LocalHealthRecordStore.latestRecordTimestamp(accountId: String): Long? = mutex.withLock {
     queries.getLatestRecordTimestamp(accountId).executeAsOne().latest
@@ -166,5 +183,5 @@ suspend fun LocalHealthRecordStore.recentSyncRunsAllAccounts(
  */
 suspend fun LocalHealthRecordStore.exportRecords(accountId: String): List<LocalHealthRecord> =
     mutex.withLock {
-        queries.getExportRecords(accountId).executeAsList().map { it.toLocalHealthRecord() }
+        queries.getExportRecords(accountId).executeAsList().map { it.toRecord(accountId, this) }
     }

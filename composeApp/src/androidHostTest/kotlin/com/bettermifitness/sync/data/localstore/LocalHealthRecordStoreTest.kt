@@ -270,6 +270,74 @@ class LocalHealthRecordStoreTest {
         }
     }
 
+    @Test
+    fun oversizedPayloadRoundTripsThroughEveryReadPath() = runBlocking {
+        withStore { store ->
+            // Issue #135: a long GPS workout payload exceeds Android's
+            // ~2 MB SQLite CursorWindow. The store must never select
+            // payloadJson whole; metadata reads carry only its length
+            // and the payload is reassembled from substr() chunks.
+            // Multibyte characters straddle chunk boundaries here, so
+            // character-counted chunks must still join exactly.
+            val payload = buildString {
+                append("{\"route\":[")
+                repeat(90_000) { append("{\"timeSec\":1700000000,\"value\":1.5},") }
+                append("\u6d4b\u8bd5".repeat(40_000))
+                append("]}")
+            }
+            assertTrue(payload.length > 2_000_000)
+            val big = record(
+                fingerprint = "workout-big",
+                metric = "workouts",
+                timestamp = 1_700_000_000,
+                end = 1_700_007_200,
+            ).copy(payloadJson = payload)
+            store.upsert("account-a", listOf(big))
+
+            // Duplicate detection reads the stored payload back.
+            assertEquals(
+                UpsertResult(duplicatesSkipped = 1),
+                store.upsert("account-a", listOf(big)),
+            )
+            assertEquals(
+                payload,
+                store.pendingForDestination("account-a").single().record.payloadJson,
+            )
+            assertEquals(
+                payload,
+                store.pendingForDestination(
+                    "account-a",
+                    metrics = setOf("workouts"),
+                ).single().record.payloadJson,
+            )
+            assertEquals(
+                payload,
+                store.recordWithDestination("account-a", "workout-big")
+                    ?.record?.payloadJson,
+            )
+            assertEquals(
+                payload,
+                store.recordsWithDestinationInRange(
+                    "account-a",
+                    "workouts",
+                    1_700_000_000,
+                    1_700_010_000,
+                ).single().record.payloadJson,
+            )
+            assertEquals(
+                payload,
+                store.exportRecords("account-a").single().payloadJson,
+            )
+
+            store.retireRecords("account-a", listOf("workout-big"), flagToSet = 1L)
+            assertEquals(
+                payload,
+                store.retirePending("account-a", setOf("workouts"))
+                    .single().record.payloadJson,
+            )
+        }
+    }
+
     private fun record(
         fingerprint: String,
         metric: String = "heart_rate",

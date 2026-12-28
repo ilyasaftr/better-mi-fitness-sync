@@ -294,6 +294,59 @@ class HealthDestinationWriterTest {
     }
 
     @Test
+    fun workoutBacklogPagesPastFailuresWithGlobalProgress() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            // More workouts than one small batch (issue #135): the
+            // oldest write fails, the rest must still be attempted
+            // in the same pass, and progress counts the backlog.
+            val total = HealthDestinationWriter.WORKOUT_BATCH_SIZE + 3
+            val records = (0 until total).map { i ->
+                val session = WorkoutSession(
+                    startTime = t + i * 7_200L,
+                    endTime = t + i * 7_200L + 3_600,
+                    activityType = "running",
+                )
+                CloudRecordMapper.workout(
+                    session, 42L, complete = true, now, null,
+                    source = SyncMethod.MI_CLOUD,
+                )!!
+            }
+            store.upsert("account-a", records)
+
+            var failFirst = true
+            fake.workoutComplete = true
+            val progress = mutableListOf<Pair<Int, Int>>()
+            // First workout write is partial; later ones complete.
+            val flaky = object : HealthSampleWriter by fake {
+                override suspend fun writeWorkouts(
+                    sessions: List<WorkoutSession>,
+                ): Boolean {
+                    if (failFirst) {
+                        failFirst = false
+                        fake.workoutWrites += sessions
+                        return false
+                    }
+                    return fake.writeWorkouts(sessions)
+                }
+            }
+            val result = HealthDestinationWriter(store, flaky, fake).writePending(
+                "account-a",
+                setOf("workouts"),
+                onWorkoutProgress = { done, totalCount ->
+                    progress += done to totalCount
+                },
+            )
+            assertEquals(total - 1, result.written)
+            assertEquals(1, result.failed)
+            assertEquals(1L, store.pendingCount("account-a"))
+            assertTrue(progress.isNotEmpty())
+            assertTrue(progress.all { it.second == total })
+            assertEquals(total to total, progress.last())
+        }
+    }
+
+    @Test
     fun eraseIsAccountScoped() = runBlocking {
         withStore { store ->
             val records = CloudRecordMapper.steps(
