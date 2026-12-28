@@ -1,0 +1,1 @@
+Fixes long GPS workouts staying PENDING forever with Row too big to fit into CursorWindow: stored payloads now read back in chunks and one failed workout no longer blocks the backlog. Workout series write to Health Connect in 5-minute records so large inserts stay within Android size limits. Dependencies updated to latest stable.
