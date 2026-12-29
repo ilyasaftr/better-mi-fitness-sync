@@ -54,17 +54,26 @@ internal class AndroidHealthRecordDeleter(
         for ((type, ids) in byType) {
             for (chunk in ids.chunked(500)) {
                 try {
-                    client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = chunk)
+                    healthConnectCall {
+                        client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = chunk)
+                    }
+                } catch (e: HealthQuotaExceededException) {
+                    // Never amplify a quota refusal into per-ID calls.
+                    throw e
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     for (id in chunk) {
                         try {
-                            client.deleteRecords(
-                                type,
-                                recordIdsList = emptyList(),
-                                clientRecordIdsList = listOf(id),
-                            )
+                            healthConnectCall {
+                                client.deleteRecords(
+                                    type,
+                                    recordIdsList = emptyList(),
+                                    clientRecordIdsList = listOf(id),
+                                )
+                            }
+                        } catch (e: HealthQuotaExceededException) {
+                            throw e
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: android.os.RemoteException) {

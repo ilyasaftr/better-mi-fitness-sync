@@ -18,7 +18,10 @@ import org.koin.mp.KoinPlatform
  *
  * Retry policy:
  * - Success / partial success / skipped / not logged in / health unavailable → [Result.success]
- * - Transient [SyncOutcome.Failed] → [Result.retry] (WorkManager exponential backoff)
+ * - Transient [SyncOutcome.Failed] → [Result.retry] (WorkManager exponential backoff).
+ *   Health quota exhaustion is a retryable Failed, so it retries on
+ *   the same backoff instead of being swallowed as partial success;
+ *   records stay PENDING in the store meanwhile.
  * - Non-retryable failures (auth without refresh, permanent) → [Result.failure]
  */
 class MiSyncWorker(
@@ -71,6 +74,8 @@ class MiSyncWorker(
             AppLog.info(LogCategory.BACKGROUND, "background sync finished: $outcome")
             when (outcome) {
                 SyncOutcome.Success,
+                // Partial success without quota: remaining failures
+                // are per-record and retry on the next scheduled run.
                 is SyncOutcome.PartialSuccess,
                 SyncOutcome.Skipped,
                 SyncOutcome.HealthUnavailable,
@@ -88,6 +93,8 @@ class MiSyncWorker(
                     Result.failure()
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLog.error(LogCategory.BACKGROUND, "background sync error", e)
             Result.retry()

@@ -3,6 +3,8 @@ package com.bettermifitness.sync.data.localstore
 import com.bettermifitness.sync.diagnostics.AppLog
 import com.bettermifitness.sync.diagnostics.LogCategory
 
+import com.bettermifitness.sync.health.HealthQuota
+import com.bettermifitness.sync.health.HealthQuotaExceededException
 import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthRecordIds
 import com.bettermifitness.sync.health.HealthRecordRef
@@ -65,6 +67,8 @@ class HealthDestinationWriter(
     private val healthWriter: HealthSampleWriter,
     private val deleter: HealthRecordDeleter,
 ) {
+    private val familyWriter = HealthFamilyWriter(healthWriter)
+
     /**
      * Writes every pending record of [familyMetrics] (store metric names,
      * see [CloudRecordMapper.familyMetrics]). Workouts are written one by
@@ -105,6 +109,7 @@ class HealthDestinationWriter(
             0
         }
         var workoutsAttempted = 0
+        var batchesAttempted = 0
         while (true) {
             // Cursor paging over pending rows, oldest first. The
             // cursor advances past every row read, attempted or
@@ -147,7 +152,22 @@ class HealthDestinationWriter(
                     workoutProgressTotal = workoutTotal,
                 )
                 if (isWorkouts) workoutsAttempted += pending.size
+                batchesAttempted++
                 result += batchResult
+                // Self-imposed call budget: pause the pass before a
+                // huge backlog burns the whole Health Connect quota
+                // window (1,000 write calls per 15 minutes at AOSP
+                // defaults). Records stay pending and the caller
+                // resumes after the backoff. Only pause when a full
+                // page suggests more work remains.
+                if (batchesAttempted >= MAX_WRITE_BATCHES_PER_PASS &&
+                    page.size >= batchSize
+                ) {
+                    throw HealthQuotaExceededException(
+                        retryAfterMs = HealthQuota.backoffMs(0),
+                        cause = null,
+                    )
+                }
                 // A failed batch stays FAILED for the next sync; do not spin
                 // on it here. Other families still get their turn because the
                 // caller invokes this per metric.
@@ -303,7 +323,7 @@ class HealthDestinationWriter(
                     DestinationWriteResult(sessionChanged = true)
             }
             deleteCorrections(writable)
-            writeFamily(
+            familyWriter.write(
                 family,
                 records.filterNot { it.fingerprint in reasons },
             )
@@ -321,6 +341,11 @@ class HealthDestinationWriter(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Quota exhaustion is not a record failure: stop the
+            // whole pass, leave the batch PENDING, and let the
+            // caller back off. Every further call would waste
+            // refilling quota.
+            HealthQuota.exceptionOrNull(e)?.let { throw it }
             store.markFailedBatch(
                 accountId = accountId,
                 fingerprints = writable.map { it.record.fingerprint },
@@ -411,6 +436,7 @@ class HealthDestinationWriter(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                HealthQuota.exceptionOrNull(e)?.let { throw it }
                 store.markFailed(accountId, item.record.fingerprint, error = e.message)
                 result += DestinationWriteResult(
                     failed = 1,
@@ -460,6 +486,7 @@ class HealthDestinationWriter(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            HealthQuota.exceptionOrNull(e)?.let { throw it }
             // A deleter that throws confirms nothing: every retirement
             // stays RETIRE_PENDING and retries on the next sync. The
             // writes that already landed are not failed by this.
@@ -675,6 +702,7 @@ class HealthDestinationWriter(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                HealthQuota.exceptionOrNull(e)?.let { throw it }
                 AppLog.warn(LogCategory.DESTINATION,
                     "destination-write correction delete failed error=${e.message}",
                 )
@@ -734,43 +762,19 @@ class HealthDestinationWriter(
             pendingRecords.associateBy { it.fingerprint }).values.toList()
     }
 
-    private suspend fun writeFamily(family: String, records: List<LocalHealthRecord>) {
-        when (family) {
-            CloudRecordMapper.METRIC_HEART_RATE ->
-                healthWriter.writeHeartRate(CloudRecordMapper.toHeartRateSamples(records))
-            CloudRecordMapper.METRIC_RESTING_HEART_RATE ->
-                healthWriter.writeRestingHeartRate(CloudRecordMapper.toHeartRateSamples(records))
-            CloudRecordMapper.METRIC_SLEEP ->
-                healthWriter.writeSleep(CloudRecordMapper.toSleepSessions(records))
-            CloudRecordMapper.METRIC_HRV ->
-                healthWriter.writeHrv(CloudRecordMapper.toHrvSamples(records))
-            CloudRecordMapper.METRIC_STEPS ->
-                healthWriter.writeSteps(CloudRecordMapper.toStepsRecords(records))
-            CloudRecordMapper.METRIC_DISTANCE ->
-                healthWriter.writeDistance(CloudRecordMapper.toDistanceSamples(records))
-            CloudRecordMapper.METRIC_ACTIVE_CALORIES ->
-                healthWriter.writeActiveCalories(
-                    CloudRecordMapper.toActiveCaloriesSamples(records),
-                )
-            CloudRecordMapper.METRIC_SPO2 ->
-                healthWriter.writeSpO2(CloudRecordMapper.toSpO2Samples(records))
-            CloudRecordMapper.METRIC_WEIGHT ->
-                healthWriter.writeWeight(CloudRecordMapper.toWeightMeasurements(records))
-            CloudRecordMapper.METRIC_BLOOD_PRESSURE ->
-                healthWriter.writeBloodPressure(
-                    CloudRecordMapper.toBloodPressureSamples(records),
-                )
-            CloudRecordMapper.METRIC_TEMPERATURE ->
-                healthWriter.writeTemperature(CloudRecordMapper.toTemperatureSamples(records))
-            CloudRecordMapper.METRIC_VO2_MAX ->
-                healthWriter.writeVo2Max(CloudRecordMapper.toVo2MaxSamples(records))
-            else -> throw IllegalArgumentException("Unknown metric family: $family")
-        }
-    }
-
     companion object {
         /** Pending records per checkpointed batch. */
         const val BATCH_SIZE = 1_000
+
+        /**
+         * Write batches per pass before pausing for quota refill.
+         * A point batch is about 4 Health Connect calls (1,000
+         * records chunked at 300) and a workout batch is 5
+         * workouts, so 32 batches stays well under the 1,000
+         * write calls per 15 minutes quota while still draining
+         * a large backlog over a few resumed passes.
+         */
+        const val MAX_WRITE_BATCHES_PER_PASS = 32
 
         /**
          * Pending workouts per batch. Workout payloads carry the

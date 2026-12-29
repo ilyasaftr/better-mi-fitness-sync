@@ -12,6 +12,7 @@ import com.bettermifitness.sync.data.repository.SyncProgress
 import com.bettermifitness.sync.data.repository.SyncRunResult
 import com.bettermifitness.sync.health.HealthAvailability
 import com.bettermifitness.sync.health.HealthPermissionRequester
+import com.bettermifitness.sync.health.HealthQuotaExceededException
 import com.mifitness.miclient.api.MiApiException
 import com.mifitness.miclient.auth.MiCredentials
 import kotlin.test.Test
@@ -319,6 +320,63 @@ class HistorySyncEngineTest {
     }
 
     @Test
+    fun quotaExceededPeriod_pausesAndResumesSamePeriod() = runBlocking {
+        var calls = 0
+        val runner = RecordingRunner { _, _ ->
+            calls++
+            if (calls == 1) {
+                throw HealthQuotaExceededException(retryAfterMs = 60_000)
+            }
+            success(records = 5)
+        }
+        val delays = mutableListOf<Long>()
+        val engine = engine(runner, delays = delays)
+        engine.start(HistoryRangeChoice.DAYS_90)
+        val done = awaitStatus(engine, HistorySyncStatus.COMPLETED)
+        assertEquals(3, done.periodsDone)
+        assertTrue(done.failedPeriodStarts.isEmpty())
+        // First period ran twice (quota pause, then resume), then rest.
+        assertEquals(4, runner.windows.size)
+        assertEquals(listOf(60_000L), delays)
+    }
+
+    @Test
+    fun quotaExceededPeriod_capEndsRunResumable() = runBlocking {
+        val runner = RecordingRunner { _, _ ->
+            throw HealthQuotaExceededException(retryAfterMs = 60_000)
+        }
+        val delays = mutableListOf<Long>()
+        val engine = engine(runner, delays = delays)
+        engine.start(HistoryRangeChoice.DAYS_90)
+        val done = awaitStatus(engine, HistorySyncStatus.FAILED)
+        // Capped waits, then the run ends without failing the period:
+        // cursor unadvanced, no failed period, resumable.
+        assertEquals(HistorySyncEngine.MAX_QUOTA_WAITS_PER_RUN, delays.size)
+        assertEquals(0, done.periodsDone)
+        assertTrue(done.failedPeriodStarts.isEmpty())
+        assertTrue(done.canResume)
+        assertTrue(done.message!!.contains("quota"))
+    }
+
+    @Test
+    fun quotaWait_stopCancelsImmediately() = runBlocking {
+        val runner = RecordingRunner { _, _ ->
+            throw HealthQuotaExceededException(retryAfterMs = 900_000)
+        }
+        // Real cancellable delay runs during the quota wait.
+        val engine = engine(runner, delayOverride = { delay(it) })
+        engine.start(HistoryRangeChoice.DAYS_90)
+        withTimeout(10_000) {
+            engine.state.first {
+                it.message?.contains("Waiting for Health Connect quota") == true
+            }
+        }
+        engine.stop()
+        val done = awaitStatus(engine, HistorySyncStatus.STOPPED)
+        assertEquals(0, done.periodsDone)
+    }
+
+    @Test
     fun directBleMethod_historyDoesNotRun() = runBlocking {
         val runner = RecordingRunner { _, _ -> success(records = 5) }
         val engine = engine(runner, method = SyncMethod.DIRECT_BLE)
@@ -353,6 +411,7 @@ class HistorySyncEngineTest {
         runner: HealthSyncRunner,
         delays: MutableList<Long>? = null,
         method: SyncMethod = SyncMethod.MI_CLOUD,
+        delayOverride: (suspend (Long) -> Unit)? = null,
     ): HistorySyncEngine {
         val prefs = FakePrefs(method)
         val session = FakeSession()
@@ -376,7 +435,7 @@ class HistorySyncEngineTest {
             session = FakeSession(),
             syncPreferences = prefs,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            rateLimitDelay = { delays?.add(it) },
+            rateLimitDelay = { ms -> delayOverride?.invoke(ms) ?: delays?.add(ms) },
         )
     }
 

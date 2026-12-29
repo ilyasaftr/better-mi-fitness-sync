@@ -53,6 +53,34 @@ import com.bettermifitness.sync.data.api.WorkoutSession
 import java.time.Instant
 import kotlin.math.roundToLong
 
+/**
+ * One Health Connect API call under the quota gate: waits out any
+ * active backoff, records success, and converts a quota refusal
+ * into [HealthQuotaExceededException] so callers stop the pass and
+ * resume later instead of marking records failed and retrying
+ * against an exhausted quota. Every insert/delete/read in this
+ * package goes through here; quota cost is per call, so callers
+ * batch records into as few calls as possible.
+ */
+internal suspend fun <T> healthConnectCall(block: suspend () -> T): T {
+    HealthQuotaGate.shared.awaitOpen()
+    return try {
+        val result = block()
+        HealthQuotaGate.shared.recordSuccess()
+        result
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (e.isHealthConnectQuotaExceeded()) {
+            throw HealthQuotaExceededException(
+                retryAfterMs = HealthQuotaGate.shared.recordQuotaHit(),
+                cause = e,
+            )
+        }
+        throw e
+    }
+}
+
 actual class HealthWriter(private val context: Context) : HealthStore {
     private val client by lazy { HealthConnectClient.getOrCreate(context) }
     private val weightHealthStore by lazy { AndroidWeightHealthStore(client, context) }
@@ -295,7 +323,11 @@ actual class HealthWriter(private val context: Context) : HealthStore {
             // records are already inserted, so a cleanup failure must
             // not mark the metric as failed.
             try {
-                client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = ids)
+                healthConnectCall {
+                    client.deleteRecords(type, recordIdsList = emptyList(), clientRecordIdsList = ids)
+                }
+            } catch (e: HealthQuotaExceededException) {
+                throw e
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -349,49 +381,61 @@ actual class HealthWriter(private val context: Context) : HealthStore {
             .distinct().size
         if (clean.isEmpty()) return complete
         val factory = AndroidWorkoutRecordFactory()
-        // Record versions are content hashes, so a richer re-sync (e.g. per-second HR found later) can carry a
-        // LOWER version than what Health Connect holds, and Health Connect then silently keeps the old record.
-        // Workouts are few: drop the previous copy of each workout by client id right before inserting its
-        // replacement, so the current content always lands and a failed insert only affects that one workout.
-        clean.forEach { session ->
-            val records = factory.buildRecords(session)
-            // Delete the current records' IDs plus every series ID a
-            // previous version may have written (legacy single-record
-            // series and stale windows), so no orphaned series copy
-            // survives next to its replacement.
-            val deleteIds = records.groupBy { it::class }
-                .mapValues { (_, typed) ->
-                    typed.mapNotNull { it.metadata.clientRecordId }
+        val built = clean.map { session -> session to factory.buildRecords(session) }
+        // Pre-delete previous copies, batched across all sessions in
+        // this call and grouped by record type: quota cost is per
+        // call, so per-workout deletes (up to 10 each) burned the
+        // 1,000-call/15-min write quota on backlogs. Stale series
+        // IDs are only enumerated for series types the session
+        // actually has, not all five unconditionally.
+        val deleteIds = mutableMapOf<
+            kotlin.reflect.KClass<out androidx.health.connect.client.records.Record>,
+            MutableSet<String>,
+            >()
+        for ((session, records) in built) {
+            val presentTypes = records.map { it::class }.toSet()
+            for (record in records) {
+                record.metadata.clientRecordId?.let { id ->
+                    deleteIds.getOrPut(record::class) { mutableSetOf() } += id
                 }
-                .toMutableMap()
+            }
             for ((type, ids) in factory.staleRecordIds(session)) {
-                deleteIds[type] = (deleteIds[type].orEmpty() + ids).distinct()
-            }
-            deleteIds.forEach { (type, typed) ->
-                typed.chunked(100).forEach { ids ->
-                    runCatching { client.deleteRecords(type, emptyList(), ids) }
-                        .onFailure { e ->
-                            if (e is kotlinx.coroutines.CancellationException) throw e
-                            AppLog.warn(LogCategory.HEALTH, "could not delete previous workout records before re-insert", e)
-                            // The insert below can be ignored when
-                            // its content version is lower than the
-                            // record that failed to delete, so the
-                            // replacement is unconfirmed: report
-                            // incomplete and let the next sync retry
-                            // instead of marking it synced.
-                            complete = false
-                        }
+                if (type in presentTypes) {
+                    deleteIds.getOrPut(type) { mutableSetOf() } += ids
                 }
             }
+        }
+        for ((type, ids) in deleteIds) {
+            for (chunk in ids.chunked(100)) {
+                try {
+                    healthConnectCall { client.deleteRecords(type, emptyList(), chunk) }
+                } catch (e: HealthQuotaExceededException) {
+                    throw e
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.warn(
+                        LogCategory.HEALTH,
+                        "could not delete previous workout records before re-insert",
+                        e,
+                    )
+                    // The insert below can be ignored when its
+                    // content version is lower than the record that
+                    // failed to delete, so the replacement is
+                    // unconfirmed: report incomplete and let the
+                    // next sync retry instead of marking it synced.
+                    complete = false
+                }
+            }
+        }
+        for ((_, records) in built) {
             // Binder-safe inserts: the session record carries the
             // (capped) route and goes alone; series window records
             // hold at most 300 samples each, so 20 per call stays
-            // far under the ~1 MB binder buffer. Chunking by record
-            // count alone was not enough when one record held a
-            // whole per-second series.
-            client.insertRecords(listOf(records.first()))
+            // far under the ~1 MB binder buffer.
+            healthConnectCall { client.insertRecords(listOf(records.first())) }
             records.drop(1).chunked(20).forEach { chunk ->
-                client.insertRecords(chunk)
+                healthConnectCall { client.insertRecords(chunk) }
             }
         }
         // Insert failures throw. A failed pre-delete still lets
@@ -659,7 +703,7 @@ actual class HealthWriter(private val context: Context) : HealthStore {
     ) {
         if (records.isEmpty()) return
         records.chunked(chunkSize).forEach { chunk ->
-            client.insertRecords(chunk)
+            healthConnectCall { client.insertRecords(chunk) }
         }
     }
 
@@ -677,6 +721,9 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         try {
             insertChunked(records)
             return
+        } catch (e: HealthQuotaExceededException) {
+            // Never amplify a quota refusal into per-record calls.
+            throw e
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -686,8 +733,10 @@ actual class HealthWriter(private val context: Context) : HealthStore {
         var inserted = 0
         for (record in records) {
             try {
-                client.insertRecords(listOf(record))
+                healthConnectCall { client.insertRecords(listOf(record)) }
                 inserted++
+            } catch (e: HealthQuotaExceededException) {
+                throw e
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
