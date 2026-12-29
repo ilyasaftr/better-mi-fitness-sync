@@ -339,6 +339,45 @@ class LocalHealthRecordStoreTest {
         }
     }
 
+    @Test
+    fun legacyOversizedErrorTextIsCappedOnReadAndRepairedOnOpen() = runBlocking {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            HealthRecordDatabase.Schema.create(driver)
+            val database = HealthRecordDatabase(driver)
+            val store = LocalHealthRecordStore(database, driver)
+            store.upsert(
+                "account-a",
+                listOf(record(fingerprint = "hr-1", timestamp = 1_700_000_000)),
+            )
+            // Simulate a row written before the store-boundary cap:
+            // multi-megabyte error text in the destination row.
+            val huge = "x".repeat(3_000_000)
+            driver.execute(
+                null,
+                "UPDATE record_destination SET state = 'FAILED', lastError = ?",
+                1,
+            ) { bindString(0, huge) }
+            // Read path caps in SQL, so the batch row stays small.
+            val pending = store.pendingForDestination("account-a", limit = 10)
+            assertEquals(500, pending.single().lastError?.length)
+            // Opening the store again repairs the stored value.
+            LocalHealthRecordStore(database, driver)
+            val repaired = driver.executeQuery(
+                null,
+                "SELECT length(lastError) FROM record_destination",
+                { cursor ->
+                    cursor.next()
+                    app.cash.sqldelight.db.QueryResult.Value(cursor.getLong(0))
+                },
+                0,
+            ).value
+            assertEquals(500L, repaired)
+        } finally {
+            driver.close()
+        }
+    }
+
     private fun record(
         fingerprint: String,
         metric: String = "heart_rate",

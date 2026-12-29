@@ -39,6 +39,21 @@ class LocalHealthRecordStore(
     internal val queries = database.healthRecordQueries
     internal val mutex = Mutex()
 
+    init {
+        // Repair rows written before the store-boundary error cap:
+        // one oversized lastError/error value makes any Android
+        // batch read containing it throw CursorWindow errors
+        // (issue #135 follow-up). Read queries also cap these
+        // columns in SQL, so this is belt and braces.
+        runCatching {
+            queries.transaction {
+                queries.truncateOversizedLastErrors()
+                queries.truncateOversizedExternalIds()
+                queries.truncateOversizedSyncRunErrors()
+            }
+        }
+    }
+
     /**
      * Reassembles one record payload from substr() chunks (issue
      * #135). Record queries select only length(payloadJson); the
