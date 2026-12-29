@@ -180,7 +180,11 @@ class HistorySyncEngine(
 
     private var stopInterrupted: Boolean = false
 
+    /** Health-quota waits spent in the current run; capped per run. */
+    private var quotaWaitsThisRun: Int = 0
+
     private suspend fun runLoop(initial: HistorySyncState) {
+        quotaWaitsThisRun = 0
         var current = initial
         coordinator.setHistoryActive(true)
         val loopJob = currentCoroutineContext()[Job]
@@ -259,6 +263,14 @@ class HistorySyncEngine(
                     enabled = current.enabledMetrics,
                     expectedUserId = current.userId,
                     requestHealthPermissions = firstPeriod,
+                    onQuotaWait = { retryAfterMs ->
+                        current = current.copy(
+                            status = HistorySyncStatus.RUNNING,
+                            message = "Waiting for Health Connect quota " +
+                                "(" + ((retryAfterMs + 59_999) / 60_000) + " min)",
+                        )
+                        store.saveHistoryState(current)
+                    },
                 )
                 firstPeriod = false
                 // Stopped during the period: do not advance the cursor, the
@@ -312,6 +324,19 @@ class HistorySyncEngine(
                         )
                     }
                     is SyncOutcome.Failed -> {
+                        if (outcome.quotaRetryAfterMs != null) {
+                            // Quota waits exhausted for this run: end
+                            // resumable without advancing the cursor or
+                            // failing the period. Records stay PENDING
+                            // and resume re-runs this period.
+                            current = current.copy(
+                                status = HistorySyncStatus.FAILED,
+                                message = "Health Connect quota exceeded. " +
+                                    "Resume to continue where it stopped.",
+                            )
+                            store.saveHistoryState(current)
+                            return
+                        }
                         if (!outcome.retryable || retryStart != null) {
                             current = current.copy(
                                 status = HistorySyncStatus.FAILED,
@@ -411,6 +436,7 @@ class HistorySyncEngine(
         enabled: Set<String>,
         expectedUserId: String?,
         requestHealthPermissions: Boolean,
+        onQuotaWait: suspend (Long) -> Unit = {},
     ): HistoryPeriodResult {
         var attempt = 0
         while (true) {
@@ -421,6 +447,29 @@ class HistorySyncEngine(
                 expectedUserId = expectedUserId,
                 requestHealthPermissions = requestHealthPermissions && attempt == 0,
             )
+            val quotaRetryAfterMs = result.quotaRetryAfterMs
+            if (quotaRetryAfterMs != null) {
+                // Health quota: pause in place and resume the same
+                // period from pending state. The delay is
+                // cancellable, so stop() interrupts the wait
+                // immediately. Capped per run so a daily-quota
+                // exhaustion ends the run resumable instead of
+                // waiting forever.
+                if (quotaWaitsThisRun >= MAX_QUOTA_WAITS_PER_RUN) {
+                    return result
+                }
+                quotaWaitsThisRun++
+                AppLog.warn(LogCategory.HISTORY,
+                    "history-quota period=" + period.first +
+                        " wait=" + quotaWaitsThisRun + "/" +
+                        MAX_QUOTA_WAITS_PER_RUN +
+                        " delayMs=" + quotaRetryAfterMs,
+                )
+                onQuotaWait(quotaRetryAfterMs)
+                rateLimitDelay(quotaRetryAfterMs)
+                currentCoroutineContext().ensureActive()
+                continue
+            }
             if (!result.rateLimited || attempt >= RateLimitBackoff.MAX_RETRIES) {
                 return result
             }
@@ -467,5 +516,13 @@ class HistorySyncEngine(
 
     companion object {
         const val FOREGROUND_AUTO_SYNC_QUIET_SECONDS: Long = 60L * 60L
+
+        /**
+         * Health-quota waits allowed in one history run. The
+         * backoff ladder tops out at 15 minutes, so this bounds a
+         * run to roughly an hour of quota waiting before it ends
+         * resumable with periods still pending.
+         */
+        const val MAX_QUOTA_WAITS_PER_RUN: Int = 8
     }
 }

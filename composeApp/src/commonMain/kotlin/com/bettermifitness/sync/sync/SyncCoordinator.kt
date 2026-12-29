@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+import com.bettermifitness.sync.health.HealthQuotaExceededException
 
 /**
  * Shared sync policy for UI, background tasks, and Shortcuts.
@@ -184,6 +185,8 @@ class SyncCoordinator(
                 totalRecords = internal.totalRecords,
                 rateLimited = internal.rateLimited,
                 retryAfterSeconds = internal.retryAfterSeconds,
+                quotaRetryAfterMs = (internal.outcome as? SyncOutcome.Failed)
+                    ?.quotaRetryAfterMs,
             )
         } finally {
             isRunning.value = false
@@ -352,6 +355,19 @@ class SyncCoordinator(
             )
         } catch (e: CancellationException) {
             throw e
+        } catch (e: HealthQuotaExceededException) {
+            // Quota is retryable-later, never a record failure:
+            // records stay PENDING in the store. History pauses and
+            // resumes in place; background work retries with
+            // WorkManager backoff.
+            InternalRun(
+                SyncOutcome.Failed(
+                    message = "Health Connect quota exceeded",
+                    retryable = true,
+                    quotaRetryAfterMs = e.retryAfterMs,
+                ),
+                totalRecords = 0,
+            )
         } catch (e: Exception) {
             InternalRun(
                 SyncOutcome.Failed(
@@ -477,6 +493,8 @@ sealed class SyncOutcome {
     data class Failed(
         val message: String?,
         val retryable: Boolean = true,
+        /** Set when the failure is health-platform quota exhaustion. */
+        val quotaRetryAfterMs: Long? = null,
     ) : SyncOutcome()
 
     fun shouldRetryBackground(): Boolean = when (this) {
@@ -519,6 +537,8 @@ data class HistoryPeriodResult(
     /** A metric hit HTTP 429; the history engine waits and retries. */
     val rateLimited: Boolean = false,
     val retryAfterSeconds: Long? = null,
+    /** Health quota exhausted; the history engine pauses and resumes. */
+    val quotaRetryAfterMs: Long? = null,
 )
 
 /** runInternal result: outcome, records, and the typed 429 signal. */

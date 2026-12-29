@@ -150,13 +150,15 @@ internal class AndroidWeightHealthStore(
             var latest: WeightRecord? = null
             var pageToken: String? = null
             do {
-                val response = client.readRecords(
-                    ReadRecordsRequest(
-                        WeightRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(Instant.EPOCH, Instant.now()),
-                        pageToken = pageToken,
-                    ),
-                )
+                val response = healthConnectCall {
+                    client.readRecords(
+                        ReadRecordsRequest(
+                            WeightRecord::class,
+                            timeRangeFilter = TimeRangeFilter.between(Instant.EPOCH, Instant.now()),
+                            pageToken = pageToken,
+                        ),
+                    )
+                }
                 for (record in response.records) {
                     if (isSelfWritten(record.metadata.clientRecordId, record.metadata.dataOrigin.packageName)) {
                         continue
@@ -241,6 +243,8 @@ internal class AndroidWeightHealthStore(
                     ),
                 ),
             ).firstOrNull()
+        } catch (e: HealthQuotaExceededException) {
+            throw e
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -253,19 +257,23 @@ internal class AndroidWeightHealthStore(
         var pageToken: String? = null
         try {
             do {
-                val response = client.readRecords(
-                    ReadRecordsRequest(
-                        T::class,
-                        timeRangeFilter = TimeRangeFilter.between(
-                            time.minusSeconds(WeightCompositionMatcher.WINDOW_SECONDS),
-                            time.plusSeconds(WeightCompositionMatcher.WINDOW_SECONDS),
+                val response = healthConnectCall {
+                    client.readRecords(
+                        ReadRecordsRequest(
+                            T::class,
+                            timeRangeFilter = TimeRangeFilter.between(
+                                time.minusSeconds(WeightCompositionMatcher.WINDOW_SECONDS),
+                                time.plusSeconds(WeightCompositionMatcher.WINDOW_SECONDS),
+                            ),
+                            pageToken = pageToken,
                         ),
-                        pageToken = pageToken,
-                    ),
-                )
+                    )
+                }
                 records += response.records
                 pageToken = response.pageToken
             } while (pageToken != null)
+        } catch (e: HealthQuotaExceededException) {
+            throw e
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -291,7 +299,7 @@ internal class AndroidWeightHealthStore(
     private suspend fun insertChunked(records: List<Record>) {
         if (records.isEmpty()) return
         records.chunked(HEALTH_WRITE_CHUNK_SIZE).forEach { chunk ->
-            client.insertRecords(chunk)
+            healthConnectCall { client.insertRecords(chunk) }
         }
     }
 

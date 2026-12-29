@@ -16,12 +16,14 @@ import com.bettermifitness.sync.data.api.WeightMeasurement
 import com.bettermifitness.sync.data.api.WorkoutSession
 import com.bettermifitness.sync.data.api.WorkoutTimedSample
 import com.bettermifitness.sync.data.localstore.db.HealthRecordDatabase
+import com.bettermifitness.sync.health.HealthQuotaExceededException
 import com.bettermifitness.sync.health.HealthRecordDeleter
 import com.bettermifitness.sync.health.HealthRecordRef
 import com.bettermifitness.sync.health.HealthSampleWriter
 import com.bettermifitness.sync.sync.SyncMethod
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -32,6 +34,8 @@ class HealthDestinationWriterTest {
 
     private class FakeHealthWriter : HealthSampleWriter, HealthRecordDeleter {
         var failNextWrite = false
+        var writeException: Exception? = null
+        var writeAttempts = 0
         val heartRateWrites = mutableListOf<List<HeartRateSample>>()
         val stepsWrites = mutableListOf<List<StepsRecord>>()
         val weightWrites = mutableListOf<List<WeightMeasurement>>()
@@ -48,6 +52,8 @@ class HealthDestinationWriterTest {
         val bloodPressureWrites = mutableListOf<List<BloodPressureSample>>()
 
         private fun maybeFail() {
+            writeAttempts++
+            writeException?.let { throw it }
             if (failNextWrite) {
                 failNextWrite = false
                 throw IllegalStateException("health unavailable")
@@ -158,6 +164,89 @@ class HealthDestinationWriterTest {
             assertEquals(1, retried.written)
             assertEquals(1200, fake.stepsWrites.single().single().steps)
             assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
+
+    @Test
+    fun quotaFailureStopsPassAndLeavesRecordsPending() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val writer = writer(store, fake)
+            store.upsert(
+                "account-a",
+                CloudRecordMapper.steps(
+                    listOf(StepsRecord(date = t.toString(), steps = 1200, endTime = t + 899)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ) + CloudRecordMapper.heartRate(
+                    listOf(HeartRateSample(t, 70)),
+                    now,
+                    null,
+                    source = SyncMethod.MI_CLOUD,
+                ),
+            )
+            fake.writeException = HealthQuotaExceededException(
+                retryAfterMs = 60_000,
+                cause = null,
+            )
+            val thrown = assertFailsWith<HealthQuotaExceededException> {
+                writer.writePending("account-a", setOf("steps", "heart_rate"))
+            }
+            assertEquals(60_000L, thrown.retryAfterMs)
+            // The pass stopped at the first family: one attempt, and
+            // neither record was marked FAILED.
+            assertEquals(1, fake.writeAttempts)
+            assertEquals(
+                DestinationState.PENDING,
+                store.recordWithDestination("account-a", "mifit-steps-$t:15m")?.state,
+            )
+            assertEquals(
+                DestinationState.PENDING,
+                store.recordWithDestination("account-a", "mifit-hr-$t")?.state,
+            )
+
+            // After backoff the same records write normally.
+            fake.writeException = null
+            val resumed = writer.writePending("account-a", setOf("steps", "heart_rate"))
+            assertEquals(2, resumed.written)
+            assertEquals(0L, store.pendingCount("account-a"))
+        }
+    }
+
+    @Test
+    fun quotaFailureDuringWorkoutsStopsRemainingWorkouts() = runBlocking {
+        withStore { store ->
+            val fake = FakeHealthWriter()
+            val records = (0 until 3).map { i ->
+                val session = WorkoutSession(
+                    startTime = t + i * 7_200L,
+                    endTime = t + i * 7_200L + 3_600,
+                    activityType = "running",
+                )
+                CloudRecordMapper.workout(
+                    session, 42L, complete = true, now, null,
+                    source = SyncMethod.MI_CLOUD,
+                )!!
+            }
+            store.upsert("account-a", records)
+            fake.writeException = HealthQuotaExceededException(
+                retryAfterMs = 120_000,
+                cause = null,
+            )
+            val thrown = assertFailsWith<HealthQuotaExceededException> {
+                writer(store, fake).writePending("account-a", setOf("workouts"))
+            }
+            assertEquals(120_000L, thrown.retryAfterMs)
+            assertEquals(1, fake.writeAttempts)
+            assertEquals(3L, store.pendingCount("account-a"))
+            val pending = store.pendingForDestination(
+                "account-a",
+                limit = 10,
+                metrics = setOf("workouts"),
+            )
+            assertTrue(pending.all { it.state == DestinationState.PENDING })
         }
     }
 
