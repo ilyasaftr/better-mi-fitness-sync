@@ -182,7 +182,14 @@ INSERT OR IGNORE INTO record_destination (
 ) VALUES (?, ?, ?, 'PENDING', 0);
 
 getDestination:
-SELECT *
+SELECT accountId,
+       recordFingerprint,
+       destination,
+       state,
+       needsRewrite,
+       substr(externalId, 1, 500) AS externalId,
+       writtenAtSeconds,
+       substr(lastError, 1, 500) AS lastError
 FROM record_destination
 WHERE accountId = ? AND recordFingerprint = ? AND destination = ?;
 
@@ -207,8 +214,8 @@ SELECT health_record.accountId,
        health_record.observedAtSeconds,
        record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
-       record_destination.externalId AS destinationExternalId,
-       record_destination.lastError AS destinationLastError
+       substr(record_destination.externalId, 1, 500) AS destinationExternalId,
+       substr(record_destination.lastError, 1, 500) AS destinationLastError
 FROM health_record
 JOIN record_destination
   ON record_destination.accountId = health_record.accountId
@@ -315,7 +322,17 @@ SET finishedAtSeconds = ?,
 WHERE id = ?;
 
 getRecentSyncRuns:
-SELECT *
+SELECT id,
+       accountId,
+       method,
+       startedAtSeconds,
+       finishedAtSeconds,
+       insertedCount,
+       duplicateCount,
+       correctedCount,
+       writtenCount,
+       failedCount,
+       substr(error, 1, 500) AS error
 FROM sync_run
 WHERE accountId = ?
 ORDER BY startedAtSeconds DESC
@@ -353,8 +370,8 @@ SELECT health_record.accountId,
        health_record.observedAtSeconds,
        record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
-       record_destination.externalId AS destinationExternalId,
-       record_destination.lastError AS destinationLastError
+       substr(record_destination.externalId, 1, 500) AS destinationExternalId,
+       substr(record_destination.lastError, 1, 500) AS destinationLastError
 FROM health_record
 JOIN record_destination
   ON record_destination.accountId = health_record.accountId
@@ -388,8 +405,8 @@ SELECT health_record.accountId,
        health_record.observedAtSeconds,
        record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
-       record_destination.externalId AS destinationExternalId,
-       record_destination.lastError AS destinationLastError
+       substr(record_destination.externalId, 1, 500) AS destinationExternalId,
+       substr(record_destination.lastError, 1, 500) AS destinationLastError
 FROM health_record
 JOIN record_destination
   ON record_destination.accountId = health_record.accountId
@@ -480,8 +497,8 @@ SELECT health_record.accountId,
        health_record.observedAtSeconds,
        record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
-       record_destination.externalId AS destinationExternalId,
-       record_destination.lastError AS destinationLastError
+       substr(record_destination.externalId, 1, 500) AS destinationExternalId,
+       substr(record_destination.lastError, 1, 500) AS destinationLastError
 FROM health_record
 JOIN record_destination
   ON record_destination.accountId = health_record.accountId
@@ -513,8 +530,8 @@ SELECT health_record.accountId,
        health_record.observedAtSeconds,
        record_destination.state AS destinationState,
        record_destination.needsRewrite AS destinationNeedsRewrite,
-       record_destination.externalId AS destinationExternalId,
-       record_destination.lastError AS destinationLastError
+       substr(record_destination.externalId, 1, 500) AS destinationExternalId,
+       substr(record_destination.lastError, 1, 500) AS destinationLastError
 FROM health_record
 JOIN record_destination
   ON record_destination.accountId = health_record.accountId
@@ -634,7 +651,17 @@ ORDER BY health_record.metric, record_destination.destination, record_destinatio
 -- device, so the bundle stays useful while signed out. Callers must
 -- not emit the accountId column.
 getRecentSyncRunsAllAccounts:
-SELECT *
+SELECT id,
+       accountId,
+       method,
+       startedAtSeconds,
+       finishedAtSeconds,
+       insertedCount,
+       duplicateCount,
+       correctedCount,
+       writtenCount,
+       failedCount,
+       substr(error, 1, 500) AS error
 FROM sync_run
 ORDER BY startedAtSeconds DESC
 LIMIT ?;
@@ -658,3 +685,23 @@ getPayloadChunk:
 SELECT substr(payloadJson, CAST(:offset AS INTEGER), CAST(:length AS INTEGER)) AS chunk
 FROM health_record
 WHERE accountId = :accountId AND fingerprint = :fingerprint;
+
+
+-- Repair for rows written before the store-boundary error cap
+-- (issue #135 follow-up): one multi-megabyte lastError/error value
+-- makes any batch read containing it throw CursorWindow errors on
+-- Android, even though new writes are capped. Run at store open.
+truncateOversizedLastErrors:
+UPDATE record_destination
+SET lastError = substr(lastError, 1, 500)
+WHERE length(lastError) > 500;
+
+truncateOversizedExternalIds:
+UPDATE record_destination
+SET externalId = substr(externalId, 1, 500)
+WHERE length(externalId) > 500;
+
+truncateOversizedSyncRunErrors:
+UPDATE sync_run
+SET error = substr(error, 1, 500)
+WHERE length(error) > 500;
