@@ -98,11 +98,9 @@ internal object OpenSleepParser {
                     if (end > start) SleepStage(start, end, stage.stage) else null
                 }
                 .sortedBy { it.startTime }
-            val stages = MiFitnessParsers.fillAwakeGaps(rawStages).ifEmpty {
-                // No stage detail: one unknown stage spanning the session
-                // keeps the night instead of dropping it in normalization.
-                mutableListOf(SleepStage(bedtime, wakeUp, stage = 0))
-            }
+            // No stage detail: one unknown stage spanning the session
+            // keeps the night instead of dropping it in normalization.
+            val stages = MiFitnessParsers.fillAwakeGapsOrUnknown(rawStages, bedtime, wakeUp)
             val stageDuration = listOf(
                 "sleep_deep_duration",
                 "sleep_light_duration",
