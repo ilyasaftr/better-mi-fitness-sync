@@ -1,0 +1,1 @@
+Repairs oversized error values stored by older versions in place on upgrade so stuck workout sync recovers without deleting local data. Handles the Health Connect API quota during large history syncs with backoff and automatic resume instead of failing. Daytime naps from the band now sync to Health Connect.
