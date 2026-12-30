@@ -770,6 +770,214 @@ class MiFitnessParsersTest {
         assertEquals(1_700_043_600L, sessions[1].endTime)
     }
 
+    // Issue #140: Band naps are stageless by design. Reporter's day:
+    // overnight 00:35-07:36 staged, nap 12:48-13:31 with no stages.
+    // Epoch base 1700000000 stands in for 00:35; offsets are exact.
+    @Test
+    fun parseSleepSessions_stagelessNapSegmentKeepsUnknownStage() {
+        val entry = RawFitnessEntry(
+            key = "sleep",
+            time = 1_700_046_560L,
+            value = """
+                {
+                  "total_duration": 464,
+                  "segment_details": [
+                    {
+                      "bedtime": 1700000000,
+                      "wake_up_time": 1700025260,
+                      "timezone": 32,
+                      "items": [
+                        {"start_time": 1700000000, "end_time": 1700018000, "state": 2},
+                        {"start_time": 1700018000, "end_time": 1700025260, "state": 3}
+                      ]
+                    },
+                    {
+                      "bedtime": 1700043980,
+                      "wake_up_time": 1700046560,
+                      "timezone": 32,
+                      "items": []
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(entry))
+        assertEquals(2, sessions.size)
+        assertEquals(1_700_000_000L, sessions[0].startTime)
+        assertEquals(1_700_025_260L, sessions[0].endTime)
+        assertEquals(2, sessions[0].stages.size)
+        val nap = sessions[1]
+        assertEquals(1_700_043_980L, nap.startTime)
+        assertEquals(1_700_046_560L, nap.endTime)
+        assertEquals(1_700_043_980L, nap.inBedStart)
+        assertEquals(1_700_046_560L, nap.inBedEnd)
+        assertEquals(1, nap.stages.size)
+        assertEquals(0, nap.stages[0].stage)
+        assertEquals(1_700_043_980L, nap.stages[0].startTime)
+        assertEquals(1_700_046_560L, nap.stages[0].endTime)
+    }
+
+    @Test
+    fun parseSleepSessions_anchorlessDaytimeRowDerivesBoundsFromItems() {
+        // Official watch_daytime_sleep model is flat duration + items with
+        // no bedtime/wake_up_time anchors (issue #140).
+        val overnight = RawFitnessEntry(
+            key = "sleep",
+            time = 1_700_025_260L,
+            value = """
+                {
+                  "segment_details": [
+                    {
+                      "bedtime": 1700000000,
+                      "wake_up_time": 1700025260,
+                      "timezone": 32,
+                      "items": [
+                        {"start_time": 1700000000, "end_time": 1700025260, "state": 2}
+                      ]
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val nap = RawFitnessEntry(
+            key = "watch_daytime_sleep",
+            time = 1_700_046_560L,
+            value = """
+                {
+                  "duration": 43,
+                  "timezone": 32,
+                  "items": [
+                    {"start_time": 1700043980, "end_time": 1700045180, "state": 3},
+                    {"start_time": 1700045180, "end_time": 1700046560, "state": 2}
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(overnight, nap))
+        assertEquals(2, sessions.size)
+        assertEquals(1_700_043_980L, sessions[1].startTime)
+        assertEquals(1_700_046_560L, sessions[1].endTime)
+        assertEquals(1_700_043_980L, sessions[1].inBedStart)
+        assertEquals(1_700_046_560L, sessions[1].inBedEnd)
+        assertEquals(2, sessions[1].stages.size)
+    }
+
+    @Test
+    fun parseSleepSessions_explicitAnchorsWinOverItemBounds() {
+        val entry = RawFitnessEntry(
+            key = "watch_daytime_sleep",
+            time = 1_700_047_160L,
+            value = """
+                {
+                  "bedtime": 1700043380,
+                  "wake_up_time": 1700047160,
+                  "timezone": 32,
+                  "items": [
+                    {"start_time": 1700043980, "end_time": 1700046560, "state": 3}
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(entry))
+        assertEquals(1, sessions.size)
+        assertEquals(1_700_043_380L, sessions[0].startTime)
+        assertEquals(1_700_047_160L, sessions[0].endTime)
+        assertEquals(1_700_043_980L, sessions[0].stages[0].startTime)
+        assertEquals(1_700_046_560L, sessions[0].stages[0].endTime)
+    }
+
+    @Test
+    fun parseSleepSessions_phoneStagelessNapIsNotSynthesized() {
+        // Phone-inferred stageless sleep must keep its downstream drop:
+        // no unknown stage is synthesized for hlth.gen_* sessions.
+        val entry = RawFitnessEntry(
+            key = "sleep",
+            sid = "default",
+            time = 1_700_046_560L,
+            value = """
+                {
+                  "segment_details": [
+                    {
+                      "sid": "hlth.gen_abc",
+                      "bedtime": 1700043980,
+                      "wake_up_time": 1700046560,
+                      "timezone": 32,
+                      "items": []
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(entry))
+        assertEquals(1, sessions.size)
+        assertTrue(sessions[0].stages.isEmpty())
+    }
+
+    @Test
+    fun parseSleepSessions_noAnchorsNoValidItemsYieldsNoSession() {
+        // Duration plus row time cannot place a session (issue #140).
+        val noItems = RawFitnessEntry(
+            key = "watch_daytime_sleep",
+            time = 1_700_046_560L,
+            value = """{"duration": 43, "timezone": 32, "items": []}""",
+        )
+        val invalidItems = RawFitnessEntry(
+            key = "watch_daytime_sleep",
+            time = 1_700_046_560L,
+            value = """
+                {
+                  "duration": 43,
+                  "timezone": 32,
+                  "items": [
+                    {"start_time": 0, "end_time": 0, "state": 3}
+                  ]
+                }
+            """.trimIndent(),
+        )
+        assertTrue(MiFitnessParsers.parseSleepSessions(listOf(noItems)).isEmpty())
+        assertTrue(MiFitnessParsers.parseSleepSessions(listOf(invalidItems)).isEmpty())
+    }
+
+    @Test
+    fun parseSleepSessions_stagelessNapDuplicateLosesToStagedNap() {
+        // Same nap from two keys: the stageless copy must still dedupe
+        // away against the staged one, unknown stage or not.
+        val staged = RawFitnessEntry(
+            key = "watch_daytime_sleep",
+            time = 1_700_046_560L,
+            value = """
+                {
+                  "duration": 43,
+                  "timezone": 32,
+                  "items": [
+                    {"start_time": 1700043980, "end_time": 1700046560, "state": 3}
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val stageless = RawFitnessEntry(
+            key = "sleep",
+            time = 1_700_046_560L,
+            value = """
+                {
+                  "segment_details": [
+                    {
+                      "bedtime": 1700043980,
+                      "wake_up_time": 1700046560,
+                      "timezone": 32,
+                      "items": []
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val sessions = MiFitnessParsers.parseSleepSessions(listOf(stageless, staged))
+        assertEquals(1, sessions.size)
+        assertEquals(1_700_043_980L, sessions[0].startTime)
+        assertTrue(sessions[0].stages.none { it.stage == 0 })
+        assertEquals(3, sessions[0].stages[0].stage)
+    }
+
     @Test
     fun parseSleepSession_envelopeWithoutSegments_returnsNull() {
         val empty = RawFitnessEntry(
@@ -878,6 +1086,7 @@ class MiFitnessParsersTest {
         val sessions = MiFitnessParsers.parseSleepSessions(listOf(phone))
         assertEquals(1, sessions.size)
         assertEquals(1_699_998_000L, sessions[0].startTime)
+        assertTrue(sessions[0].stages.isEmpty())
     }
 
     @Test

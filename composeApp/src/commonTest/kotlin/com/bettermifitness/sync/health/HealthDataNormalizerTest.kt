@@ -372,4 +372,71 @@ class HealthDataNormalizerTest {
         assertEquals(bed, out[0].stages[0].startTime)
         assertEquals(wake, out[0].stages[1].endTime)
     }
+
+    @Test
+    fun normalizeSleep_keepsOvernightAndDaytimeNapSameDay() {
+        val dayStart = 1_700_000_000L
+        // Reversed input: output order must come from sorting, not input.
+        val out = HealthDataNormalizer.normalizeSleep(
+            listOf(daytimeNap(dayStart), overnightSleep(dayStart)),
+        )
+
+        assertEquals(2, out.size)
+        assertEquals(
+            listOf(dayStart + 2_100, dayStart + 46_080),
+            out.map { it.startTime },
+        )
+        assertEquals(
+            listOf(dayStart + 27_360, dayStart + 48_660),
+            out.map { it.endTime },
+        )
+        assertEquals(4, out[0].stages.size)
+        // The nap's synthesized unknown stage survives, clipped to nap bounds.
+        assertEquals(
+            listOf(SleepStage(dayStart + 46_080, dayStart + 48_660, 0)),
+            out[1].stages,
+        )
+        assertEquals(32, out[1].tzIn15Min)
+    }
+
+    @Test
+    fun normalizeSleep_dropsStagelessSession_keepsOvernight() {
+        val dayStart = 1_700_000_000L
+        // Normalization contract is unchanged by issue #140: a session with
+        // truly empty stages still drops here. Synthesizing the unknown
+        // stage for a stageless nap is the parser's job, not this layer's.
+        val stagelessNap = daytimeNap(dayStart).copy(stages = emptyList())
+        val out = HealthDataNormalizer.normalizeSleep(
+            listOf(overnightSleep(dayStart), stagelessNap),
+        )
+
+        assertEquals(1, out.size)
+        assertEquals(dayStart + 2_100, out.single().startTime)
+    }
+
+    // Issue #140 reporter day, offsets from local midnight:
+    // overnight 00:35-07:36 with stages, daytime nap 12:48-13:31 stageless
+    // on the band, so the parser synthesizes one unknown stage (code 0).
+    private fun overnightSleep(dayStart: Long) = SleepSession(
+        startTime = dayStart + 2_100,
+        endTime = dayStart + 27_360,
+        inBedStart = dayStart + 2_100,
+        inBedEnd = dayStart + 27_360,
+        stages = listOf(
+            SleepStage(dayStart + 2_100, dayStart + 7_200, 3),
+            SleepStage(dayStart + 7_200, dayStart + 14_400, 2),
+            SleepStage(dayStart + 14_400, dayStart + 21_600, 4),
+            SleepStage(dayStart + 21_600, dayStart + 27_360, 3),
+        ),
+        tzIn15Min = 32,
+    )
+
+    private fun daytimeNap(dayStart: Long) = SleepSession(
+        startTime = dayStart + 46_080,
+        endTime = dayStart + 48_660,
+        inBedStart = dayStart + 46_080,
+        inBedEnd = dayStart + 48_660,
+        stages = listOf(SleepStage(dayStart + 46_080, dayStart + 48_660, 0)),
+        tzIn15Min = 32,
+    )
 }

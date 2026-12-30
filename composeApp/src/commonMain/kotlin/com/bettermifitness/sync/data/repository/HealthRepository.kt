@@ -656,20 +656,23 @@ class HealthRepository(
     }
 
     /**
-     * Sleep rows from latest + by-time, merged (issue #62).
+     * Sleep rows from latest + by-time, merged (issues #62, #140).
      *
      * `getLatest` alone can be dominated by phone-inferred `hlth.gen_*`
      * rows on CN accounts (limit is shared across `sid` streams), crowding
      * out the wearable's staged sessions. Fetching `sleep` by time for the
      * sync window guarantees the wearable rows are present; the parser
      * deduplicates the overlap and drops phone sleep that overlaps a
-     * wearable session. Modern segments plus legacy watch reports
-     * (APK FitnessPersistKey) still come from latest.
+     * wearable session. The legacy watch reports (APK FitnessPersistKey)
+     * get the same by-time coverage in both modes: a daytime nap may
+     * exist only under `watch_daytime_sleep`, where latest-only coverage
+     * can crowd it out the same way (issue #140). Latest is kept in
+     * normal sync because a row's time can precede the window start.
      *
-     * The HealthKit-open key (`com.xiaomi.sleep.health`, issue #52) is
-     * fetched separately and guarded: Wear OS watches sync sleep only
-     * under that key, but accounts without open-platform data may reject
-     * or empty it, and that must not fail the whole sleep metric.
+     * Legacy watch keys and the HealthKit-open key
+     * (`com.xiaomi.sleep.health`, issue #52) are fetched guarded:
+     * accounts or devices without that data may reject or empty them,
+     * and that must not fail the whole sleep metric.
      */
     private suspend fun fetchSleepRows(
         run: SyncRunState,
@@ -677,36 +680,12 @@ class HealthRepository(
         to: String,
         windowBound: Boolean = false,
     ): List<RawFitnessEntry> {
-        // Latest rows are always recent; history periods skip them so an
-        // old period does not rewrite recent sleep and look non-empty.
-        val latest = if (windowBound) {
-            emptyList()
-        } else {
-            run.api.getLatest("sleep,watch_night_sleep,watch_daytime_sleep", limit = 30)
-                .result?.dataList.orEmpty().map { it.toRaw() }
-        }
-        val byTime = fetchAllByTime(run, "sleep", from, to).map { it.toRaw() }
-        // Legacy watch keys only came from latest, which history periods
-        // skip; fetch them by time so older watch sleep is not missed.
-        val watchByTime = if (windowBound) {
-            listOf("watch_night_sleep", "watch_daytime_sleep").flatMap { key ->
-                try {
-                    fetchAllByTime(run, key, from, to).map { it.toRaw() }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            }
-        } else {
-            emptyList()
-        }
         // Unsupported-key rejections (non-retryable Server errors) stay
         // suppressed, but transient/auth failures must not masquerade as
         // empty data: if nothing usable was retrieved, propagate so the
         // run reports failure/retry instead of Success(0).
-        var openFailure: MiApiException? = null
-        suspend fun guardedOpen(block: suspend () -> List<RawFitnessEntry>): List<RawFitnessEntry> =
+        var optionalFailure: MiApiException? = null
+        suspend fun guardedOptional(block: suspend () -> List<RawFitnessEntry>): List<RawFitnessEntry> =
             try {
                 block()
             } catch (e: CancellationException) {
@@ -715,33 +694,43 @@ class HealthRepository(
                 if (e is MiApiException.AuthExpired || e.isRetryable) {
                     // AuthExpired wins over an earlier transient error so
                     // executeWithAuthRetry can refresh the session.
-                    if (openFailure == null || e is MiApiException.AuthExpired) {
-                        openFailure = e
+                    if (optionalFailure == null || e is MiApiException.AuthExpired) {
+                        optionalFailure = e
                     }
                 }
                 emptyList()
             } catch (_: Exception) {
                 emptyList()
             }
-        val open = (if (windowBound) {
-            emptyList()
-        } else {
-            guardedOpen {
-                run.api.getLatest(MiFitnessParsers.OPEN_SLEEP_KEY, limit = 30)
+        suspend fun fetchStep(step: SleepFetchStep): List<RawFitnessEntry> = when (step.kind) {
+            SleepFetchKind.LATEST ->
+                run.api.getLatest(step.keys.joinToString(","), limit = 30)
                     .result?.dataList.orEmpty().map { it.toRaw() }
-            }
-        }) + guardedOpen {
-            fetchAllByTime(run, MiFitnessParsers.OPEN_SLEEP_KEY, from, to).map { it.toRaw() }
+            SleepFetchKind.BY_TIME ->
+                step.keys.flatMap { key -> fetchAllByTime(run, key, from, to).map { it.toRaw() } }
+            SleepFetchKind.GUARDED_LATEST ->
+                step.keys.flatMap { key ->
+                    guardedOptional {
+                        run.api.getLatest(key, limit = 30)
+                            .result?.dataList.orEmpty().map { it.toRaw() }
+                    }
+                }
+            SleepFetchKind.GUARDED_BY_TIME ->
+                step.keys.flatMap { key ->
+                    guardedOptional { fetchAllByTime(run, key, from, to).map { it.toRaw() } }
+                }
         }
-        val rows = latest + byTime + watchByTime + open
-        if (openFailure != null) {
+        // Latest rows are always recent; history periods skip them so an
+        // old period does not rewrite recent sleep and look non-empty.
+        val rows = sleepFetchPlan(windowBound).flatMap { step -> fetchStep(step) }
+        if (optionalFailure != null) {
             // Rows alone are not success: a stageless phone session is
             // dropped in normalization, so only suppress the failure when
             // the retrieved data can actually serve sleep or HRV.
             val usable = MiFitnessParsers.parseSleepSessions(rows).any {
                 it.stages.isNotEmpty() || it.avgHrvMs != null
             }
-            if (!usable) throw openFailure
+            if (!usable) throw optionalFailure
         }
         return rows
     }
@@ -1430,5 +1419,32 @@ class HealthRepository(
     companion object {
         /** Max concurrent Mi cloud requests during parallel sync (rate-limit safety). */
         const val MAX_CONCURRENT_FETCHES = 3
+
+        internal enum class SleepFetchKind { LATEST, BY_TIME, GUARDED_LATEST, GUARDED_BY_TIME }
+
+        internal data class SleepFetchStep(val kind: SleepFetchKind, val keys: List<String>)
+
+        /**
+         * Sleep fetch coverage per mode, in execution order. Guarded steps
+         * are fetched per key so one unsupported key cannot fail the
+         * metric; unguarded steps are the required `sleep` coverage.
+         */
+        internal fun sleepFetchPlan(windowBound: Boolean): List<SleepFetchStep> {
+            val watchKeys = listOf("watch_night_sleep", "watch_daytime_sleep")
+            val openKey = MiFitnessParsers.OPEN_SLEEP_KEY
+            val byTime = listOf(
+                SleepFetchStep(SleepFetchKind.BY_TIME, listOf("sleep")),
+                SleepFetchStep(SleepFetchKind.GUARDED_BY_TIME, watchKeys),
+            )
+            if (windowBound) {
+                return byTime + SleepFetchStep(SleepFetchKind.GUARDED_BY_TIME, listOf(openKey))
+            }
+            return listOf(
+                SleepFetchStep(SleepFetchKind.LATEST, listOf("sleep") + watchKeys),
+            ) + byTime + listOf(
+                SleepFetchStep(SleepFetchKind.GUARDED_LATEST, listOf(openKey)),
+                SleepFetchStep(SleepFetchKind.GUARDED_BY_TIME, listOf(openKey)),
+            )
+        }
     }
 }

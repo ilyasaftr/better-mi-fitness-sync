@@ -586,10 +586,6 @@ object MiFitnessParsers {
         this["timezone"]?.jsonPrimitive?.intOrNull
 
     /**
-     * Mirrors `DayNightSleepReport.isValidSleep`: bed/wake anchors plus a
-     * positive `duration` are required when no stage items are present.
-     */
-    /**
      * Epoch seconds from a payload field that may carry milliseconds
      * (HealthKit-open rows use ms) or a numeric string. Values past
      * 2100-01-01 in seconds are treated as milliseconds.
@@ -600,20 +596,6 @@ object MiFitnessParsers {
             return if (raw > MAX_EPOCH_SECONDS) raw / 1000 else raw
         }
         return null
-    }
-
-    private fun isValidSleepPayload(obj: JsonObject, fallbackDuration: Long = 0L): Boolean {
-        val bedtime = obj.epochField("bedtime") ?: 0L
-        val wakeUp = obj.epochField("wake_up_time", "wakeup_time") ?: 0L
-        if (bedtime > 0 && wakeUp > 0 && wakeUp > bedtime) return true
-        val duration = obj["duration"]?.jsonPrimitive?.longOrNull ?: fallbackDuration
-        if (bedtime > 0 && wakeUp > 0 && duration > 0) return true
-        val items = try {
-            obj["items"]?.jsonArray
-        } catch (_: Exception) {
-            null
-        }
-        return !items.isNullOrEmpty()
     }
 
     /** Rough elevation gain from min/max when Mi does not send ascent explicitly. */
@@ -715,7 +697,6 @@ object MiFitnessParsers {
             if (entry.key == OPEN_SLEEP_KEY) {
                 return listOfNotNull(OpenSleepParser.parse(root, entry))
             }
-            val fallbackDuration = root["total_duration"]?.jsonPrimitive?.longOrNull ?: 0L
             val segments = root["segment_details"]?.jsonArray
                 ?.mapNotNull {
                     try {
@@ -726,24 +707,42 @@ object MiFitnessParsers {
                 }
                 .orEmpty()
             if (segments.isEmpty()) {
-                // Legacy flat rows carry bedtime/wake_up_time/items at the top level
-                // (no segment_details envelope): parse the root as a single segment,
-                // as 1.0.5 did. Without this, such rows silently yield zero sessions.
-                return listOfNotNull(parseSegmentSession(root, entry, fallbackDuration))
+                // Legacy flat rows carry their fields at the top level (no
+                // segment_details envelope): parse the root as a single
+                // segment, as 1.0.5 did. Without this, such rows silently
+                // yield zero sessions.
+                return listOfNotNull(parseSegmentSession(root, entry))
             }
-            segments.mapNotNull { segment -> parseSegmentSession(segment, entry, fallbackDuration) }
+            segments.mapNotNull { segment -> parseSegmentSession(segment, entry) }
         } catch (_: Exception) {
             emptyList()
         }
     }
 
-    private fun parseSegmentSession(
-        obj: JsonObject,
-        entry: RawFitnessEntry,
-        fallbackDuration: Long = 0L,
-    ): ParsedSleep? {
+    /** Resolved session span: explicit anchors or stage items, never invented. */
+    private data class SleepBounds(val start: Long, val end: Long)
+
+    /**
+     * Session bounds for a segment or flat row (issue #140). Explicit
+     * bed/wake anchors win when they form a valid interval. The official
+     * daytime model (`watch_daytime_sleep`) is flat duration + items with
+     * no bed/wake anchors, so valid stage items define the span there.
+     * Duration or row time alone cannot place a session, so a row with
+     * neither anchors nor valid items yields no session.
+     */
+    private fun resolveSleepBounds(obj: JsonObject, rawStages: List<SleepStage>): SleepBounds? {
+        val bedtime = obj.epochField("bedtime")?.takeIf { it > 0 }
+        val wakeUp = obj.epochField("wake_up_time", "wakeup_time")?.takeIf { it > 0 }
+        if (bedtime != null && wakeUp != null && wakeUp > bedtime) {
+            return SleepBounds(bedtime, wakeUp)
+        }
+        val validStages = rawStages.filter { it.startTime > 0 && it.endTime > it.startTime }
+        val start = validStages.minOfOrNull { it.startTime } ?: return null
+        return SleepBounds(start, validStages.maxOf { it.endTime })
+    }
+
+    private fun parseSegmentSession(obj: JsonObject, entry: RawFitnessEntry): ParsedSleep? {
         return try {
-            if (!isValidSleepPayload(obj, fallbackDuration)) return null
             val items = obj["items"]?.jsonArray
             // SleepStateItem accepts start/end alternates for
             // start_time/end_time in the official app (issue #52).
@@ -756,16 +755,37 @@ object MiFitnessParsers {
                         ?: stageObj.intField("sleep_state") ?: 0,
                 )
             }?.sortedBy { it.startTime } ?: emptyList()
+            val bounds = resolveSleepBounds(obj, rawStages) ?: return null
+            // Envelope rows carry sid=default; the segment itself
+            // names its source sid (issue #52 sample).
+            val phone = entry.isPhoneStream() ||
+                obj["sid"]?.jsonPrimitive?.content
+                    ?.startsWith(PHONE_SID_PREFIX) == true
 
-            val stages = fillAwakeGaps(rawStages)
+            // Clip stages to the bounds before ranking/dedupe, as
+            // OpenSleepParser does: stages wholly outside the bounds must
+            // not make this session look staged, only to be dropped later
+            // in normalization.
+            val usableStages = rawStages.mapNotNull { stage ->
+                val start = maxOf(stage.startTime, bounds.start)
+                val end = minOf(stage.endTime, bounds.end)
+                if (end > start) SleepStage(start, end, stage.stage) else null
+            }
+            // Band naps are stageless by design (issue #140): a wearable
+            // session with no usable items keeps one unknown stage spanning
+            // its bounds, else normalization deletes it. Phone-inferred
+            // stageless sessions get no synthesis, so their downstream
+            // drop stays (issue #62).
+            val stages = if (phone) {
+                fillAwakeGaps(usableStages)
+            } else {
+                fillAwakeGapsOrUnknown(usableStages, bounds.start, bounds.end)
+            }
             val awakeDuration = obj.longField("sleep_awake_duration") ?: 0L
-            val hasAwake = stages.any { it.stage == 5 }
-            if (!hasAwake && awakeDuration > 0 && stages.isNotEmpty()) {
-                val wakeUp = obj.epochField("wake_up_time", "wakeup_time") ?: entry.time
-                OpenSleepParser.appendInferredAwake(stages, wakeUp, awakeDuration)
+            if (stages.none { it.stage == 5 } && awakeDuration > 0 && usableStages.isNotEmpty()) {
+                OpenSleepParser.appendInferredAwake(stages, bounds.end, awakeDuration)
             }
 
-            val endTime = obj.epochField("wake_up_time", "wakeup_time") ?: entry.time
             val avgHrv = obj.intField("avg_hrv")
                 ?: obj.intField("avgHrv")
             val minHrv = obj.intField("min_hrv")
@@ -784,16 +804,16 @@ object MiFitnessParsers {
             ).sumOf { obj.longField(it) ?: 0L }
             val rich = stageDuration > 0 ||
                 obj.intField("avg_hr") != null ||
-                rawStages.any { it.stage in 2..4 }
+                usableStages.any { it.stage in 2..4 }
 
             ParsedSleep(
                 session = SleepSession(
-                    startTime = obj.epochField("bedtime") ?: entry.time,
-                    endTime = endTime,
-                    inBedStart = obj.epochField("bed_timestamp")
-                        ?: obj.epochField("bedtime") ?: entry.time,
-                    inBedEnd = obj.epochField("out_bed_timestamp")
-                        ?: obj.epochField("wake_up_time", "wakeup_time") ?: entry.time,
+                    startTime = bounds.start,
+                    endTime = bounds.end,
+                    inBedStart = obj.epochField("bed_timestamp")?.takeIf { it > 0 }
+                        ?: bounds.start,
+                    inBedEnd = obj.epochField("out_bed_timestamp")?.takeIf { it > 0 }
+                        ?: bounds.end,
                     stages = stages,
                     avgHrvMs = avgHrv,
                     minHrvMs = minHrv,
@@ -801,11 +821,7 @@ object MiFitnessParsers {
                     hrvAnalysisTimeSec = hrvAnalysis,
                     tzIn15Min = obj.miTimezoneOrNull(),
                 ),
-                // Envelope rows carry sid=default; the segment itself
-                // names its source sid (issue #52 sample).
-                phone = entry.isPhoneStream() ||
-                    obj["sid"]?.jsonPrimitive?.content
-                        ?.startsWith(PHONE_SID_PREFIX) == true,
+                phone = phone,
                 rich = rich,
             )
         } catch (_: Exception) {
@@ -853,4 +869,19 @@ object MiFitnessParsers {
         }
         return stages
     }
+
+    /**
+     * [fillAwakeGaps], plus one unknown stage spanning the session when no
+     * stage detail survives. Normalization deletes stageless sessions, so
+     * without this a stageless session (open-key night, Band nap in
+     * issue #140) would vanish instead of syncing as unknown-stage sleep.
+     */
+    internal fun fillAwakeGapsOrUnknown(
+        rawStages: List<SleepStage>,
+        start: Long,
+        end: Long,
+    ): MutableList<SleepStage> =
+        fillAwakeGaps(rawStages).ifEmpty {
+            mutableListOf(SleepStage(start, end, stage = 0))
+        }
 }

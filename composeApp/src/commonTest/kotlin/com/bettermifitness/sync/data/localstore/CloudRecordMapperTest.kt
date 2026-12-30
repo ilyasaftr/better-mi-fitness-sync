@@ -345,4 +345,87 @@ class CloudRecordMapperTest {
             ).keys,
         )
     }
+
+    @Test
+    fun sleep_overnightAndDaytimeNap_mapToDistinctRecords() {
+        val dayStart = 1_700_000_000L
+        // Reversed input: records come back sorted by session start.
+        val records = CloudRecordMapper.sleep(
+            listOf(daytimeNap(dayStart), overnightSleep(dayStart)),
+            now,
+            null,
+            source = SyncMethod.MI_CLOUD,
+        )
+
+        assertEquals(2, records.size)
+        assertEquals(
+            listOf("mifit-sleep-${dayStart + 2_100}", "mifit-sleep-${dayStart + 46_080}"),
+            records.map { it.fingerprint },
+        )
+        assertEquals(
+            listOf(dayStart + 2_100, dayStart + 46_080),
+            records.map { it.timestampSeconds },
+        )
+        assertEquals(
+            listOf(dayStart + 27_360, dayStart + 48_660),
+            records.map { it.endTimestampSeconds },
+        )
+        assertNotEquals(
+            RecordIdentity.identityHash("account-a", records[0]),
+            RecordIdentity.identityHash("account-a", records[1]),
+        )
+        // The nap round-trips with its synthesized unknown stage intact.
+        val nap = CloudRecordMapper.toSleepSessions(records)[1]
+        assertEquals(
+            listOf(SleepStage(dayStart + 46_080, dayStart + 48_660, 0)),
+            nap.stages,
+        )
+    }
+
+    @Test
+    fun sleep_remappingSameDay_keepsIdenticalIdentity() {
+        val dayStart = 1_700_000_000L
+        val sessions = listOf(overnightSleep(dayStart), daytimeNap(dayStart))
+        val first = CloudRecordMapper.sleep(sessions, now, "run-1", SyncMethod.MI_CLOUD)
+        val refetched = CloudRecordMapper.sleep(
+            sessions,
+            now + 3600,
+            "run-2",
+            SyncMethod.MI_CLOUD,
+        )
+
+        // Idempotent re-ingest: same fingerprints and identity hashes, so a
+        // refetch updates the same two rows instead of duplicating either.
+        assertEquals(first.map { it.fingerprint }, refetched.map { it.fingerprint })
+        assertEquals(
+            first.map { RecordIdentity.identityHash("account-a", it) },
+            refetched.map { RecordIdentity.identityHash("account-a", it) },
+        )
+    }
+
+    // Issue #140 reporter day, offsets from local midnight:
+    // overnight 00:35-07:36 with stages, daytime nap 12:48-13:31 stageless
+    // on the band, so the parser synthesizes one unknown stage (code 0).
+    private fun overnightSleep(dayStart: Long) = SleepSession(
+        startTime = dayStart + 2_100,
+        endTime = dayStart + 27_360,
+        inBedStart = dayStart + 2_100,
+        inBedEnd = dayStart + 27_360,
+        stages = listOf(
+            SleepStage(dayStart + 2_100, dayStart + 7_200, 3),
+            SleepStage(dayStart + 7_200, dayStart + 14_400, 2),
+            SleepStage(dayStart + 14_400, dayStart + 21_600, 4),
+            SleepStage(dayStart + 21_600, dayStart + 27_360, 3),
+        ),
+        tzIn15Min = 32,
+    )
+
+    private fun daytimeNap(dayStart: Long) = SleepSession(
+        startTime = dayStart + 46_080,
+        endTime = dayStart + 48_660,
+        inBedStart = dayStart + 46_080,
+        inBedEnd = dayStart + 48_660,
+        stages = listOf(SleepStage(dayStart + 46_080, dayStart + 48_660, 0)),
+        tzIn15Min = 32,
+    )
 }
